@@ -4,7 +4,8 @@ An FM-1 that follows a Scale Navigator ensemble: a host sends the scale, chord, 
 them. Built on [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a submodule).
 
 - `app/` the firmware (`app.c`, `app.h`, `fm1.toml`), its simulator checks in `app/tests/`
-- `tools/snstate.py` sends a state from a computer (or prints it for the simulator)
+- `tools/snstate.py` sends a state from a computer (or prints it for the simulator); `tools/room_bridge.py`
+  follows a Scale Navigator room and passes its state on
 - `docs/PROTOCOL.md` the message; `docs/FM1-NOTES.md` what is known about the device; `docs/RESEARCH.md` sources
 - Ideas and open work are [issues](https://github.com/nathanturczan/fm1-ensemble/issues)
 
@@ -12,6 +13,7 @@ them. Built on [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a
     ./build.sh                # app/build/ensemble.fwsc (JieLi toolchain in a container: base/README.md)
     python3 base/tools/fm1_install.py app/build/ensemble.fwsc
     tools/snstate.py send a_acoustic 2,5,9,0 --bpm 96
+    tools/room_bridge.py la-laptop-orchestra     # follow a live Scale Navigator room
 
 On the FM-1: PRESET picks how the keys map (SNAP: each key goes to the nearest scale note; SCALE: the keys are the
 scale's notes in order; CHORD: the chord's notes in order), OCT- / OCT+ the octave, SAVE keeps both, REC held a
