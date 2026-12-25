@@ -54,7 +54,8 @@ static const struct { uint16_t mask; const char *name; } SCALE_CLASS[] = {
     {0xAB5u, "DIATONIC"}, {0x6D5u, "ACOUSTIC"}, {0x9ADu, "HARM MINOR"}, {0x9B5u, "HARM MAJOR"},
     {0x6DBu, "OCTATONIC"}, {0x333u, "HEXATONIC"}, {0x555u, "WHOLE TONE"},
 };
-static const char *const PC_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+/* Scale Navigator's spelling: flats for the black keys but F sharp */
+static const char *const PC_NAME[12] = {"C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
 
 static const char *scale_class_name(uint32_t mask, uint32_t root)
 {
