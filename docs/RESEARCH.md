@@ -85,3 +85,31 @@ The hub says the chip's bootloader is in ROM and no firmware can overwrite it (u
 - Criticism: few people make music with them, and the UIs and AI-written text can be clunky.
 - Directories: https://fwradar.com/p/m-vave-fm-1/custom-firmware ,
   https://classcompliant.com/firmware/device/m-vave-fm-1/ , https://thesynthsource.com/vibe-coded-firmware/
+
+## Open firmwares with parts worth reusing (survey, 2026-12-25)
+
+Licences were read from each repository's LICENSE file unless noted; the hub's licence field is wrong for several
+(RemoteFM1, LOOM-8, ChordCompanion). All are fm1-base apps unless noted.
+
+| What | Where | Licence | Parts |
+|---|---|---|---|
+| 4-op FM voice, 10 voices | github.com/NickCulbertson/FM1-Mighty-Arp | MPL-2.0 | `app/dsp/engine.c`: float, feedback, 8 algorithms, sine table, second-core split |
+| Scale snap, key lights, clock follow | github.com/Quixotic7/RemoteFM1 `firmware/sa/` | MPL-2.0 (repo root is GPL-3.0) | `sa_scale.c` (`sa_snap`, key masks), `sa_arp.c` (24 PPQ, MIDI clock), `sa_bench.c` |
+| DX7-compatible 6-op engine | github.com/keremimo/saadet | MPL-2.0 and Apache-2.0 | `fm6_core.c`, `fm6_store.c` (DX7 SysEx); also extracted in RemoteFM1 `third_party/saadet-fm6/` |
+| MIDI effects | github.com/Quixotic7/FIZZ | MPL-2.0 | `core/seq/mfx.c` (arp, harmoniser, scaler, chord), `chord.c` |
+| Shared beat over Wi-Fi | github.com/Element83-music/fm1-dj3000 | MPL-2.0 | `app/fm1jam.c`: leader/follower beat over UDP broadcast, tested on two units |
+| Scales, chords, arp, Bluetooth | github.com/charlesvestal/fm1-ctl | MPL-2.0 | `app/ui.c` (`key_notes`, `scale_note`), `app/engine.c` (clock, arp, euclid) |
+| Chord follower logic | github.com/Radio32/ChordCompanion | MIT (`conductor/`) | `cn_harmony.c`: 27 chord types, chord scales, voicings |
+| UI framework | github.com/BridgeTech-Agent-Lab/foundation | MPL-2.0 | header-only pages, encoders, persistence, with host tests |
+| Microtonal | saadet `microtonal.h`, `scales.h`; github.com/pfkellogg/fm1-classical (MIT) | MPL-2.0 / MIT | per-pitch-class tuning tables |
+| Raw MIDI tap with SysEx | github.com/ignis32/midimonitor_fm1 | MPL-2.0 | a patch to fm1-base, not upstream |
+
+CPU figures others measured (audio block 256 frames, 5,805 µs):
+- RemoteFM1, float 6-op: 8 voices 47.5 % on one core, 28.3 % on two; 16 voices 93 % and 55 %. "The FPU, not flash,
+  is the limit; two cores halve the cost."
+- FIZZ, 4-op: 6 voices cost 2,849 µs of the block.
+- FM Lab, fixed-point 6-op: 8 voices about 26 %.
+
+Not reusable here: Ableton Link in fm1-base is GPL-3.0-only; DX747's engine is a closed binary; Melodee, dxsloop,
+FM Lab, Jangada, JIANT, and Hortator are GPL-3.0. No firmware found implements MTS, Scala, or per-note tuning
+SysEx.
