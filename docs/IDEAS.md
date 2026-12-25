@@ -69,3 +69,32 @@ the hardware players beside the Dashboard, Jammer, and Strudel ones.
 
 The bridge on a phone, or one FM-1 as a Wi-Fi access point with the state sent as UDP multicast to the rest.
 Further off; it depends on the Wi-Fi stack proving itself on real units.
+
+## 10. Tonalign and the other harmony filters, on the device (Nathan, 2026-12-25)
+
+Port the filters (Tonalign first) so they can be played with inside the FM-1. SNAP mode is already the smallest
+form of this for the FM-1's own keys. The port would run the filter on MIDI coming in as well (a keyboard or a
+sequencer plugged into the TRS jack, USB, or Bluetooth), sound the result, and pass it on out of USB and Bluetooth,
+with Tonalign's choices (which way a wrong note moves, chord or scale as the target) on the encoders.
+
+## 11. FM ideas from Spencer Salazar's post (Nathan, 2026-12-25)
+
+"Frequency modulation synthesis: An exploration", 24 December 2026:
+https://blog.spencersalazar.com/archive/frequency-modulation-synthesis/ . What it says that this firmware's voice
+(one sine carrier, one sine modulator at the same pitch, phase modulation) can take:
+
+- **Ratio as the main timbre control.** The modulator at an integer or small-integer ratio of the carrier gives one
+  pitch; 1, 2, and 3 are rich, and past about 8 the low harmonics go missing. An encoder for the ratio, with a
+  fine-tune beside it for inharmonic tones.
+- **Index, not depth.** Hold the modulation index steady as the ratio changes, so brightness stays put. The voice
+  already works in index.
+- **A separate envelope on the modulator.** The carrier's envelope is loudness, the modulator's is brightness over
+  time: a bright attack that settles. Today both follow one level.
+- **Velocity to brightness.** Harder playing raises the index, as on the DX7's electric piano. The keys already
+  report velocity and pressure; pressure could move the index while a note is held.
+- **Feedback.** An operator modulating itself broadens the spectrum; one more control, little cost.
+- **The E. PIANO shape.** DX7 algorithm 5: three carrier-modulator pairs summed, one modulator with feedback. Three
+  pairs a voice is three times the cost of today's voice, so it waits on measuring the device.
+
+The post gives no patch values or code. The tie to harmony is ours to try: ratios and fine-tune chosen from the
+current scale or chord, so the partials of a note lean on the harmony the ensemble is in.
