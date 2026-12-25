@@ -171,3 +171,69 @@ GPL-3.0-only.
 
 Two more prompts from the same batch (bring-your-own onboarding, and a catalogue of FM-1 firmwares) came back
 unanswered; the catalogue is covered by the survey above.
+
+## Scale Navigator's own pieces this firmware leans on (read 2026-12-25)
+
+**The room (strudel-scalenav 0.10.0, `index.js`).** A room is one Firestore document, `rooms/{roomId}`, in the
+`scale-navigator-ensemble` project; an anonymous guest can read it. Fields seen on `la-laptop-orchestra`:
+`scaleData` and `chordData` (ids), `scaleInfo` and `chordInfo` (the same in full: root, pitch classes, name,
+voicing), `bpm`, `anticipationMs`, `hostName`, `roomName`, `hostId`, `nextScaleData`, `nextChordData`,
+`nextAutoChangeAt`, `lastAutoUpdate`, `autoConductorEnabled`, `direction`, `scoreDirection`, `formContour`,
+`formGlyphs`, `formPosition`, `formSections`, `pieceName`, `hoverScale`, `hoverChord` and their `Info` twins,
+`harmonyPayloadVersion`, `isPrivate`, `slug`, `createdAt`, `updatedAt`. Presence is
+`rooms/{roomId}/activeUsers/{uid}` with a `clientType`.
+
+**What strudel-scalenav already solves.** `scaleFromRoom` / `chordFromRoom` turn the document into pitch lists
+with quarter tones kept exactly; `twelveKeyProjection` gives the 12-key rule's keys and per-key offsets; the
+downbeat hold applies a change `anticipationMs` after it arrives (the first snapshot at once); the helper
+vocabulary is `scale.pitch / arp / block / degrees / thirds` and `chord.voicing / closed / thirds`; names follow
+`formatScaleName` (the modes of limited transposition show their first two pitch classes, not a root) and
+`formatChordName` ("gs_m7-42" becomes "A♭ m7").
+
+**Ensemble Jammer's Bluetooth room (`src/state/bleRoomSource.ts`, `ensembleStateCodec.ts`).** The Dashboard is a
+GATT peripheral (service `255b629f-c8d7-40a6-8fa8-0e3136b7551a`, state characteristic
+`3741db85-11e1-4ae1-b41f-4ad4c8de46f9`, room name `56230768-94d7-4be9-a989-fc814fde3a3a`); followers are
+centrals. The payload is 7 bytes: version, sequence, flags, scale index, chord index (two bytes), BPM, the indices
+into the sorted keys of `pressing_scale_dict.json` (57) and `chords_no_supersets.json` (1,368). fm1-base's
+central speaks only Bluetooth MIDI, and its Bluetooth MIDI input drops SysEx, which is why this firmware's
+message is control changes carrying pitch-class sets.
+
+**Tonalign (`Source/PluginProcessor.cpp`, `ScalesData.json`).** Two sources (Scale, Chord), four corrections
+(Corrective, Filter, Stack, Stack White), and Interrupt. Corrective with a scale uses a hand-set `pitch_map` per
+scale; checked across all 57, the map is the same for every transposition of a class, so seven 12-entry tables
+reproduce it (`CLASS_MAP` in `app/app.c`). "Nearest, ties go down" does not: it disagrees in 24 places, all where
+Tonalign sends a note up. Corrective with a chord takes the nearest chord tone, the lowest pitch class on a tie.
+Stack anchors at middle C. Tonalign's `research/hotz/PATENT_LESSONS.md` lists three variants not built anywhere
+yet: black keys play the chord while white keys play the scale, chord-root anchoring for Stack, and reference
+counts for notes that land on the same output (the last is done here).
+
+## Spencer Salazar, "Frequency modulation synthesis: An exploration" (24 December 2026)
+
+https://blog.spencersalazar.com/archive/frequency-modulation-synthesis/ . No code or patch values; the ideas:
+
+- The DX7 computes phase modulation: `y = A sin(2π f t + I sin(2π f_m t))`.
+- One pitch is heard when carrier and modulator are in a ratio of small integers; ratios 1 to 3 are rich, past
+  about 8 the low harmonics go missing. A fine-tune beside the ratio gives inharmonic tones.
+- Control the index, not the depth in Hz (I = depth / f_m), so brightness holds as the ratio changes.
+- Every operator has an envelope: on a carrier it is loudness, on a modulator it is brightness over time. The DX7's
+  envelopes are four rates and four levels.
+- Feedback (an operator modulating itself) broadens the spectrum.
+- The DX7 E. PIANO is algorithm 5: three carrier-modulator pairs summed, one modulator with feedback; velocity
+  changes brightness.
+- History: Chowning at Stanford, the GS1 (1981, four pairs a voice), the DX7 (1983, six operators, 32 algorithms).
+- References it gives: Chowning's 1973 JAES paper; Ken Shirriff's DX7 chip reverse engineering (righto.com);
+  Dexed (github.com/asb2m10/dexed); Chowning and Bristow, *FM Theory and Applications*; Nelson, *The Sound of
+  Innovation*.
+
+## This unit, and how it was first installed (2026-12-25)
+
+- Stock firmware V15 (`FM-1_015`), stock bootloader, flash chip `0xB36014` (the newer part; fm1-base lists it).
+- M-Flasher 0.13.0's command line (`find`, `download-mode`, `info`, `backup DIR`, `restart`) switched the stock
+  unit into download mode over USB MIDI and read the whole flash with no password prompt on macOS.
+- `base/tools/fm1_install.py PACKAGE.fwsc --yes` installed over stock in about a minute; `--info` reports what
+  runs. `base/tools/fm1_remote.py` presses keys, turns knobs, and reads the screen and the crash log over USB.
+- Build sizes: the image is 131 KB of the 581 KB slot; RAM 38 KB of 96 KB.
+- Homebrew on the Mac is an Intel install with no bottles any more, so lima and Docker could not be installed;
+  the device build runs in GitHub Actions.
+
+Outside prompts for further research are in [RESEARCH-PROMPTS.md](RESEARCH-PROMPTS.md).
