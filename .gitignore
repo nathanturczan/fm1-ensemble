@@ -2,3 +2,4 @@ reference/
 app/build/
 .toolchain/
 app/web/
+__pycache__/
