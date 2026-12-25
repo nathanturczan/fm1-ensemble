@@ -38,6 +38,36 @@ wait 50
 expect note 52
 key 0 up
 wait 50
+# a held key is corrected when the harmony moves: F3 held as E3 in A acoustic becomes F3 in C diatonic, and back
+key 0 down
+wait 50
+expect note 52
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 20
+wait 50
+expect note 53
+expect voices 1
+midi BF 66 5A
+midi BF 67 15
+midi BF 68 09
+midi BF 69 25
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 07
+midi BF 6D 40
+midi BF 6E 22
+wait 50
+expect note 52
+key 0 up
+wait 50
+expect note -1
 # SCALE: the keys are the scale's notes from F3 up: F#3, G3, A3
 turn PRESET 1
 wait 30

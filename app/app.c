@@ -309,6 +309,8 @@ static struct {
     uint32_t rec_t;
     uint32_t seq;                        /* the harmonic state drawn */
     uint32_t arp_seq;                    /* the harmonic state the arp's notes were taken in */
+    uint32_t held_seq;                   /* the harmonic state the held keys' notes were taken in */
+    uint8_t key_vel[NKEYS];              /* the velocity each held key was struck with */
     uint8_t redraw;
 } ui;
 
@@ -453,6 +455,7 @@ static void input(void)
             if (!v)
                 v = 1;
             ui.key_note[k] = (int8_t)note;
+            ui.key_vel[k] = (uint8_t)v;
             if (!arp_on) {
                 ev_push(note, v);
                 plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | v << 24, TO_USB | TO_BLE);
@@ -463,6 +466,20 @@ static void input(void)
                 plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.key_note[k] << 16, TO_USB | TO_BLE);
             }
             ui.key_note[k] = -1;
+        }
+    }
+    if (hs_seq != ui.held_seq) {             /* the harmony moved under held keys: each one is corrected now, as
+                                              * Tonalign does (its old note ends, the note it maps to begins) */
+        ui.held_seq = hs_seq;
+        for (k = 0; k < NKEYS && !arp_on; k++) {
+            int32_t note;
+            if (!(keys >> k & 1u) || ui.key_note[k] < 0 || (note = key_note(k)) == ui.key_note[k])
+                continue;
+            ev_push(ui.key_note[k], 0);
+            plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.key_note[k] << 16, TO_USB | TO_BLE);
+            ui.key_note[k] = (int8_t)note;
+            ev_push(note, ui.key_vel[k]);
+            plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | (uint32_t)ui.key_vel[k] << 24, TO_USB | TO_BLE);
         }
     }
     if (arp_on && (keys != ui.keys || hs_seq != ui.arp_seq)) {   /* the held keys, as the harmony has them now */
