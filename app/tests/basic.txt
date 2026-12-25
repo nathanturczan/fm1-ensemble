@@ -73,6 +73,27 @@ key 1 up
 key 3 up
 wait 50
 expect note -1
+# ARP: the held keys one at a time, a sixteenth each (96 beats a minute: 156 ms); CHORD mode, keys 0 and 2 are F3, C4
+tap ARP
+wait 30
+expect arp 1
+key 0 down
+key 2 down
+wait 40
+expect arpnote 53
+wait 156
+expect arpnote 60
+wait 156
+expect arpnote 53
+expect arpsteps 3
+key 0 up
+key 2 up
+wait 200
+expect arpnote -1
+expect note -1
+tap ARP
+wait 30
+expect arp 0
 # a state with a wrong checksum is refused whole
 midi BF 66 35
 midi BF 6E 00

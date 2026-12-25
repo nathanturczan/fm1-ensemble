@@ -16,5 +16,6 @@ them. Built on [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a
     tools/room_bridge.py la-laptop-orchestra     # follow a live Scale Navigator room
 
 On the FM-1: PRESET picks how the keys map (SNAP: each key goes to the nearest scale note; SCALE: the keys are the
-scale's notes in order; CHORD: the chord's notes in order), OCT- / OCT+ the octave, SAVE keeps both, REC held a
-second switches Bluetooth.
+scale's notes in order; CHORD: the chord's notes in order), OCT- / OCT+ the octave, SAVE keeps both, ARP plays the held keys one at a
+time in sixteenths at the host's tempo, REC held a second switches Bluetooth. The other buttons and knobs do
+nothing yet.

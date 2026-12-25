@@ -149,6 +149,59 @@ static void voice_off(int32_t note)
             voice[i].gate = 0;
 }
 
+/* ------------------------------------------------------------------ arp --- */
+/* ARP: the held keys' notes one at a time, upward, a sixteenth each at the host's tempo. The main loop keeps the
+ * held notes in one of two lists and points at the finished one; the audio interrupt counts frames and steps. */
+#define ARP_MAX NKEYS
+static uint8_t arp_list[2][ARP_MAX], arp_len[2];
+static volatile uint8_t arp_cur, arp_on;
+static uint32_t arp_frames, arp_idx, arp_steps;
+static int32_t arp_note = -1;                /* the step sounding now */
+
+static void arp_set(const uint8_t *notes, uint32_t n)   /* main loop: ascending notes */
+{
+    uint32_t i, w = !arp_cur;
+    for (i = 0; i < n && i < ARP_MAX; i++)
+        arp_list[w][i] = notes[i];
+    arp_len[w] = (uint8_t)i;
+    arp_cur = (uint8_t)w;
+}
+
+static void arp_stop(void)                   /* audio interrupt */
+{
+    if (arp_note >= 0) {
+        voice_off(arp_note);
+        plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)arp_note << 16, TO_USB | TO_BLE);
+        arp_note = -1;
+    }
+}
+
+static void arp_run(uint32_t n)              /* audio interrupt: n frames pass */
+{
+    uint32_t step = 44100u * 150u / (hs_bpm10 ? hs_bpm10 : 1200u);   /* frames a sixteenth: 60 s * 10 / (bpm10 * 4) */
+    uint32_t cur = arp_cur, len = arp_len[cur];
+    if (!arp_on || !len) {
+        arp_stop();
+        arp_frames = step;                   /* the next key held starts at once */
+        arp_idx = 0;
+        return;
+    }
+    arp_frames += n;
+    if (arp_note >= 0 && arp_frames >= step / 2u)
+        arp_stop();
+    if (arp_frames >= step) {
+        arp_frames -= step;
+        if (arp_frames >= step)
+            arp_frames = 0;
+        arp_stop();
+        arp_note = arp_list[cur][arp_idx % len];
+        arp_idx = (arp_idx + 1u) % len;
+        arp_steps++;
+        voice_on(arp_note, 100);
+        plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)arp_note << 16 | 100u << 24, TO_USB | TO_BLE);
+    }
+}
+
 static void midi_in(void)                /* audio interrupt */
 {
     uint32_t pkt;
@@ -177,6 +230,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     uint32_t i, v;
     float gain = (float)master_q12 / 4096.0f * 8300000.0f;
     midi_in();
+    arp_run(n);
     for (i = 0; i < n; i++) {
         float s = 0.0f;
         for (v = 0; v < NVOICE; v++) {
@@ -254,6 +308,7 @@ static struct {
     int8_t key_note[NKEYS];              /* the note each held key started: its note off */
     uint32_t rec_t;
     uint32_t seq;                        /* the harmonic state drawn */
+    uint32_t arp_seq;                    /* the harmonic state the arp's notes were taken in */
     uint8_t redraw;
 } ui;
 
@@ -355,15 +410,17 @@ static void keys_release(void)           /* before the octave or the mode change
     uint32_t k;
     for (k = 0; k < NKEYS; k++)
         if ((ui.keys >> k & 1u) && ui.key_note[k] >= 0) {
-            ev_push(ui.key_note[k], 0);
-            plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.key_note[k] << 16, TO_USB | TO_BLE);
+            if (!arp_on) {
+                ev_push(ui.key_note[k], 0);
+                plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.key_note[k] << 16, TO_USB | TO_BLE);
+            }
             ui.key_note[k] = -1;
         }
 }
 
 static void lights(uint32_t btn, uint32_t keys)
 {
-    uint32_t k, dim = 0, mid = 0, lit = btn | (set_dirty ? 1u << B_SAVE : 0u);
+    uint32_t k, dim = 0, mid = 0, lit = btn | (set_dirty ? 1u << B_SAVE : 0u) | (arp_on ? 1u << B_ARP : 0u);
     uint32_t beat_ms = 600000u / (hs_bpm10 ? hs_bpm10 : 1200u);
     for (k = 0; k < NKEYS; k++) {
         uint32_t pc = (uint32_t)key_note(k) % 12u;
@@ -396,13 +453,31 @@ static void input(void)
             if (!v)
                 v = 1;
             ui.key_note[k] = (int8_t)note;
-            ev_push(note, v);
-            plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | v << 24, TO_USB | TO_BLE);
+            if (!arp_on) {
+                ev_push(note, v);
+                plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | v << 24, TO_USB | TO_BLE);
+            }
         } else if (!(keys & bit) && (ui.keys & bit) && ui.key_note[k] >= 0) {
-            ev_push(ui.key_note[k], 0);
-            plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.key_note[k] << 16, TO_USB | TO_BLE);
+            if (!arp_on) {
+                ev_push(ui.key_note[k], 0);
+                plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.key_note[k] << 16, TO_USB | TO_BLE);
+            }
             ui.key_note[k] = -1;
         }
+    }
+    if (arp_on && (keys != ui.keys || hs_seq != ui.arp_seq)) {   /* the held keys, as the harmony has them now */
+        uint8_t held[NKEYS];
+        uint32_t n = 0, j;
+        for (k = 0; k < NKEYS; k++)
+            if (keys >> k & 1u) {
+                uint8_t note = (uint8_t)key_note(k);
+                for (j = n; j > 0 && held[j - 1] > note; j--)
+                    held[j] = held[j - 1];
+                held[j] = note;
+                n++;
+            }
+        arp_set(held, n);
+        ui.arp_seq = hs_seq;
     }
     for (k = 0; k < NB; k++) {
         uint32_t bit = 1u << k;
@@ -420,6 +495,12 @@ static void input(void)
                 t[2] = 0;
                 app_say("OCTAVE", t);
             }
+        } else if (k == B_ARP) {
+            keys_release();
+            arp_set(0, 0);
+            arp_on = (uint8_t)!arp_on;
+            ui.keys = 0;                     /* keys already held are taken up again in the new way */
+            app_say("ARP", arp_on ? "ON" : "OFF");
         } else if (k == B_REC && FM1B_BLE) {
             ui.rec_t = plat_ms();
         } else if (k == B_SAVE) {
@@ -580,6 +661,12 @@ int app_expect(const char *what, int *got)
         *got = set.mode;
     else if (!strcmp(what, "octave"))
         *got = set.octave;
+    else if (!strcmp(what, "arp"))
+        *got = arp_on;
+    else if (!strcmp(what, "arpsteps"))
+        *got = (int)arp_steps;
+    else if (!strcmp(what, "arpnote"))
+        *got = arp_note;
     else if (!strcmp(what, "note") || !strcmp(what, "voices")) {   /* the lowest held note (-1 none); how many held */
         int low = -1, n = 0;
         for (i = 0; i < NVOICE; i++)
