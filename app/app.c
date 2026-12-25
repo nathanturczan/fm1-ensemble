@@ -10,6 +10,8 @@
  * Pitch-class sets are 12-bit masks, bit 0 = C. */
 #define HS_STATUS 0xBFu
 #define HS_CC_FIRST 102u                 /* 102..109: the eight values; 110: commit */
+#define HS_CC_NAME 111u                  /* a character of the chord's name, in order (optional) */
+#define HS_NAME_MAX 20u
 #define HS_CC_COMMIT 110u
 enum { HS_SCALE_LO, HS_SCALE_HI, HS_SCALE_ROOT, HS_CHORD_LO, HS_CHORD_HI, HS_CHORD_ROOT, HS_BPM_HI, HS_BPM_LO, HS_N };
 
@@ -19,6 +21,9 @@ static volatile uint8_t hs_sroot, hs_croot;
 static volatile uint16_t hs_bpm10 = 1200u;    /* tenths of a beat a minute */
 static volatile uint32_t hs_seq, hs_bad;      /* states taken; commits refused */
 static uint8_t hs_rx[HS_N], hs_have;
+static char hs_name_rx[HS_NAME_MAX + 1u];
+static uint32_t hs_name_n;
+static volatile char hs_cname[HS_NAME_MAX + 1u];   /* the chord's name as the host writes it; empty: none sent */
 
 static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
 {
@@ -28,10 +33,17 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
         hs_have |= (uint8_t)(1u << (cc - HS_CC_FIRST));
         return;
     }
+    if (cc == HS_CC_NAME) {
+        if (hs_name_n < HS_NAME_MAX && v >= 32u)
+            hs_name_rx[hs_name_n++] = (char)v;
+        return;
+    }
     if (cc != HS_CC_COMMIT)
         return;
     for (i = 0; i < HS_N; i++)
         sum ^= hs_rx[i];
+    for (i = 0; i < hs_name_n; i++)
+        sum ^= (uint8_t)hs_name_rx[i];
     if (hs_have == 0xFFu && sum == v && hs_rx[HS_SCALE_HI] < 32u && hs_rx[HS_CHORD_HI] < 32u
         && hs_rx[HS_SCALE_ROOT] < 12u) {
         uint32_t bpm = (uint32_t)hs_rx[HS_BPM_HI] << 7 | hs_rx[HS_BPM_LO];
@@ -41,11 +53,15 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
         hs_croot = (uint8_t)(hs_rx[HS_CHORD_ROOT] < 12u ? hs_rx[HS_CHORD_ROOT] : 0u);
         if (bpm)                             /* 0: the tempo stays as it is */
             hs_bpm10 = (uint16_t)bpm;
+        for (i = 0; i < hs_name_n; i++)
+            hs_cname[i] = hs_name_rx[i];
+        hs_cname[i] = 0;
         hs_seq++;
     } else {
         hs_bad++;
     }
     hs_have = 0;
+    hs_name_n = 0;
 }
 
 /* the 7 scale classes of the 57-scale network, as masks relative to the root (Ensemble Jammer's
@@ -65,6 +81,9 @@ static const char *scale_class_name(uint32_t mask, uint32_t root)
             return SCALE_CLASS[i].name;
     return "CUSTOM";
 }
+
+static void text_cat(char *d, const char *s);
+static void int_text(int32_t v, char *b);
 
 /* ---------------------------------------------------------- key mapping --- */
 enum { MODE_SNAP, MODE_SCALE, MODE_CHORD, MODE_N };
@@ -361,12 +380,35 @@ void app_say(const char *a, const char *b)
     }
 }
 
-static void scale_text(char *t)          /* "C DIATONIC" */
+/* "C DIATONIC". The modes of limited transposition (octatonic, hexatonic, whole tone) have no root: they are told
+ * apart by their first two pitch classes, "[0,1] OCTATONIC", as the Dashboard writes them */
+static void scale_text(char *t)
 {
+    const char *cls = scale_class_name(hs_scale, hs_sroot % 12u);
+    uint32_t mask = hs_scale, pc, n = 0;
     t[0] = 0;
-    text_cat(t, PC_NAME[hs_sroot % 12u]);
-    text_cat(t, " ");
-    text_cat(t, scale_class_name(hs_scale, hs_sroot % 12u));
+    if (cls == SCALE_CLASS[4].name || cls == SCALE_CLASS[5].name || cls == SCALE_CLASS[6].name) {
+        char d[4];
+        text_cat(t, "[");
+        for (pc = 0; pc < 12u && n < 2u; pc++)
+            if (mask >> pc & 1u) {
+                int_text((int32_t)pc, d);
+                text_cat(t, d);
+                text_cat(t, n++ ? "] " : ",");
+            }
+    } else {
+        text_cat(t, PC_NAME[hs_sroot % 12u]);
+        text_cat(t, " ");
+    }
+    text_cat(t, cls);
+}
+
+static void chord_name_text(char *t)     /* the chord's name as the host sent it ("G m7"), or empty */
+{
+    uint32_t i;
+    for (i = 0; i < HS_NAME_MAX && hs_cname[i]; i++)
+        t[i] = hs_cname[i];
+    t[i] = 0;
 }
 
 static void chord_text(char *t)          /* the chord's notes from its root: "D F A C", or "-" */
@@ -581,8 +623,15 @@ static void draw(void)
     scale_text(t);
     cv_text(10, 18, &FONT_B, t, C_HI);
     cv_text(10, 50, &FONT_XS, "CHORD", C_GRAY);
-    chord_text(t);
-    cv_text(10, 64, &FONT_B, t, C_WHITE);
+    chord_name_text(t);
+    if (t[0]) {                              /* the name large, its notes small beside the label */
+        cv_text(10, 64, &FONT_B, t, C_WHITE);
+        chord_text(t);
+        cv_text(60, 50, &FONT_XS, t, C_DIM);
+    } else {
+        chord_text(t);
+        cv_text(10, 64, &FONT_B, t, C_WHITE);
+    }
     cv_text(10, 96, &FONT_XS, "BPM", C_GRAY);
     bpm_text(t);
     cv_text(10, 110, &FONT_B, t, C_HI);
@@ -637,6 +686,11 @@ void app_frame(void)
         text_cat(t, APP_NAME ". SCALE ");
         scale_text(s);
         text_cat(t, s);
+        chord_name_text(s);
+        if (s[0]) {
+            text_cat(t, ". CHORD ");
+            text_cat(t, s);
+        }
         text_cat(t, ". KEYS ");
         text_cat(t, MODE_NAME[set.mode]);
         ann_say(t, 0, ANN_NOW);

@@ -68,6 +68,37 @@ expect note 52
 key 0 up
 wait 50
 expect note -1
+# a chord sent with its name shows it; a mode of limited transposition has no root, its first two pitch classes
+# (tools/snstate.py sim octatonic_1 g_m7-47 --bpm 96)
+midi BF 66 5B
+midi BF 67 0D
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 09
+midi BF 6B 07
+midi BF 6C 07
+midi BF 6D 40
+midi BF 6F 47
+midi BF 6F 20
+midi BF 6F 6D
+midi BF 6F 37
+midi BF 6E 06
+wait 50
+expect rxbad 0
+listen
+wait 100
+said ENSEMBLE. SCALE [0,1] OCTATONIC. CHORD G m7. KEYS SNAP
+shot named.png
+midi BF 66 5A
+midi BF 67 15
+midi BF 68 09
+midi BF 69 25
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 07
+midi BF 6D 40
+midi BF 6E 22
+wait 50
 # SCALE: the keys are the scale's notes from F3 up: F#3, G3, A3
 turn PRESET 1
 wait 30

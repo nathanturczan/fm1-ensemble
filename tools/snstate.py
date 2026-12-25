@@ -11,7 +11,24 @@ A chord may also be given as pitch classes with its root first: "2,5,9,0".
 import argparse, json, pathlib, sys
 
 DATA = pathlib.Path(__file__).resolve().parents[2] / "Ensemble-Jammer" / "src" / "data"
-STATUS, CC_FIRST, CC_COMMIT = 0xBF, 102, 110
+STATUS, CC_FIRST, CC_COMMIT, CC_NAME = 0xBF, 102, 110, 111
+NAME_MAX = 20
+ROOTS = {"a": "A", "b": "B", "c": "C", "d": "D", "e": "E", "f": "F", "g": "G",
+         "as": "Bb", "bs": "C", "cs": "Db", "ds": "Eb", "es": "F", "fs": "F#", "gs": "Ab"}
+PC_NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+
+
+def ascii_name(text):
+    """A name in the characters the FM-1 draws: b and # for the accidentals."""
+    text = text.replace("\u266d", "b").replace("\u266f", "#")
+    return "".join(c for c in text if 32 <= ord(c) < 127)[:NAME_MAX]
+
+
+def chord_name(chord_id):
+    """ "gs_m7-42" -> "Ab m7": the root spelled as Scale Navigator spells it, the voicing's number dropped."""
+    head = chord_id.rsplit("-", 1)[0] if "-" in chord_id else chord_id
+    root, _, suffix = head.partition("_")
+    return ascii_name((ROOTS.get(root, root.upper()) + " " + suffix).strip())
 
 
 def mask_of(pcs):
@@ -21,21 +38,24 @@ def mask_of(pcs):
     return m
 
 
-def encode(scale_mask, scale_root, chord_mask=0, chord_root=0, bpm=None):
-    """The nine control changes of one state, as (status, cc, value)."""
+def encode(scale_mask, scale_root, chord_mask=0, chord_root=0, bpm=None, name=""):
+    """The control changes of one state, as (status, cc, value): the eight values, the chord's name, the commit."""
     bpm10 = 0 if bpm is None else max(1, min(16383, round(bpm * 10)))
     vals = [scale_mask & 0x7F, scale_mask >> 7, scale_root % 12, chord_mask & 0x7F, chord_mask >> 7,
             chord_root % 12, bpm10 >> 7, bpm10 & 0x7F]
+    chars = [ord(c) for c in ascii_name(name or "")]
     check = 0
-    for v in vals:
+    for v in vals + chars:
         check ^= v
-    return [(STATUS, CC_FIRST + i, v) for i, v in enumerate(vals)] + [(STATUS, CC_COMMIT, check)]
+    return ([(STATUS, CC_FIRST + i, v) for i, v in enumerate(vals)] + [(STATUS, CC_NAME, c) for c in chars]
+            + [(STATUS, CC_COMMIT, check)])
 
 
 def lookup(data, scale_id, chord):
     scales = json.loads((data / "pressing_scale_dict.json").read_text())
     s = scales[scale_id]
     cm = cr = 0
+    name = ""
     if chord:
         if "," in chord:
             pcs = [int(p) for p in chord.split(",")]
@@ -43,7 +63,8 @@ def lookup(data, scale_id, chord):
         else:
             c = json.loads((data / "chords_no_supersets.json").read_text())[chord]
             cm, cr = mask_of(c["original_voicing"]), c["root"]
-    return mask_of(s["pitch_classes"]), s["root"], cm, cr
+            name = chord_name(chord)
+    return mask_of(s["pitch_classes"]), s["root"], cm, cr, name
 
 
 def main():
@@ -61,7 +82,8 @@ def main():
         return
     if not a.scale:
         ap.error("a scale id is needed")
-    msgs = encode(*lookup(a.data, a.scale, a.chord), bpm=a.bpm)
+    sm, sr, cm, cr, name = lookup(a.data, a.scale, a.chord)
+    msgs = encode(sm, sr, cm, cr, bpm=a.bpm, name=name)
     if a.cmd == "sim":
         for m in msgs:
             print("midi %02X %02X %02X" % m)

@@ -67,7 +67,7 @@ def on_grid(pcs):
 
 
 def state_of(data, tables):
-    """(scale mask, scale root, chord mask, chord root, bpm, words) from a room document, or None."""
+    """(scale mask, scale root, chord mask, chord root, bpm, chord name, words) from a room document, or None."""
     scales, chords = tables
     sid, cid = data.get("scaleData"), data.get("chordData")
     si, ci = data.get("scaleInfo") or {}, data.get("chordInfo") or {}
@@ -78,14 +78,19 @@ def state_of(data, tables):
     else:
         return None
     cm = cr = 0
+    name = ""
     if cid in chords:
         cm, cr = snstate.mask_of(chords[cid]["original_voicing"]), chords[cid]["root"]
+        name = snstate.chord_name(cid)
     elif ci.get("pitchClasses") or ci.get("voicing"):
         cp = on_grid(ci.get("pitchClasses") or ci["voicing"])
         cm = snstate.mask_of(cp)
-        cr = round(ci["root"]) if isinstance(ci.get("root"), (int, float)) else (cp[0] if cp else 0)
+        named = isinstance(ci.get("root"), (int, float))
+        cr = round(ci["root"]) if named else (cp[0] if cp else 0)
+        if isinstance(ci.get("name"), str):   # a host sends a custom chord's name without its root
+            name = snstate.ascii_name(((snstate.PC_NAMES[cr % 12] + " ") if named else "") + ci["name"])
     bpm = data.get("bpm") if isinstance(data.get("bpm"), (int, float)) else None
-    return snstate.mask_of(pcs), root % 12, cm, cr % 12, bpm, "%s | %s | %s bpm" % (sid, cid, bpm)
+    return snstate.mask_of(pcs), root % 12, cm, cr % 12, bpm, name, "%s | %s (%s) | %s bpm" % (sid, cid, name, bpm)
 
 
 def main():
@@ -109,15 +114,15 @@ def main():
         except (urllib.error.URLError, TimeoutError) as e:
             print("no connection (%s); the FM-1s keep the last harmony" % e, file=sys.stderr)
             st = None
-        if st and st[:5] != last:
+        if st and st[:6] != last:
             names = sorted({n for n in mido.get_output_names() if a.port.lower() in n.lower()})
             for n in names:
                 with mido.open_output(n) as out:
-                    for m in snstate.encode(st[0], st[1], st[2], st[3], bpm=st[4]):
+                    for m in snstate.encode(st[0], st[1], st[2], st[3], bpm=st[4], name=st[5]):
                         out.send(mido.Message.from_bytes(list(m)))
-            print(time.strftime("%H:%M:%S"), st[5], "->", ", ".join(names) or "no FM-1 found")
+            print(time.strftime("%H:%M:%S"), st[6], "->", ", ".join(names) or "no FM-1 found")
             if names:
-                last = st[:5]
+                last = st[:6]
         if a.once:
             return
         time.sleep(a.every)
