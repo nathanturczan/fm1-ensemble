@@ -1,0 +1,32 @@
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - name: Simulator checks
+        run: ./test.sh
+      - name: Toolchain (pinned and hash-checked by fm1-base)
+        run: sh base/tools/setup_toolchain.sh --only jieli,ac79-sdk
+      - name: Firmware
+        run: ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ensemble-fwsc
+          path: |
+            app/build/*.fwsc
+            app/build/*.map
+          if-no-files-found: error
