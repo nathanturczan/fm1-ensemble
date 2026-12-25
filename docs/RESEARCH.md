@@ -113,3 +113,61 @@ CPU figures others measured (audio block 256 frames, 5,805 µs):
 Not reusable here: Ableton Link in fm1-base is GPL-3.0-only; DX747's engine is a closed binary; Melodee, dxsloop,
 FM Lab, Jangada, JIANT, and Hortator are GPL-3.0. No firmware found implements MTS, Scala, or per-note tuning
 SysEx.
+
+## Wi-Fi for a room of 10 to 40 devices (research Nathan ran, 2026-12-25)
+
+Saved as received from an outside research tool; its citation links did not come through, so each claim names its
+source in words only. The question was how to deliver a small state message and a shared tempo to devices that
+speak only WPA2 and UDP.
+
+**Summary.** Use a dedicated travel router that we control. Send state as unicast or broadcast; use multicast only
+if the router converts it to unicast. One device as access point tops out near 10 stations on an ESP32 (fm1-base's
+own access point takes four). Ableton Link handles tempo but is dual-licensed, and the licence covers any firmware
+that embeds it. No vetted router-model tests were found.
+
+**Why multicast is the weak point.**
+- Multicast over Wi-Fi has no per-receiver acknowledgement and goes out at the slowest rate of all connected
+  devices. WatchGuard calls it "essentially unreliable"; H3C notes lost packets are never retransmitted.
+- Professional access points convert multicast to unicast, using IGMP snooping to find receivers (RFC 9119, Cisco,
+  Extreme, WatchGuard). It helps only up to a client count: Arista has a cutoff above which multicast is sent
+  again, and Extreme warns of degraded performance with many clients.
+- The devices must send IGMP joins or snooping can starve them. No source on how small embedded stacks behave.
+- Client isolation, a router setting, stops stations talking to each other and defeats peer-to-peer UDP.
+
+**The four approaches.**
+
+| Approach | For | Against |
+|---|---|---|
+| Multicast on a venue router | no extra hardware | no control of snooping, rate, isolation, or conversion; guest Wi-Fi often blocks multicast |
+| Dedicated travel router | every option is ours; GL.iNet firmware exposes IGMP snooping (v3 default, switchable) | one more thing to carry and to fail |
+| One device as access point | no infrastructure | ESP32: up to 10 stations, default 4; a report of poor results sending fast from an AP-mode ESP8266 |
+| Ableton Link | shared tempo and phase | needs multicast and UDP port 20808; not over Bluetooth; Ableton says many devices can drop sync |
+
+At under 64 bytes a few times a minute, load is not the problem; per-packet reliability is. Send each state a few
+times, or with a sequence number so repeats are ignored (the research tool's own suggestion, unsourced).
+
+**What laptop orchestras did.**
+- PLOrk and SLOrk built on local networks and OSC.
+- L2Ork (2012): even an industrial Cisco wireless router on an isolated network, with TCP, left some machines
+  getting time-critical cues up to a second late; they called wireless "inadequate for any kind of synchronized
+  music production" and went wired. 2012 hardware and TCP, so it does not carry over directly to UDP.
+- An Italian laptop-orchestra paper kept control data on wireless and audio on wire.
+- Nothing found on LOrkAS.
+
+**Router settings with some evidence.** IGMP snooping on (try another IGMP version if multicast misbehaves);
+multicast-to-unicast on if offered; client isolation off; on GL.iNet, too high a multicast rate takes bandwidth
+from other clients. GL.iNet travel routers (Beryl AX GL-MT3000, Slate AX GL-AXT1800, Mango GL-MT300N-V2) document
+the snooping setting; no tests of them with 10 to 40 clients were found.
+
+**Captive portals and enterprise networks.** Guest Wi-Fi often blocks multicast; Link peers behind a VPN are not
+discoverable; a captive portal needs a browser login, which a device without TCP cannot do; WPA2-Enterprise needs
+802.1X. Our own router avoids all of these.
+
+**Ableton Link's licence.** GPLv2-or-later, or a proprietary licence from Ableton (link-devs@ableton.com). Under
+the GPL a firmware that links Link is one combined work, so the source obligations cover the whole image (the
+standard reading; Ableton's own wording on firmware was not found). Link needs a C++17 compiler; whether Ableton's
+library builds for this chip was not checked. Note: fm1-base ships its own Link implementation, which it marks
+GPL-3.0-only.
+
+Two more prompts from the same batch (bring-your-own onboarding, and a catalogue of FM-1 firmwares) came back
+unanswered; the catalogue is covered by the survey above.

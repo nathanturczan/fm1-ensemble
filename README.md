@@ -15,7 +15,21 @@ them. Built on [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a
     tools/snstate.py send a_acoustic 2,5,9,0 --bpm 96
     tools/room_bridge.py la-laptop-orchestra     # follow a live Scale Navigator room
 
-On the FM-1: PRESET picks how the keys map (SNAP: each key goes to the nearest scale note; SCALE: the keys are the
-scale's notes in order; CHORD: the chord's notes in order), OCT- / OCT+ the octave, SAVE keeps both, ARP plays the held keys one at a
-time in sixteenths at the host's tempo, REC held a second switches Bluetooth. The other buttons and knobs do
-nothing yet.
+## On the FM-1
+
+The keys go through Tonalign's mapping (ported from `Tonalign/Source/PluginProcessor.cpp`), and so do notes
+arriving over MIDI, which are sounded and passed on to USB and Bluetooth.
+
+| Control | What it does |
+|---|---|
+| K1 | Source: SCALE or CHORD (the chord when the host has sent one) |
+| K2 | Mode: CORRECTIVE (a wrong note moves to the nearest right one), FILTER (wrong notes are silent), STACK (consecutive keys are consecutive notes of the set, from middle C), STACK WHITE (the white keys are the degrees, the black keys silent) |
+| K3 | Interrupt: held notes move when the harmony changes, or stay until released |
+| PRESET | The sound: E PIANO, BELL, ORGAN, BRASS, BASS, SINE |
+| ARP | The held keys one at a time, in sixteenths at the host's tempo |
+| OCT- / OCT+ | The octave |
+| SAVE | Keeps the settings now (they also keep themselves three seconds after the last change) |
+| REC, held a second | Bluetooth off or on |
+
+The other buttons and knobs do nothing yet. The screen shows the scale, the chord spelled from its root (with the
+host's name for it small beside the label), the tempo, and the sound.

@@ -1,7 +1,7 @@
 # How the FM-1 works: notes for this firmware
 
 From fm1-base at the pinned commit (`base/README.md`, `base/include/plat.h`) and The Firmware Hub's knowledge base
-(thefirmwarehub.com/kb), read 2026-12-25. Nothing here has been measured on a device yet.
+(thefirmwarehub.com/kb), read 2026-12-25. First installed on a unit 2026-12-25 (stock V15, stock bootloader, flash chip 0xB36014): see issue #12.
 
 ## Hardware
 - JieLi chip, CPU pi32v2, two cores, 360 MHz stock; no external RAM. M-VAVE publishes no part number; fm1-base

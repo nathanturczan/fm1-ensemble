@@ -85,63 +85,149 @@ static const char *scale_class_name(uint32_t mask, uint32_t root)
 static void text_cat(char *d, const char *s);
 static void int_text(int32_t v, char *b);
 
-/* ---------------------------------------------------------- key mapping --- */
-enum { MODE_SNAP, MODE_SCALE, MODE_CHORD, MODE_N };
-static const char *const MODE_NAME[MODE_N] = {"SNAP", "SCALE", "CHORD"};
+/* ------------------------------------------------------------- settings --- */
+/* Tonalign's three choices: where the notes come from, what is done with a note, and whether held notes move */
+enum { SRC_SCALE, SRC_CHORD, SRC_N };
+enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_N };
+static const char *const SRC_NAME[SRC_N] = {"SCALE", "CHORD"};
+static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "STACK WHITE"};
 
-static int32_t snap_note(int32_t n, uint32_t mask)   /* the nearest note of the set; a tie goes down */
+#define SET_MAGIC 0x454E5332u            /* "ENS2" */
+typedef struct {
+    uint32_t magic;
+    int8_t octave;                       /* -2 .. +2 */
+    uint8_t source;                      /* SRC_* */
+    uint8_t fix;                         /* FIX_* */
+    uint8_t interrupt;                   /* held notes are corrected when the harmony changes */
+    uint8_t sound;                       /* SOUND[] */
+    uint8_t ble_off;
+    uint8_t rsv[2];
+} settings_t;
+static settings_t set;
+static uint8_t set_dirty;
+static uint32_t set_dirty_at;
+static volatile uint32_t map_seq;        /* source or correction changed: sounding notes are mapped again */
+
+/* ---------------------------------------------------------- note mapping --- */
+/* Tonalign's mapping (Tonalign/Source/PluginProcessor.cpp getRemappedMidiNote), from the two pitch-class sets.
+ * Returns the note to sound, or -1 for none. */
+
+/* Corrective, scale source: where each pitch class goes, relative to the scale's root, for the 7 scale classes in
+ * SCALE_CLASS's order (Tonalign's ScalesData.json pitch_map: the same for every transposition of a class) */
+static const uint8_t CLASS_MAP[7][12] = {
+    {0, 0, 2, 2, 4, 5, 5, 7, 7, 9, 9, 11},      /* diatonic */
+    {0, 0, 2, 2, 4, 4, 6, 7, 7, 9, 10, 10},     /* acoustic */
+    {0, 0, 2, 3, 3, 5, 5, 7, 8, 8, 11, 11},     /* harmonic minor */
+    {0, 0, 2, 4, 4, 5, 5, 7, 8, 8, 11, 11},     /* harmonic major */
+    {0, 1, 3, 3, 4, 6, 6, 7, 9, 9, 10, 0},      /* octatonic */
+    {0, 1, 1, 4, 4, 5, 5, 8, 8, 9, 9, 0},       /* hexatonic */
+    {0, 0, 2, 2, 4, 4, 6, 6, 8, 8, 10, 10},     /* whole tone */
+};
+
+static int scale_class_index(uint32_t mask, uint32_t root)   /* 0..6, or -1 for a scale outside the 57 */
 {
-    int32_t d;
-    if (!(mask & 0xFFFu))
-        return n;
-    for (d = 0; d < 7; d++) {
-        if (mask >> ((n - d) % 12) & 1u)
-            return n - d;
-        if (mask >> ((n + d) % 12) & 1u)
-            return n + d;
-    }
-    return n;
+    uint32_t i, rel = ((mask >> root) | (mask << (12u - root))) & 0xFFFu;
+    for (i = 0; i < 7u; i++)
+        if (SCALE_CLASS[i].mask == rel)
+            return (int)i;
+    return -1;
 }
 
-static int32_t nth_note(int32_t base, uint32_t k, uint32_t mask)   /* the k-th note of the set at or above base */
+static uint32_t source_mask(void)        /* the chord when asked for and there is one, else the scale */
 {
-    int32_t n = base;
-    if (!(mask & 0xFFFu))
-        return base + (int32_t)k;
-    for (;;) {
-        if (mask >> (n % 12) & 1u) {
-            if (!k--)
-                return n;
+    uint32_t chord = hs_chord;
+    return set.source == SRC_CHORD && chord ? chord : hs_scale;
+}
+
+static int32_t to_pitch_class(int32_t note, int32_t pc, int32_t to)   /* the nearest note of pitch class `to` */
+{
+    int32_t up = ((to - pc) % 12 + 12) % 12, r = note + (up < 12 - up ? up : up - 12);
+    return r > 127 ? r - 12 : r < 0 ? r + 12 : r;
+}
+
+static int32_t stack_note(int32_t offset, uint32_t mask)   /* degree `offset` from middle C's octave */
+{
+    int32_t pcs[12], n = 0, pc, deg, oct, r;
+    for (pc = 0; pc < 12; pc++)
+        if (mask >> pc & 1u)
+            pcs[n++] = pc;
+    deg = (offset % n + n) % n;
+    oct = (offset - deg) / n;
+    r = (5 + oct) * 12 + pcs[deg];
+    return r < 0 || r > 127 ? -1 : r;
+}
+
+static int32_t map_note(int32_t note)
+{
+    static const int8_t WHITE[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};
+    uint32_t mask = source_mask() & 0xFFFu, scale = hs_scale, root = hs_sroot % 12u;
+    int32_t pc = note % 12, to, best = 12, c, d;
+    if (note < 0 || note > 127)
+        return -1;
+    if (!mask)
+        return note;
+    switch (set.fix) {
+    case FIX_FILTER:                     /* a note of the set passes, any other is silent */
+        return mask >> pc & 1u ? note : -1;
+    case FIX_STACK:                      /* every key is a note of the set: consecutive keys, consecutive degrees */
+        return stack_note(note - 60, mask);
+    case FIX_STACK_WHITE:                /* the white keys are the degrees; the black keys are silent */
+        if (WHITE[pc] < 0)
+            return -1;
+        return stack_note((note / 12) * 7 + WHITE[pc] - 35, mask);
+    default:
+        break;
+    }
+    if (mask >> pc & 1u)
+        return note;
+    if (mask == scale && (c = scale_class_index(scale, root)) >= 0)
+        return to_pitch_class(note, pc, (int32_t)((CLASS_MAP[c][((uint32_t)pc + 12u - root) % 12u] + root) % 12u));
+    to = pc;                             /* a chord, or a scale outside the 57: the nearest of the set, the lowest
+                                          * pitch class when two are as near */
+    for (c = 0; c < 12; c++)
+        if (mask >> c & 1u) {
+            d = ((c - pc) % 12 + 12) % 12;
+            if (12 - d < d)
+                d = 12 - d;
+            if (d < best) {
+                best = d;
+                to = c;
+            }
         }
-        n++;
-    }
+    return to_pitch_class(note, pc, to);
 }
 
-/* --------------------------------------------------------------- voices --- */
-/* FM pairs (a sine carrier, a sine modulator at the same pitch whose depth follows the level). Notes reach the audio
- * interrupt through a ring: the main loop (the keys) writes, the interrupt reads; MIDI in is already there. */
+/* --------------------------------------------------------------- sounds --- */
+/* One carrier and one modulator a voice (phase modulation). The carrier's envelope is loudness, the modulator's is
+ * brightness over time, and velocity opens the brightness. Rates are per sample at 44.1 kHz. */
+typedef struct {
+    const char *name;
+    float ratio;                         /* modulator : carrier */
+    float index;                         /* modulation index at full velocity, the envelope at its top */
+    float mdec, msus;                    /* the brightness falls to msus of the index at this rate */
+    float aatk, adec, asus, rel;         /* loudness: attack, fall to asus at adec while held, release */
+    float velidx;                        /* how far velocity reaches into the index, 0..1 */
+} sound_t;
+static const sound_t SOUND[] = {
+    {"E PIANO", 1.0f, 2.5f, 0.0002f, 0.15f, 0.01f, 0.00002f, 0.3f, 0.0005f, 0.8f},
+    {"BELL", 3.5f, 3.0f, 0.00003f, 0.05f, 0.02f, 0.00002f, 0.0f, 0.00008f, 0.6f},
+    {"ORGAN", 2.0f, 1.2f, 0.001f, 1.0f, 0.005f, 0.001f, 1.0f, 0.001f, 0.0f},
+    {"BRASS", 1.0f, 3.2f, 0.0003f, 0.6f, 0.0015f, 0.0001f, 0.85f, 0.0008f, 0.7f},
+    {"BASS", 0.5f, 3.0f, 0.0004f, 0.2f, 0.02f, 0.00005f, 0.5f, 0.001f, 0.5f},
+    {"SINE", 1.0f, 0.0f, 0.001f, 0.0f, 0.005f, 0.001f, 1.0f, 0.0005f, 0.0f},
+};
+#define NSOUND (sizeof SOUND / sizeof SOUND[0])
+
 #define NVOICE 6
 typedef struct {
     int32_t note;                        /* -1 free */
     uint8_t gate;
     uint32_t age;
-    float inc, phase, mphase, level, vel;
+    float inc, phase, mphase, level, vel, aenv, menv;
 } voice_t;
 static voice_t voice[NVOICE];
 static uint32_t voice_age;
 static float gain_now;
-
-#define EVQ 32u
-static volatile uint32_t ev_w, ev_r;
-static uint16_t ev_q[EVQ];               /* note | vel << 8; vel 0 = off */
-
-static void ev_push(int32_t note, uint32_t vel)   /* main loop */
-{
-    if (note < 0 || note > 127 || ev_w - ev_r >= EVQ)
-        return;
-    ev_q[ev_w % EVQ] = (uint16_t)((uint32_t)note | vel << 8);
-    ev_w++;
-}
 
 static void voice_on(int32_t note, uint32_t vel)   /* audio interrupt */
 {
@@ -157,6 +243,8 @@ static void voice_on(int32_t note, uint32_t vel)   /* audio interrupt */
     voice[pick].gate = 1;
     voice[pick].age = ++voice_age;
     voice[pick].vel = (float)vel / 127.0f;
+    voice[pick].aenv = 1.0f;
+    voice[pick].menv = 1.0f;
     voice[pick].inc = 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / 44100.0f;
 }
 
@@ -168,14 +256,101 @@ static void voice_off(int32_t note)
             voice[i].gate = 0;
 }
 
+/* ------------------------------------------------------------- the notes --- */
+/* Every note coming in (a key, or MIDI in) is kept with the note it was mapped to, so its note off finds it and a
+ * change of harmony can move it. All of this runs in the audio interrupt. */
+#define NACT 32
+typedef struct {
+    int16_t orig, mapped;                /* orig -1: free; mapped -1: silent */
+    uint8_t vel, to, src;                /* to: where it is passed on (TO_*); src: 0 the keys, 1 MIDI in */
+} act_t;
+static act_t act[NACT];
+static uint32_t act_hs_seq, act_map_seq;
+
+static int act_shared(int32_t mapped, const act_t *but)
+{
+    uint32_t i;
+    for (i = 0; i < NACT; i++)
+        if (&act[i] != but && act[i].orig >= 0 && act[i].mapped == mapped)
+            return 1;
+    return 0;
+}
+
+static void sound_on(const act_t *a)
+{
+    if (a->mapped < 0)
+        return;
+    voice_on(a->mapped, a->vel);
+    plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)a->mapped << 16 | (uint32_t)a->vel << 24, a->to);
+}
+
+static void sound_off(const act_t *a)    /* unless another held note sounds the same one */
+{
+    if (a->mapped < 0 || act_shared(a->mapped, a))
+        return;
+    voice_off(a->mapped);
+    plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)a->mapped << 16, a->to);
+}
+
+static void in_off(int32_t orig, uint32_t src)
+{
+    uint32_t i;
+    for (i = 0; i < NACT; i++)
+        if (act[i].orig == orig && act[i].src == src) {
+            sound_off(&act[i]);
+            act[i].orig = -1;
+        }
+}
+
+static void in_on(int32_t orig, uint32_t vel, uint32_t to, uint32_t src)
+{
+    uint32_t i;
+    in_off(orig, src);
+    for (i = 0; i < NACT; i++)
+        if (act[i].orig < 0) {
+            act[i].orig = (int16_t)orig;
+            act[i].mapped = (int16_t)map_note(orig);
+            act[i].vel = (uint8_t)vel;
+            act[i].to = (uint8_t)to;
+            act[i].src = (uint8_t)src;
+            sound_on(&act[i]);
+            return;
+        }
+}
+
+static void in_remap(void)               /* the harmony or the mapping changed: held notes move (Interrupt) */
+{
+    uint32_t i;
+    for (i = 0; i < NACT; i++) {
+        int32_t m;
+        if (act[i].orig < 0 || (m = map_note(act[i].orig)) == act[i].mapped)
+            continue;
+        sound_off(&act[i]);
+        act[i].mapped = (int16_t)m;
+        sound_on(&act[i]);
+    }
+}
+
+#define EVQ 32u
+static volatile uint32_t ev_w, ev_r;
+static uint16_t ev_q[EVQ];               /* the keys: the note before mapping | vel << 8; vel 0 = off */
+
+static void ev_push(int32_t note, uint32_t vel)   /* main loop */
+{
+    if (note < 0 || note > 127 || ev_w - ev_r >= EVQ)
+        return;
+    ev_q[ev_w % EVQ] = (uint16_t)((uint32_t)note | vel << 8);
+    ev_w++;
+}
+
 /* ------------------------------------------------------------------ arp --- */
 /* ARP: the held keys' notes one at a time, upward, a sixteenth each at the host's tempo. The main loop keeps the
- * held notes in one of two lists and points at the finished one; the audio interrupt counts frames and steps. */
+ * held notes (mapped) in one of two lists and points at the finished one; the audio interrupt counts frames. */
 #define ARP_MAX NKEYS
 static uint8_t arp_list[2][ARP_MAX], arp_len[2];
 static volatile uint8_t arp_cur, arp_on;
 static uint32_t arp_frames, arp_idx, arp_steps;
-static int32_t arp_note = -1;                /* the step sounding now */
+static int32_t arp_note = -1;
 
 static void arp_set(const uint8_t *notes, uint32_t n)   /* main loop: ascending notes */
 {
@@ -186,22 +361,23 @@ static void arp_set(const uint8_t *notes, uint32_t n)   /* main loop: ascending 
     arp_cur = (uint8_t)w;
 }
 
-static void arp_stop(void)                   /* audio interrupt */
+static void arp_stop(void)
 {
     if (arp_note >= 0) {
-        voice_off(arp_note);
+        if (!act_shared(arp_note, 0))
+            voice_off(arp_note);
         plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)arp_note << 16, TO_USB | TO_BLE);
         arp_note = -1;
     }
 }
 
-static void arp_run(uint32_t n)              /* audio interrupt: n frames pass */
+static void arp_run(uint32_t n)
 {
-    uint32_t step = 44100u * 150u / (hs_bpm10 ? hs_bpm10 : 1200u);   /* frames a sixteenth: 60 s * 10 / (bpm10 * 4) */
+    uint32_t step = 44100u * 150u / (hs_bpm10 ? hs_bpm10 : 1200u);   /* frames a sixteenth */
     uint32_t cur = arp_cur, len = arp_len[cur];
     if (!arp_on || !len) {
         arp_stop();
-        arp_frames = step;                   /* the next key held starts at once */
+        arp_frames = step;
         arp_idx = 0;
         return;
     }
@@ -229,24 +405,29 @@ static void midi_in(void)                /* audio interrupt */
         uint32_t e = ev_q[ev_r % EVQ];
         ev_r++;
         if (e >> 8)
-            voice_on((int32_t)(e & 0x7Fu), e >> 8);
+            in_on((int32_t)(e & 0x7Fu), e >> 8, TO_USB | TO_BLE, 0);
         else
-            voice_off((int32_t)(e & 0x7Fu));
+            in_off((int32_t)(e & 0x7Fu), 0);
     }
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
         if (st == HS_STATUS)
             hs_cc(d1, d2);
-        else if ((st & 0xF0u) == 0x90u && d2)
-            voice_on((int32_t)d1, d2);
+        else if ((st & 0xF0u) == 0x90u && d2)        /* a note from outside is mapped too, and passed on */
+            in_on((int32_t)d1, d2, (TO_USB | TO_BLE) & ~plat_midi_in_from(), 1);
         else if ((st & 0xF0u) == 0x80u || (st & 0xF0u) == 0x90u)
-            voice_off((int32_t)d1);
+            in_off((int32_t)d1, 1);
     }
+    if (map_seq != act_map_seq || (hs_seq != act_hs_seq && set.interrupt))
+        in_remap();
+    act_map_seq = map_seq;
+    act_hs_seq = hs_seq;
 }
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i, v;
+    const sound_t *snd = &SOUND[set.sound < NSOUND ? set.sound : 0];
     float gain = (float)master_q12 / 4096.0f * 8300000.0f;
     midi_in();
     arp_run(n);
@@ -254,17 +435,22 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         float s = 0.0f;
         for (v = 0; v < NVOICE; v++) {
             voice_t *o = &voice[v];
-            float target = o->gate ? 0.15f * o->vel : 0.0f;
+            float target, idx, minc;
             if (o->note < 0)
                 continue;
-            o->level += (target - o->level) * (o->gate ? 0.004f : 0.0003f);   /* ~6 ms on, ~75 ms off */
+            o->aenv += (snd->asus - o->aenv) * snd->adec;
+            o->menv += (snd->msus - o->menv) * snd->mdec;
+            target = o->gate ? 0.15f * o->vel * o->aenv : 0.0f;
+            o->level += (target - o->level) * (o->gate ? snd->aatk : snd->rel);
+            idx = snd->index * o->menv * (1.0f - snd->velidx + snd->velidx * o->vel);
+            minc = o->inc * snd->ratio;
             o->phase += o->inc;
             if (o->phase >= 1.0f)
                 o->phase -= 1.0f;
-            o->mphase += o->inc;
-            if (o->mphase >= 1.0f)
+            o->mphase += minc;
+            while (o->mphase >= 1.0f)
                 o->mphase -= 1.0f;
-            s += o->level * fm_sinf(o->phase * 6.2831853f + 9.0f * o->level * fm_sinf(o->mphase * 6.2831853f));
+            s += o->level * fm_sinf(o->phase * 6.2831853f + idx * fm_sinf(o->mphase * 6.2831853f));
             if (!o->gate && o->level < 0.0001f) {
                 o->note = -1;
                 o->level = 0.0f;
@@ -287,23 +473,14 @@ void app_panic(void)
     }
 }
 
-/* --------------------------------------------------------------- settings --- */
-#define SET_MAGIC 0x454E5331u            /* "ENS1" */
-typedef struct {
-    uint32_t magic;
-    int8_t octave;                       /* -2 .. +2 */
-    uint8_t mode;                        /* MODE_* */
-    uint8_t ble_off;
-    uint8_t rsv[1];
-} settings_t;
-static settings_t set;
-static uint8_t set_dirty;
-
 static void settings_defaults(void)
 {
     set.magic = SET_MAGIC;
     set.octave = 0;
-    set.mode = MODE_SNAP;
+    set.source = SRC_SCALE;
+    set.fix = FIX_CORRECTIVE;
+    set.interrupt = 1;
+    set.sound = 0;
     set.ble_off = 0;
 }
 
@@ -312,8 +489,11 @@ void app_init(void)
     uint32_t i;
     for (i = 0; i < NVOICE; i++)
         voice[i].note = -1;
+    for (i = 0; i < NACT; i++)
+        act[i].orig = -1;
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || set.magic != SET_MAGIC
-        || set.octave < -2 || set.octave > 2 || set.mode >= MODE_N || set.ble_off > 1u)
+        || set.octave < -2 || set.octave > 2 || set.source >= SRC_N || set.fix >= FIX_N || set.interrupt > 1u
+        || set.sound >= NSOUND || set.ble_off > 1u)
         settings_defaults();
 }
 
@@ -324,12 +504,10 @@ static struct {
     char msg[2][24];
     uint32_t msg_until;
     uint32_t keys, btn;
-    int8_t key_note[NKEYS];              /* the note each held key started: its note off */
+    int8_t key_orig[NKEYS];              /* the note each held key sent in (before mapping): its note off */
     uint32_t rec_t;
     uint32_t seq;                        /* the harmonic state drawn */
-    uint32_t arp_seq;                    /* the harmonic state the arp's notes were taken in */
-    uint32_t held_seq;                   /* the harmonic state the held keys' notes were taken in */
-    uint8_t key_vel[NKEYS];              /* the velocity each held key was struck with */
+    uint32_t arp_seq, arp_map;           /* the harmony and mapping the arp's notes were taken in */
     uint8_t redraw;
 } ui;
 
@@ -439,52 +617,63 @@ static void bpm_text(char *t)            /* "120.0" */
     text_cat(t, f);
 }
 
-static int32_t key_note(uint32_t k)      /* the note key k plays now (key 0 is F3, MIDI 53) */
+static int32_t key_in(uint32_t k) { return 53 + (int32_t)k + 12 * set.octave; }   /* key 0 is F3 */
+
+static void changed(void)                /* a setting changed: kept by itself a few seconds on (or by SAVE) */
 {
-    int32_t base = 53 + 12 * set.octave;
-    uint32_t chord = hs_chord ? hs_chord : hs_scale;
-    int32_t n = set.mode == MODE_SCALE ? nth_note(base, k, hs_scale)
-              : set.mode == MODE_CHORD ? nth_note(base, k, chord)
-              : snap_note(base + (int32_t)k, hs_scale);
-    return clamp(n, 0, 127);
+    set_dirty = 1;
+    set_dirty_at = plat_ms();
 }
 
-static void keys_release(void)           /* before the octave or the mode changes: every held key's note off */
+static void keys_release(void)           /* before the octave changes or ARP switches: held keys let go */
 {
     uint32_t k;
     for (k = 0; k < NKEYS; k++)
-        if ((ui.keys >> k & 1u) && ui.key_note[k] >= 0) {
-            if (!arp_on) {
-                ev_push(ui.key_note[k], 0);
-                plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.key_note[k] << 16, TO_USB | TO_BLE);
-            }
-            ui.key_note[k] = -1;
+        if ((ui.keys >> k & 1u) && ui.key_orig[k] >= 0) {
+            if (!arp_on)
+                ev_push(ui.key_orig[k], 0);
+            ui.key_orig[k] = -1;
         }
+    ui.keys = 0;                         /* keys still down are taken up again in the new way */
 }
 
 static void lights(uint32_t btn, uint32_t keys)
 {
     uint32_t k, dim = 0, mid = 0, lit = btn | (set_dirty ? 1u << B_SAVE : 0u) | (arp_on ? 1u << B_ARP : 0u);
     uint32_t beat_ms = 600000u / (hs_bpm10 ? hs_bpm10 : 1200u);
+    uint32_t stack = set.fix == FIX_STACK || set.fix == FIX_STACK_WHITE;
+    uint32_t root = set.source == SRC_CHORD && hs_chord ? hs_croot : hs_sroot;
     for (k = 0; k < NKEYS; k++) {
-        uint32_t pc = (uint32_t)key_note(k) % 12u;
-        if (set.mode == MODE_SNAP) {         /* the keys of the scale glow; the chord's are brighter */
-            if ((53u + k) % 12u == pc)
-                dim |= 1u << k;
-            if (hs_chord >> ((53u + k) % 12u) & 1u)
+        int32_t in = key_in(k), out = map_note(in);
+        if (out < 0)
+            continue;                        /* a silent key is dark */
+        if (stack) {                         /* every lit key is in the set: the roots show where it is */
+            dim |= 1u << k;
+            if ((uint32_t)out % 12u == root)
                 mid |= 1u << k;
-        } else if (pc == (set.mode == MODE_CHORD && hs_chord ? hs_croot : hs_sroot)) {
-            mid |= 1u << k;                  /* every key is in the set: the roots show where it is */
+        } else {                             /* the keys that play themselves glow; the chord's are brighter */
+            if (out == in)
+                dim |= 1u << k;
+            if (hs_chord >> ((uint32_t)in % 12u) & 1u)
+                mid |= 1u << k;
         }
     }
-    if (plat_ms() % beat_ms < 60u)           /* PLAY's green light on the beat (free-running: no sync yet) */
+    if (plat_ms() % beat_ms < 60u)           /* PLAY's green light at the tempo (free-running: no sync yet) */
         lit |= LED_PLAY_GREEN;
     plat_lights(lit, keys, 0, dim, 1);
     plat_lights_mid(0, mid);
 }
 
+static void step_setting(uint8_t *v, int32_t e, uint32_t n, const char *what, const char *const *names)
+{
+    *v = (uint8_t)(((int32_t)*v + (e > 0 ? 1 : (int32_t)n - 1)) % (int32_t)n);
+    changed();
+    app_say(what, names[*v]);
+}
+
 static void input(void)
 {
+    static const char *const ONOFF[2] = {"OFF", "ON"};
     uint32_t keys, btn = plat_buttons(), k;
     int32_t e;
     touch_poll();
@@ -493,51 +682,33 @@ static void input(void)
         uint32_t bit = 1u << k;
         if ((keys & bit) && !(ui.keys & bit)) {
             uint32_t v = touch_vel(k);
-            int32_t note = key_note(k);
-            if (!v)
-                v = 1;
-            ui.key_note[k] = (int8_t)note;
-            ui.key_vel[k] = (uint8_t)v;
-            if (!arp_on) {
-                ev_push(note, v);
-                plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | v << 24, TO_USB | TO_BLE);
-            }
-        } else if (!(keys & bit) && (ui.keys & bit) && ui.key_note[k] >= 0) {
-            if (!arp_on) {
-                ev_push(ui.key_note[k], 0);
-                plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.key_note[k] << 16, TO_USB | TO_BLE);
-            }
-            ui.key_note[k] = -1;
+            ui.key_orig[k] = (int8_t)clamp(key_in(k), 0, 127);
+            if (!arp_on)
+                ev_push(ui.key_orig[k], v ? v : 1u);
+        } else if (!(keys & bit) && (ui.keys & bit) && ui.key_orig[k] >= 0) {
+            if (!arp_on)
+                ev_push(ui.key_orig[k], 0);
+            ui.key_orig[k] = -1;
         }
     }
-    if (hs_seq != ui.held_seq) {             /* the harmony moved under held keys: each one is corrected now, as
-                                              * Tonalign does (its old note ends, the note it maps to begins) */
-        ui.held_seq = hs_seq;
-        for (k = 0; k < NKEYS && !arp_on; k++) {
-            int32_t note;
-            if (!(keys >> k & 1u) || ui.key_note[k] < 0 || (note = key_note(k)) == ui.key_note[k])
-                continue;
-            ev_push(ui.key_note[k], 0);
-            plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.key_note[k] << 16, TO_USB | TO_BLE);
-            ui.key_note[k] = (int8_t)note;
-            ev_push(note, ui.key_vel[k]);
-            plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | (uint32_t)ui.key_vel[k] << 24, TO_USB | TO_BLE);
-        }
-    }
-    if (arp_on && (keys != ui.keys || hs_seq != ui.arp_seq)) {   /* the held keys, as the harmony has them now */
-        uint8_t held[NKEYS];
+    if (arp_on && (keys != ui.keys || hs_seq != ui.arp_seq || map_seq != ui.arp_map)) {
+        uint8_t held[NKEYS];                 /* the held keys' notes, as the harmony has them now */
         uint32_t n = 0, j;
         for (k = 0; k < NKEYS; k++)
             if (keys >> k & 1u) {
-                uint8_t note = (uint8_t)key_note(k);
-                for (j = n; j > 0 && held[j - 1] > note; j--)
+                int32_t m = map_note(key_in(k));
+                if (m < 0)
+                    continue;
+                for (j = n; j > 0 && held[j - 1] > (uint8_t)m; j--)
                     held[j] = held[j - 1];
-                held[j] = note;
+                held[j] = (uint8_t)m;
                 n++;
             }
         arp_set(held, n);
         ui.arp_seq = hs_seq;
+        ui.arp_map = map_seq;
     }
+    ui.keys = keys;
     for (k = 0; k < NB; k++) {
         uint32_t bit = 1u << k;
         if (!(btn & bit) || (ui.btn & bit))
@@ -548,7 +719,7 @@ static void input(void)
                 char t[4];
                 keys_release();
                 set.octave = (int8_t)o;
-                set_dirty = 1;
+                changed();
                 t[0] = o < 0 ? '-' : '+';
                 t[1] = (char)('0' + (o < 0 ? -o : o));
                 t[2] = 0;
@@ -558,8 +729,7 @@ static void input(void)
             keys_release();
             arp_set(0, 0);
             arp_on = (uint8_t)!arp_on;
-            ui.keys = 0;                     /* keys already held are taken up again in the new way */
-            app_say("ARP", arp_on ? "ON" : "OFF");
+            app_say("ARP", ONOFF[arp_on]);
         } else if (k == B_REC && FM1B_BLE) {
             ui.rec_t = plat_ms();
         } else if (k == B_SAVE) {
@@ -577,7 +747,7 @@ static void input(void)
         } else if (plat_ms() - ui.rec_t >= 1000u) {
             ui.rec_t = 0;
             set.ble_off = (uint8_t)!set.ble_off;
-            set_dirty = 1;
+            changed();
             plat_ble_enable(!set.ble_off);
             app_say("BLUETOOTH", set.ble_off ? "OFF" : "ON");
         }
@@ -585,16 +755,24 @@ static void input(void)
     for (k = 0; k < NE; k++) {
         if ((e = plat_enc((int)k)) == 0)
             continue;
-        if (k == EN_PRESET) {                /* PRESET: how the keys map onto the harmony */
-            keys_release();
-            set.mode = (uint8_t)(((int32_t)set.mode + (e > 0 ? 1 : MODE_N - 1)) % MODE_N);
-            set_dirty = 1;
-            app_say("KEYS", MODE_NAME[set.mode]);
+        if (k == EN_K1) {                    /* K1: scale or chord */
+            step_setting(&set.source, e, SRC_N, "SOURCE", SRC_NAME);
+            map_seq++;
+        } else if (k == EN_K2) {             /* K2: what is done with a note */
+            step_setting(&set.fix, e, FIX_N, "MODE", FIX_NAME);
+            map_seq++;
+        } else if (k == EN_K3) {             /* K3: held notes move with the harmony, or stay */
+            step_setting(&set.interrupt, e, 2, "INTERRUPT", ONOFF);
+        } else if (k == EN_PRESET) {         /* PRESET: the sound */
+            static const char *names[NSOUND];
+            uint32_t i;
+            for (i = 0; i < NSOUND; i++)
+                names[i] = SOUND[i].name;
+            step_setting(&set.sound, e, NSOUND, "SOUND", names);
         }
     }
-    if (keys != ui.keys || btn != ui.btn)
+    if (btn != ui.btn)
         ui.redraw = 1;
-    ui.keys = keys;
     ui.btn = btn;
     lights(btn, keys);
 }
@@ -615,6 +793,8 @@ static void draw(void)
         int32_t x = cv_text(10, 6, &FONT_B, APP_NAME, C_WHITE);
         if (FM1B_BLE)
             cv_text(x + 8, 10, &FONT_XS, "BLE", plat_ble_connected() ? C_HI : C_DIM);
+        if (arp_on)
+            cv_text(150, 10, &FONT_XS, "ARP", C_HI);
         cv_text(196, 10, &FONT_XS, hs_seq ? "HOST" : "SOLO", hs_seq ? C_HI : C_DIM);
     }
     cv_blit(0, 0);
@@ -622,28 +802,22 @@ static void draw(void)
     cv_text(10, 4, &FONT_XS, "SCALE", C_GRAY);
     scale_text(t);
     cv_text(10, 18, &FONT_B, t, C_HI);
-    cv_text(10, 50, &FONT_XS, "CHORD", C_GRAY);
+    cv_text(10, 50, &FONT_XS, "CHORD", C_GRAY);   /* the chord spelled out; its name, when the host sent one, small */
     chord_name_text(t);
-    if (t[0]) {                              /* the name large, its notes small beside the label */
-        cv_text(10, 64, &FONT_B, t, C_WHITE);
-        chord_text(t);
-        cv_text(60, 50, &FONT_XS, t, C_DIM);
-    } else {
-        chord_text(t);
-        cv_text(10, 64, &FONT_B, t, C_WHITE);
-    }
+    cv_text(60, 50, &FONT_XS, t, C_DIM);
+    chord_text(t);
+    cv_text(10, 64, &FONT_B, t, C_WHITE);
     cv_text(10, 96, &FONT_XS, "BPM", C_GRAY);
     bpm_text(t);
     cv_text(10, 110, &FONT_B, t, C_HI);
-    cv_text(130, 96, &FONT_XS, "KEYS", C_GRAY);
-    cv_text(130, 110, &FONT_B, MODE_NAME[set.mode], C_WHITE);
+    cv_text(90, 96, &FONT_XS, "SOUND", C_GRAY);
+    cv_text(90, 110, &FONT_B, SOUND[set.sound < NSOUND ? set.sound : 0].name, C_WHITE);
     cv_blit(0, 36);
-    /* the keys: held ones lit, the scale's notes marked */
+    /* the keys: held ones lit, the ones that sound marked; then Tonalign's three settings under their knobs */
     cv_begin(240, 60, C_BLACK);
     for (i = 0; i < 27u; i++) {
         uint32_t white = 0, j, k = i;
-        int32_t x = 0, y, w, h;
-        uint32_t in = hs_scale >> ((53u + k) % 12u) & 1u;
+        int32_t x = 0, in = key_in(k), out = map_note(in);
         for (j = 0; j < 16u; j++)
             if (WK[j] == k) {
                 white = 1;
@@ -652,16 +826,20 @@ static void draw(void)
         for (j = 0; j < 11u && !white; j++)
             if (BK[j] == k)
                 x = 4 + (int32_t)AT[j] * 14 + 8;
-        y = white ? 14 : 0;
-        w = white ? 13 : 11;
-        h = white ? 14 : 12;
-        cv_rect(x, y, w, h, (ui.keys >> k & 1u) ? C_WHITE : in ? C_AMB : C_LINE);
+        cv_rect(x, white ? 12 : 0, white ? 13 : 11, white ? 12 : 10,
+                (ui.keys >> k & 1u) ? C_WHITE : out < 0 ? C_LINE : out == in ? C_AMB : C_DIM);
     }
+    cv_text(4, 28, &FONT_XS, "K1", C_GRAY);
+    cv_text(22, 28, &FONT_XS, SRC_NAME[set.source], C_HI);
+    cv_text(76, 28, &FONT_XS, "K2", C_GRAY);
+    cv_text(94, 28, &FONT_XS, FIX_NAME[set.fix], C_HI);
+    cv_text(4, 44, &FONT_XS, "K3 INTERRUPT", C_GRAY);
+    cv_text(94, 44, &FONT_XS, set.interrupt ? "ON" : "OFF", C_HI);
     t[0] = set.octave < 0 ? '-' : '+';
     t[1] = (char)('0' + (set.octave < 0 ? -set.octave : set.octave));
     t[2] = 0;
-    cv_text(4, 40, &FONT_XS, "OCT", C_GRAY);
-    cv_text(30, 40, &FONT_XS, t, C_HI);
+    cv_text(176, 44, &FONT_XS, "OCT", C_GRAY);
+    cv_text(204, 44, &FONT_XS, t, C_HI);
     cv_blit(0, 180);
 }
 
@@ -669,7 +847,7 @@ void app_ui_init(void)
 {
     uint32_t k;
     for (k = 0; k < NKEYS; k++)
-        ui.key_note[k] = -1;
+        ui.key_orig[k] = -1;
     touch_on(1);
     lcd_fill(0, 0, 240, 240, C_BLACK);
     ui.redraw = 1;
@@ -677,27 +855,38 @@ void app_ui_init(void)
 
 void app_frame(void)
 {
-    static uint32_t last_ble;
+    static uint32_t last_ble, last_keys, last_map;
     uint32_t now = plat_ms(), ble = (uint32_t)plat_ble_connected();
     input();
     if (ann_on() && ann_where()) {           /* a screen reader asks: the whole screen */
-        char t[96], s[40];
+        char t[112], s[40];
         t[0] = 0;
         text_cat(t, APP_NAME ". SCALE ");
         scale_text(s);
         text_cat(t, s);
-        chord_name_text(s);
-        if (s[0]) {
-            text_cat(t, ". CHORD ");
-            text_cat(t, s);
-        }
-        text_cat(t, ". KEYS ");
-        text_cat(t, MODE_NAME[set.mode]);
+        text_cat(t, ". CHORD ");
+        chord_text(s);
+        text_cat(t, s);
+        text_cat(t, ". ");
+        text_cat(t, SRC_NAME[set.source]);
+        text_cat(t, " ");
+        text_cat(t, FIX_NAME[set.fix]);
         ann_say(t, 0, ANN_NOW);
     }
     ann_tick(now);
-    if (hs_seq != ui.seq) {
+    /* a changed setting is kept once nothing has been touched for three seconds and no key is held (a save writes
+     * the flash) */
+    if (set_dirty && !ui.keys && now - set_dirty_at >= 3000u) {
+        if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0)
+            set_dirty = 0;
+        else
+            set_dirty_at = now;
+        ui.redraw = 1;
+    }
+    if (hs_seq != ui.seq || ui.keys != last_keys || map_seq != last_map) {
         ui.seq = hs_seq;
+        last_keys = ui.keys;
+        last_map = map_seq;
         ui.redraw = 1;
     }
     if (ble != last_ble || (ui.msg_until && now >= ui.msg_until)) {
@@ -728,8 +917,16 @@ int app_expect(const char *what, int *got)
         *got = hs_bpm10;
     else if (!strcmp(what, "rxbad"))
         *got = (int)hs_bad;
-    else if (!strcmp(what, "mode"))
-        *got = set.mode;
+    else if (!strcmp(what, "source"))
+        *got = set.source;
+    else if (!strcmp(what, "fix"))
+        *got = set.fix;
+    else if (!strcmp(what, "interrupt"))
+        *got = set.interrupt;
+    else if (!strcmp(what, "sound"))
+        *got = set.sound;
+    else if (!strcmp(what, "dirty"))
+        *got = set_dirty;
     else if (!strcmp(what, "octave"))
         *got = set.octave;
     else if (!strcmp(what, "arp"))
@@ -738,15 +935,17 @@ int app_expect(const char *what, int *got)
         *got = (int)arp_steps;
     else if (!strcmp(what, "arpnote"))
         *got = arp_note;
-    else if (!strcmp(what, "note") || !strcmp(what, "voices")) {   /* the lowest held note (-1 none); how many held */
-        int low = -1, n = 0;
+    else if (!strcmp(what, "note") || !strcmp(what, "high") || !strcmp(what, "voices")) {
+        int low = -1, high = -1, n = 0;      /* the lowest and highest held note (-1 none); how many are held */
         for (i = 0; i < NVOICE; i++)
             if (voice[i].note >= 0 && voice[i].gate) {
                 n++;
                 if (low < 0 || voice[i].note < low)
                     low = voice[i].note;
+                if (voice[i].note > high)
+                    high = voice[i].note;
             }
-        *got = !strcmp(what, "note") ? low : n;
+        *got = !strcmp(what, "note") ? low : !strcmp(what, "high") ? high : n;
     } else
         return 0;
     return 1;

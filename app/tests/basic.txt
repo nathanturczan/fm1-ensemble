@@ -1,7 +1,7 @@
-# The ensemble firmware in the host simulator: ./build.sh --host, then ./test.sh
+# The ensemble firmware in the host simulator: ./test.sh
 wait 600
 shot boot.png
-# no host yet: C diatonic. SNAP: C4 plays itself, F#3 goes down to F3
+# no host yet: C diatonic, scale source, corrective. C4 plays itself; F#3 goes to F3 (Tonalign's table)
 expect scale 2741
 key 7 down
 wait 50
@@ -32,13 +32,7 @@ expect croot 2
 expect bpm10 960
 expect rxbad 0
 shot host.png
-# SNAP: F3 is not in A acoustic, it goes down to E3
-key 0 down
-wait 50
-expect note 52
-key 0 up
-wait 50
-# a held key is corrected when the harmony moves: F3 held as E3 in A acoustic becomes F3 in C diatonic, and back
+# Interrupt: a held key moves with the harmony. F3 sounds E3 in A acoustic, F3 in C diatonic, and back
 key 0 down
 wait 50
 expect note 52
@@ -68,8 +62,112 @@ expect note 52
 key 0 up
 wait 50
 expect note -1
-# a chord sent with its name shows it; a mode of limited transposition has no root, its first two pitch classes
-# (tools/snstate.py sim octatonic_1 g_m7-47 --bpm 96)
+# Interrupt off (K3): a held note stays where it was, and its note off still finds it
+turn K3 1
+wait 30
+expect interrupt 0
+key 0 down
+wait 50
+expect note 52
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 20
+wait 50
+expect note 52
+key 0 up
+wait 50
+expect note -1
+turn K3 1
+wait 30
+expect interrupt 1
+midi BF 66 5A
+midi BF 67 15
+midi BF 68 09
+midi BF 69 25
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 07
+midi BF 6D 40
+midi BF 6E 22
+wait 50
+# chord source (K1), corrective: G3 is as near F as A, and goes to the lower pitch class, F3
+turn K1 1
+wait 30
+expect source 1
+key 2 down
+wait 50
+expect note 53
+key 2 up
+wait 50
+# FILTER (K2): a note outside the chord is silent, a chord note passes
+turn K2 1
+wait 30
+expect fix 1
+key 2 down
+wait 50
+expect note -1
+key 2 up
+key 0 down
+wait 50
+expect note 53
+key 0 up
+wait 50
+# STACK: consecutive keys are consecutive chord notes from middle C: C4, D4; F3 is seven degrees below, D2
+turn K2 1
+wait 30
+expect fix 2
+key 7 down
+wait 50
+expect note 60
+key 7 up
+key 8 down
+wait 50
+expect note 62
+key 8 up
+key 0 down
+wait 50
+expect note 38
+key 0 up
+wait 50
+# STACK WHITE: the white keys are the degrees (E4 is the third: F4), the black keys are silent
+turn K2 1
+wait 30
+expect fix 3
+key 8 down
+wait 50
+expect note -1
+key 8 up
+key 11 down
+wait 50
+expect note 65
+key 11 up
+wait 50
+shot stackwhite.png
+turn K2 1
+turn K1 1
+wait 30
+expect fix 0
+expect source 0
+# MIDI in is corrected too; a key and a MIDI note that land on the same note do not cut each other off
+midi 90 35 64
+wait 30
+expect note 52
+key 0 down
+wait 50
+expect voices 1
+midi 80 35 00
+wait 30
+expect note 52
+key 0 up
+wait 50
+expect note -1
+# a mode of limited transposition has no root: its first two pitch classes. The chord is spelled from its root
 midi BF 66 5B
 midi BF 67 0D
 midi BF 68 00
@@ -87,7 +185,7 @@ wait 50
 expect rxbad 0
 listen
 wait 100
-said ENSEMBLE. SCALE [0,1] OCTATONIC. CHORD G m7. KEYS SNAP
+said ENSEMBLE. SCALE [0,1] OCTATONIC. CHORD G Bb D F. SCALE CORRECTIVE
 shot named.png
 midi BF 66 5A
 midi BF 67 15
@@ -99,53 +197,39 @@ midi BF 6C 07
 midi BF 6D 40
 midi BF 6E 22
 wait 50
-# SCALE: the keys are the scale's notes from F3 up: F#3, G3, A3
+# the sounds (PRESET); three keys held are three voices
 turn PRESET 1
 wait 30
-expect mode 1
-key 0 down
-wait 50
-expect note 54
-key 0 up
-key 2 down
-wait 50
-expect note 57
-key 2 up
-wait 50
-# CHORD: the chord's notes from F3 up: F3, A3, C4, D4; three keys held are three voices
-turn PRESET 1
-wait 30
-expect mode 2
-key 3 down
-wait 50
-expect note 62
-key 0 down
-key 1 down
+expect sound 1
+key 7 down
+key 11 down
+key 14 down
 wait 50
 expect voices 3
-expect note 53
+expect note 59
+expect high 67
 wav chord.wav
 wait 200
 wavstop
 expect peak_db_min -30
 shot chord.png
-key 0 up
-key 1 up
-key 3 up
+key 7 up
+key 11 up
+key 14 up
 wait 50
 expect note -1
-# ARP: the held keys one at a time, a sixteenth each (96 beats a minute: 156 ms); CHORD mode, keys 0 and 2 are F3, C4
+# ARP: the held keys one at a time, a sixteenth each (96 beats a minute: 156 ms): E3, G3
 tap ARP
 wait 30
 expect arp 1
 key 0 down
 key 2 down
 wait 40
-expect arpnote 53
+expect arpnote 52
 wait 156
-expect arpnote 60
+expect arpnote 55
 wait 156
-expect arpnote 53
+expect arpnote 52
 expect arpsteps 3
 key 0 up
 key 2 up
@@ -161,9 +245,12 @@ midi BF 6E 00
 wait 30
 expect rxbad 1
 expect scale 2778
-# the mode is kept across a restart once saved
-tap SAVE
-wait 30
+# settings keep themselves a few seconds after the last change, and come back after a restart
+expect dirty 1
+wait 3200
+expect dirty 0
 reboot
 wait 600
-expect mode 2
+expect sound 1
+expect interrupt 1
+expect fix 0
