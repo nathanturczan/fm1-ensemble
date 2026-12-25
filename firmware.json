@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "ensemble",
+  "name": "Scale Navigator",
+  "tagline": "an FM-1 that follows the ensemble's scale, chord, and tempo",
+  "hardware": {
+    "models": ["FM-1"],
+    "flash": ["856014", "B36014"],
+    "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader"]
+  }
+}
