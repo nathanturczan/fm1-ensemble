@@ -5,7 +5,8 @@ them. Built on [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a
 
 - `app/` the firmware (`app.c`, `app.h`, `fm1.toml`), its simulator checks in `app/tests/`
 - `tools/snstate.py` sends a state from a computer (or prints it for the simulator)
-- `docs/PROTOCOL.md` the message; `docs/FM1-NOTES.md` what is known about the device
+- `docs/PROTOCOL.md` the message; `docs/FM1-NOTES.md` what is known about the device; `docs/RESEARCH.md` sources
+- Ideas and open work are [issues](https://github.com/nathanturczan/fm1-ensemble/issues)
 
     ./test.sh                 # build the host simulator and run the checks
     ./build.sh                # app/build/ensemble.fwsc (JieLi toolchain in a container: base/README.md)
