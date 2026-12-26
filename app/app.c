@@ -619,6 +619,140 @@ static void chord_name_text(char *t)     /* the chord's name as the host sent it
     t[i] = 0;
 }
 
+/* ------------------------------------------------- note names on screen --- */
+/* A note is a letter and an accidental drawn as a sign (the fonts hold ASCII only). Spelling follows the scale, as
+ * Tonalign's ScaleSpellings.h does: in a seven-note scale each letter is used once, from the root's; the modes of
+ * limited transposition have fixed spellings; a note outside the scale takes Scale Navigator's default name. */
+static const int8_t NAT_PC[7] = {0, 2, 4, 5, 7, 9, 11};                       /* C D E F G A B */
+static const int8_t DEF_LET[12] = {0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6};       /* C Db D Eb E F F# G Ab A Bb B */
+static const int8_t DEF_ACC[12] = {0, -1, 0, -1, 0, 0, 1, 0, -1, 0, -1, 0};
+/* octatonic 1-3, hexatonic 1-4, whole tone 1-2: per pitch class, letter * 4 + accidental + 2 (0: not in it) */
+#define SP(l, a) ((l) * 4 + (a) + 2)
+static const struct {
+    uint16_t mask;
+    uint8_t sp[12];
+} LIMITED_SPELL[9] = {
+    {0x6DB, {SP(0, 0), SP(0, 1), 0, SP(1, 1), SP(2, 0), 0, SP(3, 1), SP(4, 0), 0, SP(5, 0), SP(6, -1), 0}},
+    {0xDB6, {0, SP(0, 1), SP(1, 0), 0, SP(2, 0), SP(3, 0), 0, SP(4, 0), SP(4, 1), 0, SP(5, 1), SP(6, 0)}},
+    {0xB6D, {SP(0, 0), 0, SP(1, 0), SP(2, -1), 0, SP(3, 0), SP(3, 1), 0, SP(4, 1), SP(5, 0), 0, SP(6, 0)}},
+    {0x333, {SP(0, 0), SP(1, -1), 0, 0, SP(2, 0), SP(3, 0), 0, 0, SP(4, 1), SP(5, 0), 0, 0}},
+    {0x666, {0, SP(0, 1), SP(1, 0), 0, 0, SP(3, 0), SP(4, -1), 0, 0, SP(5, 0), SP(6, -1), 0}},
+    {0xCCC, {0, 0, SP(1, 0), SP(2, -1), 0, 0, SP(3, 1), SP(4, 0), 0, 0, SP(5, 1), SP(6, 0)}},
+    {0x999, {SP(0, 0), 0, 0, SP(1, 1), SP(2, 0), 0, 0, SP(4, 0), SP(5, -1), 0, 0, SP(6, 0)}},
+    {0x555, {SP(0, 0), 0, SP(1, 0), 0, SP(2, 0), 0, SP(3, 1), 0, SP(4, 1), 0, SP(5, 1), 0}},
+    {0xAAA, {0, SP(1, -1), 0, SP(2, -1), 0, SP(3, 0), 0, SP(4, 0), 0, SP(5, 0), 0, SP(6, 0)}},
+};
+
+static void spell(uint32_t pc, int32_t *letter, int32_t *acc)
+{
+    uint32_t scale = hs_scale, root = hs_sroot % 12u, i, deg = 0;
+    int c = scale_class_index(scale, root);
+    pc %= 12u;
+    *letter = DEF_LET[pc];
+    *acc = DEF_ACC[pc];
+    if (!(scale >> pc & 1u) || c < 0)
+        return;
+    if (c >= 4) {
+        for (i = 0; i < 9u; i++)
+            if (LIMITED_SPELL[i].mask == scale && LIMITED_SPELL[i].sp[pc]) {
+                *letter = LIMITED_SPELL[i].sp[pc] / 4;
+                *acc = LIMITED_SPELL[i].sp[pc] % 4 - 2;
+            }
+        return;
+    }
+    for (i = 0; i < 12u; i++) {              /* which degree from the root this pitch class is */
+        uint32_t q = (root + i) % 12u;
+        if (q == pc)
+            break;
+        deg += scale >> q & 1u;
+    }
+    *letter = (DEF_LET[root] + (int32_t)deg) % 7;
+    *acc = (((int32_t)pc - NAT_PC[*letter]) % 12 + 18) % 12 - 6;
+}
+
+/* the signs, small (beside FONT_XS) and large (beside FONT_B); a row a string, '#' a lit pixel */
+static const char *const FLAT_S[10] = {"#....", "#....", "#....", "#....", "#.##.", "##..#", "#...#", "#..#.", "#.#..", "##..."};
+static const char *const SHARP_S[10] = {".....", ".#.#.", ".#.#.", "#####", ".#.#.", ".#.#.", "#####", ".#.#.", ".#.#.", "....."};
+static const char *const FLAT_B[13] = {"##.....", "##.....", "##.....", "##.....", "##.....", "##.###.", "###..##",
+                                       "##...##", "##...##", "##..##.", "##.##..", "####...", "##....."};
+static const char *const SHARP_B[13] = {".......", ".##.##.", ".##.##.", "#######", "#######", ".##.##.", ".##.##.",
+                                        "#######", "#######", ".##.##.", ".##.##.", ".......", "......."};
+
+static int32_t sign_draw(int32_t x, int32_t y, uint32_t big, int32_t acc, uint16_t c, uint32_t draw)
+{
+    const char *const *art = acc < 0 ? (big ? FLAT_B : FLAT_S) : (big ? SHARP_B : SHARP_S);
+    int32_t rows = big ? 13 : 10, w = big ? 7 : 5, n = acc < 0 ? -acc : acc, k, r, q;
+    for (k = 0; k < n; k++) {
+        for (r = 0; r < rows && draw; r++)
+            for (q = 0; q < w; q++)
+                if (art[r][q] == '#')
+                    cv_pset(x + q, y + (big ? 2 : 1) + r, c);
+        x += w + 1;
+    }
+    return x;
+}
+
+static int32_t note_draw_as(int32_t x, int32_t y, uint32_t big, int32_t letter, int32_t acc, uint16_t c, uint32_t draw)
+{
+    char t[2] = {"CDEFGAB"[letter % 7], 0};
+    const felucca_font_t *f = big ? &FONT_B : &FONT_XS;
+    x = draw ? cv_text(x, y, f, t, c) : x + text_w(f, t);
+    return acc ? sign_draw(x + 1, y, big, acc, c, draw) : x;
+}
+
+static int32_t note_draw(int32_t x, int32_t y, uint32_t big, uint32_t pc, uint16_t c)   /* returns the x after it */
+{
+    int32_t l, a;
+    spell(pc, &l, &a);
+    return note_draw_as(x, y, big, l, a, c, 1);
+}
+
+static int32_t note_w(uint32_t big, uint32_t pc)
+{
+    int32_t l, a;
+    spell(pc, &l, &a);
+    return note_draw_as(0, 0, big, l, a, 0, 0);
+}
+
+/* ---------------------------------------------------- the scale's polygon --- */
+/* Each scale class has a shape (the Dashboard's, and Tonalign's ScaleShape.cpp), filled with its root's colour.
+ * Corners in 256ths of the box, clockwise. */
+static const struct {
+    uint8_t n;
+    uint16_t v[12][2];
+} SHAPE[8] = {
+    {6, {{128, 0}, {239, 64}, {239, 192}, {128, 256}, {17, 192}, {17, 64}}},                 /* diatonic: hexagon */
+    {4, {{0, 38}, {256, 38}, {256, 218}, {0, 218}}},                                          /* acoustic: wide */
+    {4, {{0, 0}, {256, 77}, {256, 256}, {0, 179}}},                                           /* harmonic minor */
+    {4, {{0, 77}, {256, 0}, {256, 179}, {0, 256}}},                                           /* harmonic major */
+    {12, {{128, 0}, {192, 17}, {239, 64}, {256, 128}, {239, 192}, {192, 239}, {128, 256}, {64, 239}, {17, 192},
+          {0, 128}, {17, 64}, {64, 17}}},                                                     /* octatonic: 12 sides */
+    {3, {{128, 20}, {256, 242}, {0, 242}}},                                                   /* hexatonic: triangle */
+    {4, {{38, 0}, {218, 0}, {218, 256}, {38, 256}}},                                          /* whole tone: tall */
+    {4, {{0, 38}, {256, 38}, {256, 218}, {0, 218}}},                                          /* a scale outside the 57 */
+};
+
+static void shape_fill(uint32_t shape, int32_t x0, int32_t y0, int32_t w, int32_t h, uint16_t c)
+{
+    int32_t y, i, n = SHAPE[shape].n;
+    for (y = 0; y < h; y++) {
+        int32_t yy = (2 * y + 1) * 256, lo = 1 << 30, hi = -(1 << 30);   /* the row's middle, in 512ths of h */
+        for (i = 0; i < n; i++) {
+            int32_t ax = SHAPE[shape].v[i][0], ay = SHAPE[shape].v[i][1] * 2 * h;
+            int32_t bx = SHAPE[shape].v[(i + 1) % n][0], by = SHAPE[shape].v[(i + 1) % n][1] * 2 * h, x;
+            if ((ay <= yy) == (by <= yy))
+                continue;
+            x = ax + (bx - ax) * (yy - ay) / (by - ay);
+            if (x < lo)
+                lo = x;
+            if (x > hi)
+                hi = x;
+        }
+        if (hi >= lo)
+            cv_rect(x0 + lo * w / 256, y0 + y, (hi - lo) * w / 256 + 1, 1, c);
+    }
+}
+
 /* Scale Navigator's root colours, C to B (harmony-core/src/rootColors.js, main_color): the only colour on the
  * screen, so colour always means a pitch class */
 static const uint16_t PC_COLOR[12] = {
@@ -698,7 +832,7 @@ static void lights(uint32_t btn, uint32_t keys)
     }
     if (plat_ms() % beat_ms < 60u)           /* PLAY's green light at the tempo (free-running: no sync yet) */
         lit |= LED_PLAY_GREEN;
-    plat_lights(lit, keys, 0, dim, 1);
+    plat_lights(lit, keys, 0, dim, 2);       /* the higher glow: the scale's keys read beside the chord's */
     plat_lights_mid(0, mid);
 }
 
@@ -843,37 +977,61 @@ static void draw(void)
     }
     cv_blit(0, 0);
     cv_begin(240, 132, C_BLACK);
-    cv_text(10, 4, &FONT_XS, "SCALE", C_GRAY);
-    scale_text(t);
-    cv_text(10, 18, &FONT_B, t,          /* a mode of limited transposition has no root, so no colour */
-            scale_class_index(hs_scale, hs_sroot % 12u) >= 4 ? C_WHITE : PC_COLOR[hs_sroot % 12u]);
-    cv_text(10, 50, &FONT_XS, "CHORD", C_GRAY);   /* large: its notes, or its name (K4); the other small beside */
+    {                                    /* the scale: its polygon in its colour, the root and class inside */
+        static const char *const CLS[8][2] = {{"diatonic", 0}, {"acoustic", 0}, {"harmonic", "minor"},
+            {"harmonic", "major"}, {"octatonic", 0}, {"hex", 0}, {"whole", "tone"}, {"custom", 0}};
+        uint32_t root = hs_sroot % 12u;
+        int c = scale_class_index(hs_scale, root), sh = c < 0 ? 7 : c;
+        int32_t bx = 6, by = 2, bw = 76, bh = 72, cx = bx + bw / 2, two = CLS[sh][1] != 0;
+        int32_t ty = by + (sh == 5 ? 26 : two ? 10 : 16), w;
+        shape_fill((uint32_t)sh, bx, by, bw, bh, c < 0 ? C_GRAY : PC_COLOR[root]);
+        if (c >= 4) {                    /* a mode of limited transposition has no root: its first two pitch classes */
+            uint32_t pc, n = 0;
+            char d[4];
+            t[0] = 0;
+            text_cat(t, "[");
+            for (pc = 0; pc < 12u && n < 2u; pc++)
+                if (hs_scale >> pc & 1u) {
+                    int_text((int32_t)pc, d);
+                    text_cat(t, d);
+                    text_cat(t, n++ ? "]" : ",");
+                }
+            cv_text(cx - text_w(&FONT_B, t) / 2, ty, &FONT_B, t, C_BLACK);
+        } else if (c >= 0) {
+            w = note_w(1, root);
+            note_draw(cx - w / 2, ty, 1, root, C_BLACK);
+        }
+        cv_text(cx - text_w(&FONT_XS, CLS[sh][0]) / 2, ty + 20, &FONT_XS, CLS[sh][0], C_BLACK);
+        if (two)
+            cv_text(cx - text_w(&FONT_XS, CLS[sh][1]) / 2, ty + 31, &FONT_XS, CLS[sh][1], C_BLACK);
+    }
+    cv_text(94, 4, &FONT_XS, "CHORD", C_GRAY);   /* large: its notes, or its name (K4); the other small under it */
     chord_name_text(t);
     if (!hs_chord) {
-        cv_text(10, 64, &FONT_B, "-", C_GRAY);
+        cv_text(94, 18, &FONT_B, "-", C_GRAY);
     } else {
         uint32_t named = set.chord_name && t[0];
-        int32_t x = named ? 60 : 10;
+        int32_t x = 94;
         if (named)
-            cv_text(10, 64, &FONT_B, t, PC_COLOR[hs_croot % 12u]);
+            cv_text(94, 18, &FONT_B, t, PC_COLOR[hs_croot % 12u]);
         else
-            cv_text(60, 50, &FONT_XS, t, C_DIM);
+            cv_text(94, 44, &FONT_XS, t, C_DIM);
         for (i = 0; i < 12u; i++) {      /* each note in its own colour, from the root */
             uint32_t pc = (hs_croot + i) % 12u;
             if (hs_chord >> pc & 1u)
-                x = cv_text(x, named ? 50 : 64, named ? &FONT_XS : &FONT_B, PC_NAME[pc], PC_COLOR[pc]) + (named ? 4 : 7);
+                x = note_draw(x, named ? 44 : 18, !named, pc, PC_COLOR[pc]) + (named ? 4 : 6);
         }
     }
-    cv_text(10, 96, &FONT_XS, "BPM", C_GRAY);
+    cv_text(10, 84, &FONT_XS, "BPM", C_GRAY);
     bpm_text(t);
-    cv_text(10, 110, &FONT_B, t, C_WHITE);
-    cv_text(90, 96, &FONT_XS, "SOUND", C_GRAY);
-    cv_text(90, 110, &FONT_B, SOUND[set.sound < NSOUND ? set.sound : 0].name, C_WHITE);
+    cv_text(10, 98, &FONT_B, t, C_WHITE);
+    cv_text(90, 84, &FONT_XS, "SOUND", C_GRAY);
+    cv_text(90, 98, &FONT_B, SOUND[set.sound < NSOUND ? set.sound : 0].name, C_WHITE);
     t[0] = set.octave < 0 ? '-' : '+';
     t[1] = (char)('0' + (set.octave < 0 ? -set.octave : set.octave));
     t[2] = 0;
-    cv_text(196, 96, &FONT_XS, "OCT", C_GRAY);
-    cv_text(196, 110, &FONT_B, t, C_WHITE);
+    cv_text(196, 84, &FONT_XS, "OCT", C_GRAY);
+    cv_text(196, 98, &FONT_B, t, C_WHITE);
     cv_blit(0, 36);
     /* Tonalign's keyboard (its MappingVisualizer): one octave, C to B. A key of the scale or chord is in the
      * scale's colour, any other is white, and each key is labelled with the note it sounds. A grey arrow above marks
@@ -902,10 +1060,8 @@ static void draw(void)
             if (black)
                 cv_rect(x - 1, 8, w + 2, h + 1, C_BLACK);
             cv_rect(x, 8, w, h, in_set ? hi : C_WHITE);
-            if (m >= 0) {
-                const char *name = PC_NAME[(uint32_t)m % 12u];
-                cv_text(x + (w - text_w(&FONT_XS, name)) / 2, black ? 12 : 30, &FONT_XS, name, C_BLACK);
-            }
+            if (m >= 0)
+                note_draw(x + (w - note_w(0, (uint32_t)m % 12u)) / 2, black ? 12 : 30, 0, (uint32_t)m % 12u, C_BLACK);
         }
         for (i = 0; i < 27u; i++) {
             int32_t in = key_in(i), out;

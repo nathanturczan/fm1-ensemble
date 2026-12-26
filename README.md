@@ -54,6 +54,7 @@ arriving over MIDI, which are sounded and passed on to USB and Bluetooth.
 | REC, held a second | Bluetooth off or on |
 
 The other buttons and knobs do nothing yet. The screen is greys and white; the only colour is Scale Navigator's
-root colours, on the scale's name and each note of the chord. Along the bottom is Tonalign's keyboard: one octave, the keys of
+root colours: the scale is its polygon (the shape of its class, in its root's colour, the root and class inside)
+and each note of the chord is in its own. Notes are spelled by the scale, with real flat and sharp signs. Along the bottom is Tonalign's keyboard: one octave, the keys of
 the scale or chord coloured and the others white, each labelled with the note it sounds, a grey arrow above the key
 you play and a coloured arrow below the key that sounds for it.
