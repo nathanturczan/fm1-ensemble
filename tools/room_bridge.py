@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (C) 2026 fm1-ensemble contributors
 """Follow a Scale Navigator ensemble room and pass its scale, chord, and tempo to FM-1s (docs/PROTOCOL.md).
 
   tools/room_bridge.py                                the ensemble followed last time (the first time: LA Laptop

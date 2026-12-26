@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (C) 2026 fm1-ensemble contributors
 """Send a harmonic state (scale, chord, tempo) to FM-1s running the ensemble firmware (docs/PROTOCOL.md).
 
   tools/snstate.py sim  c_diatonic [CHORD_ID] [--bpm 96]     the simulator's script lines ("midi BF ..")

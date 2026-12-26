@@ -1,6 +1,6 @@
-# Ensemble firmware for the M-VAVE FM-1
+# Scale Navigator Ensemble: firmware for the M-VAVE FM-1
 
-An FM-1 that follows a Scale Navigator ensemble: a host sends the scale, chord, and tempo, and the 27 keys map onto
+Made for the LA Laptop Orchestra. An FM-1 that follows a Scale Navigator ensemble: a host sends the scale, chord, and tempo, and the 27 keys map onto
 them. Built on [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a submodule).
 
 - `app/` the firmware (`app.c`, `app.h`, `fm1.toml`), its simulator checks in `app/tests/`
@@ -70,3 +70,9 @@ root colours: the scale is its polygon (the shape of its class, in its root's co
 and each note of the chord is in its own. Notes are spelled by the scale, with real flat and sharp signs. Along the bottom is Tonalign's keyboard: one octave, the keys of
 the scale or chord coloured and the others white, each labelled with the note it sounds, a grey arrow above the key
 you play and a coloured arrow below the key that sounds for it.
+
+## Licence
+
+[MPL-2.0](LICENSE). The FM engine and its wrapper are other people's work under MPL-2.0 and Apache-2.0
+(`app/third_party/saadet-fm6/PROVENANCE.md`); fm1-base has its own licences in `base/`. Not made or endorsed by
+M-VAVE.

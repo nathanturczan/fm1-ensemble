@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 fm1-ensemble contributors */
 /* Ensemble follower for the M-VAVE FM-1, on fm1-base.
  *
  * The FM-1 follows a host's harmonic state (scale, chord, tempo) and maps its 27 keys onto it, so every key is a
