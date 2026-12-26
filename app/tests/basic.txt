@@ -1,11 +1,19 @@
 # The ensemble firmware in the host simulator: ./test.sh
-wait 600
-shot boot.png
+# the title at switch-on: the mark's pieces in turn, then the name; a key ends it, and plays
+wait 100
+expect title 1
+wait 500
+expect titlestage 7
+shot title.png
+splashshot splash.png
+expect page 0
 # no host yet: C diatonic, scale source, corrective. C4 plays itself; F#3 goes to F3 (Tonalign's table)
 expect scale 2741
 key 7 down
 wait 50
 expect note 60
+expect title 0
+shot boot.png
 key 7 up
 wait 50
 expect note -1
@@ -814,9 +822,11 @@ turn K3 1
 wait 30
 expect chroma 1
 expect accpart 0
+expect basssound 2
+expect chordsound 0
 turn PRESET 1
 wait 30
-expect basssound 1
+expect basssound 3
 turn K4 1
 wait 30
 expect accpart 1
@@ -824,7 +834,7 @@ turn PRESET 1
 turn PRESET 1
 wait 30
 expect chordsound 2
-expect basssound 1
+expect basssound 3
 expect sound 1
 shot seq.ppm
 turn PRESET -1
@@ -833,7 +843,7 @@ turn K4 -1
 turn PRESET -1
 wait 30
 expect chordsound 0
-expect basssound 0
+expect basssound 2
 expect accpart 0
 tap HOME
 wait 30
@@ -1077,18 +1087,43 @@ tap SEQ
 wait 60
 expect style 3
 expect bassfits 1
-# thirteen styles, and a bass and a chord sound for each
 expect styles 13
-expect stylesounds 13
-# SELECT on SEQ's page is the style, at once; SEQ again only leaves the page
+# SELECT on SEQ's page is the style, at once; SEQ again only leaves the page. A style has no sounds of its own: the
+# bass's and the chords' sounds stay as chosen, and so do the player's sound, the keys' mapping, and the octave
 tap SEQ
 wait 60
+turn K4 1
+turn PRESET 1
+turn PRESET 1
+turn PRESET 1
+wait 60
+expect chordsound 3
+expect basssound 2
+expect sound 1
+expect source 0
+expect fix 0
+expect accbottom -1
+expect octave 0
 turn SELECT 1
 wait 60
 expect style 4
 turn SELECT 1
 wait 60
 expect style 5
+expect chordsound 3
+expect basssound 2
+expect sound 1
+expect source 0
+expect fix 0
+expect accbottom -1
+expect octave 0
+turn PRESET -1
+turn PRESET -1
+turn PRESET -1
+turn K4 -1
+wait 60
+expect chordsound 0
+expect accpart 0
 turn K2 -8
 turn K2 -8
 turn K2 -8
@@ -1135,50 +1170,471 @@ expect fill 1
 wait 2000
 expect fill 0
 expect fills 2
-# PLAY held, K3: a polyrhythm, from the next bar: 5/4 of the drums is five of their beats to the bass's four, and
-# the count at the ratio keeps its place against the clock
+# PLAY held, K3: a polyrhythm, from the next bar: the bar on another grid, over everything unless narrowed (K4). The
+# bar keeps its length; every step of the patterns sounds on the nearest step of the new grid (none later than its
+# nearest: rglate), the bar's first on the new grid's first (rgdown), all of a bar's steps inside the bar (rgshort),
+# and the layers keep their count of steps together. POPS: sixteen steps a bar; at 120 a bar is two seconds
+expect style 5
+expect polytarget 0
+# 3/2
 press PLAY
 wait 30
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
 turn K3 1
 turn K3 1
 wait 30
 release PLAY
 wait 30
-expect acc 1
+expect ratio 9
+wait 2100
+expect rationow 9
+expect stepsreset 0
+wait 8100
+expect rgon 1
+expect rglate 0
+expect rgshort 0
+expect rgdown 0
+expect barsame 1
+expect stepsdiff 0
+# 5/4
+press PLAY
+wait 30
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+wait 30
+release PLAY
+wait 30
 expect ratio 7
-expect polytarget 0
 wait 2100
 expect rationow 7
 expect stepsreset 0
-wait 6000
-expect polyok 1
-expect polymeet 1
-shot poly.ppm
-# K4 with PLAY held: what it is over. The whole accompaniment: the bass and the drums step together again, at 5/4
+wait 8100
+expect rgon 1
+expect rglate 0
+expect rgshort 0
+expect rgdown 0
+expect barsame 1
+expect stepsdiff 0
+# 7/8
 press PLAY
 wait 30
-turn K4 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
 wait 30
 release PLAY
 wait 30
-expect polytarget 3
-expect acc 1
+expect ratio 4
 wait 2100
+expect rationow 4
 expect stepsreset 0
-wait 3000
+wait 8100
+expect rgon 1
+expect rglate 0
+expect rgshort 0
+expect rgdown 0
+expect barsame 1
 expect stepsdiff 0
-expect polymeet 1
-tap SEQ
-wait 60
-shot seq_poly.ppm
-tap SEQ
-wait 60
-# back to 1/1, over the drums
+# 1/2
 press PLAY
 wait 30
 turn K3 -1
 turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+wait 30
+release PLAY
+wait 30
+expect ratio 0
+wait 2100
+expect rationow 0
+expect stepsreset 0
+wait 8100
+expect rgon 1
+expect rglate 0
+expect rgshort 0
+expect rgdown 0
+expect barsame 1
+expect stepsdiff 0
+# 2/1
+press PLAY
+wait 30
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+wait 30
+release PLAY
+wait 30
+expect ratio 12
+wait 2100
+expect rationow 12
+expect stepsreset 0
+wait 8100
+expect rgon 1
+expect rglate 0
+expect rgshort 0
+expect rgdown 0
+expect barsame 1
+expect stepsdiff 0
+shot poly.ppm
+tap SEQ
+wait 60
+shot seq_poly.ppm
+# SWING: twelve steps a bar
+turn SELECT -1
+turn SELECT -1
+wait 60
+expect style 3
+tap SEQ
+wait 60
+# 3/2
+press PLAY
+wait 30
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+wait 30
+release PLAY
+wait 30
+expect ratio 9
+wait 2100
+expect rationow 9
+expect stepsreset 0
+wait 8100
+expect rgon 1
+expect rglate 0
+expect rgshort 0
+expect rgdown 0
+expect barsame 1
+expect stepsdiff 0
+# 5/4
+press PLAY
+wait 30
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+wait 30
+release PLAY
+wait 30
+expect ratio 7
+wait 2100
+expect rationow 7
+expect stepsreset 0
+wait 8100
+expect rgon 1
+expect rglate 0
+expect rgshort 0
+expect rgdown 0
+expect barsame 1
+expect stepsdiff 0
+# 7/8
+press PLAY
+wait 30
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+wait 30
+release PLAY
+wait 30
+expect ratio 4
+wait 2100
+expect rationow 4
+expect stepsreset 0
+wait 8100
+expect rgon 1
+expect rglate 0
+expect rgshort 0
+expect rgdown 0
+expect barsame 1
+expect stepsdiff 0
+# 1/2
+press PLAY
+wait 30
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+wait 30
+release PLAY
+wait 30
+expect ratio 0
+wait 2100
+expect rationow 0
+expect stepsreset 0
+wait 8100
+expect rgon 1
+expect rglate 0
+expect rgshort 0
+expect rgdown 0
+expect barsame 1
+expect stepsdiff 0
+# 2/1
+press PLAY
+wait 30
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+wait 30
+release PLAY
+wait 30
+expect ratio 12
+wait 2100
+expect rationow 12
+expect stepsreset 0
+wait 8100
+expect rgon 1
+expect rglate 0
+expect rgshort 0
+expect rgdown 0
+expect barsame 1
+expect stepsdiff 0
+tap SEQ
+wait 60
+turn SELECT 1
+turn SELECT 1
+wait 60
+expect style 5
+tap SEQ
+wait 60
+# the arp is on the new grid too (5/4 over everything): its steps begin on the grid's steps, none between them
+press PLAY
+wait 30
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+wait 30
+release PLAY
+wait 30
+wait 2100
+expect rationow 7
+key 14 down
+key 16 down
+wait 77
+tap ARP
+wait 300
+expect arpstep0 0
+wait 3000
+expect arp 1
+expect arplocked 1
+tap ARP
+wait 30
+tap ARP
+wait 30
+expect arp 0
+key 14 up
+key 16 up
+wait 30
+# K4 with PLAY held: what it is over. Only the drums: they go on the new grid, the bass stays on the plain one, and
+# they stay within a step of each other for as long as it runs
+press PLAY
+wait 30
 turn K4 1
+wait 30
+release PLAY
+wait 30
+expect polytarget 1
+wait 2100
+expect stepsreset 0
+wait 20000
+expect stepsnear 1
+expect rglate 0
+expect rgshort 0
+expect rgdown 0
+# back to 1/1, over everything: as without a polyrhythm
+press PLAY
+wait 30
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+turn K3 1
+wait 30
+release PLAY
+wait 30
+press PLAY
+wait 30
+turn K4 -1
 wait 30
 release PLAY
 wait 30
@@ -1192,3 +1648,219 @@ expect stepsdiff 0
 tap PLAY
 wait 60
 expect acc 0
+# ----------------------------------------------------------------- the home screen
+# HOME from the harmony view: the list of places. SELECT moves (it stops at the ends), SEL opens, HOME goes back
+expect page 0
+tap HOME
+wait 60
+expect page 6
+expect menu 0
+expect menus 9
+shot home.png
+tap HOME
+wait 60
+expect page 0
+tap HOME
+wait 60
+turn SELECT -1
+wait 30
+expect menu 0
+tap SEL
+wait 60
+expect page 0
+# the accompaniment's page, and HOME from a page is the harmony view at once
+tap HOME
+wait 60
+turn SELECT 1
+wait 30
+expect menu 1
+tap SEL
+wait 60
+expect page 5
+expect pick 5
+tap HOME
+wait 60
+expect page 0
+# the sounds: SELECT moves through all of them, each taken as it is reached; PRESET does the same
+tap HOME
+wait 60
+turn SELECT 1
+turn SELECT 1
+wait 30
+expect menu 2
+tap SEL
+wait 60
+expect page 7
+expect sound 1
+turn SELECT 1
+wait 60
+expect sound 2
+turn SELECT 1
+turn SELECT 1
+wait 60
+expect sound 4
+shot sounds.png
+turn PRESET -1
+wait 60
+expect sound 3
+turn SELECT -1
+turn SELECT -1
+wait 60
+expect sound 1
+tap HOME
+wait 60
+expect page 0
+# sound design is EDIT's page; the ensembles' list is SEL's
+tap HOME
+wait 60
+turn SELECT 3
+wait 30
+expect menu 3
+tap SEL
+wait 60
+expect page 4
+tap HOME
+wait 60
+tap HOME
+wait 60
+turn SELECT 4
+wait 30
+expect menu 4
+tap SEL
+wait 60
+expect page 1
+tap HOME
+wait 60
+expect page 0
+# the drums: SELECT or a white key chooses a drum and plays it; K1 to K4 and ALGO shape it, PRESET makes it as it
+# was made; the keys do not sound notes there
+tap HOME
+wait 60
+turn SELECT 4
+turn SELECT 1
+wait 30
+expect menu 5
+tap SEL
+wait 60
+expect page 8
+expect drum 0
+expect drummade 1
+expect drumtune 52
+expect hits0 349
+turn K1 1
+wait 60
+expect hits0 350
+expect drumtune 54
+expect drummade 0
+expect dirty 1
+turn K2 1
+wait 60
+expect drumdecay 128
+turn K3 -1
+wait 60
+expect drumtone 92
+turn K4 1
+wait 60
+expect drumsnap 74
+turn ALGO -1
+wait 60
+expect drumlev 101
+shot drums.png
+turn PRESET 1
+wait 60
+expect drummade 1
+expect drumtune 52
+turn SELECT 1
+wait 60
+expect drum 1
+key 4 down
+wait 60
+key 4 up
+wait 60
+expect drum 2
+expect voices 0
+expect note -1
+key 1 down
+wait 60
+key 1 up
+wait 60
+expect drum 2
+tap HOME
+wait 60
+expect page 0
+key 7 down
+wait 50
+expect voices 1
+key 7 up
+wait 50
+# the settings (GLO, or the home screen): SELECT the row, K1 its value
+tap GLO
+wait 60
+expect page 9
+expect setrow 0
+turn SELECT 1
+wait 30
+expect setrow 1
+turn K1 -1
+wait 60
+expect acclevel 90
+turn K1 1
+wait 60
+expect acclevel 95
+turn SELECT 1
+turn SELECT 1
+wait 30
+expect setrow 3
+expect mono 0
+turn K1 -1
+wait 60
+expect mono 1
+turn K1 1
+wait 60
+expect mono 0
+turn SELECT 8
+wait 30
+expect setrow 5
+shot settings.png
+tap GLO
+wait 60
+expect page 0
+tap HOME
+wait 60
+turn SELECT 4
+turn SELECT 2
+wait 30
+expect menu 6
+tap SEL
+wait 60
+expect page 9
+# GLO in EDIT is the section the black key GLO chooses
+tap EDIT
+wait 60
+expect page 4
+tap GLO
+wait 60
+expect page 4
+expect sect 7
+tap HOME
+wait 60
+expect page 0
+# the sequencer and the melody maker are listed and do not open
+tap HOME
+wait 60
+turn SELECT 4
+turn SELECT 4
+wait 30
+expect menu 8
+tap SEL
+wait 60
+expect page 6
+turn SELECT -1
+wait 30
+expect menu 7
+tap SEL
+wait 60
+expect page 6
+tap HOME
+wait 60
+expect page 0

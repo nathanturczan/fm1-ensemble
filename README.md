@@ -65,19 +65,32 @@ arriving over MIDI, which are sounded and passed on to USB and Bluetooth.
 | ENV | A page for the loaded sound's loudness over time: K1 attack, K2 decay, K3 sustain, K4 release (0 is the sound as made) |
 | LFO | K1 speed, K2 delay, K3 vibrato depth, K4 tremolo depth |
 | EDIT | As the panel prints it over the black keys, which then choose and do not sound: OP1 to OP6 (K1 level, K2 ratio, K3 fine, K4 detune; SELECT turns to the operator's envelope, then its velocity, key rate, LFO reach, and fixed pitch), PIT (K1 transpose, K2 glide), GLO (K1 brightness, K2 feedback, K3 the modulators' ratio, K4 detune between the carriers), MONO (one voice, the last key, overlapping notes joined), POLY (eight voices) |
-| HOME | Back to the instrument (or the page's button again). PRESET starts the shaping afresh: a shaped sound is not kept yet |
+| HOME | From any page: back to the harmony view (the page's own button again does the same). From the harmony view: the [home screen](#the-home-screen). PRESET starts a sound's shaping afresh: a shaped sound is not kept yet |
+| GLO | The settings: SELECT the row, K1 its value (Bluetooth, the accompaniment's level, the drums' level, MONO or POLY, the arp's rate and range). In EDIT: the GLO section |
 | ARP | The held keys one at a time at the host's tempo. Again: LATCH (the notes go on with the keys let go, and follow the harmony; a key with none held starts a new set). Again: off. Held: K1 the rate (1/4 to 1/32), K2 the range (1 to 3 octaves) |
 | PLAY | The accompaniment starts and stops ([below](#the-accompaniment)). Held: K1 its level, K2 the bass's octave, K3 a polyrhythm, K4 what the polyrhythm is over |
-| SEQ | The accompaniment's page: the style and everything else about it. SEQ again, or HOME, leaves |
+| SEQ | The accompaniment's page: the style and everything else about it. SEQ again, or HOME, leaves. (SEQ is printed for a sequencer: the page moves when there is one) |
 | REC | While the accompaniment plays: a fill-in. (REC will be the recorder's button when there is one, and the fill-in will move) |
 | OCT- / OCT+ | The octave |
 | SAVE | Keeps the settings now (they also keep themselves three seconds after the last change) |
 | REC, held a second | Bluetooth off or on (while the accompaniment is stopped) |
 
+## The home screen
+
+HOME, from the harmony view, lists every place the firmware has, with the printed button that goes straight to each:
+HARMONY (the view it starts in: the scale, the chord, and the keys), ACCOMPANIMENT, SOUNDS (every sound by name,
+taken as SELECT reaches it), SOUND DESIGN, ENSEMBLES, DRUMS, and SETTINGS. SELECT moves, SEL opens, and HOME goes
+back. SEQUENCER and MELODY MAKER are listed and do not open: they are not built.
+
+On the DRUMS page SELECT, or a white key from the left, chooses a drum and plays it; K1 is its tune, K2 its decay,
+K3 its tone, K4 its snap, ALGO its level, and PRESET makes it as it was made. The drums are kept with the settings.
+
+At switch-on the Scale Navigator mark shows for a moment; anything touched ends it.
+
 ## The accompaniment
 
 PLAY starts a bass, chords, and drums in the ensemble's chord and scale, at its tempo, and PLAY again stops them. The
-bass and the chords have FM sounds of their own; your own sound stays as it is. Nothing here is a recording: every
+bass and the chords have FM sounds of their own, which a change of style leaves alone; your own sound stays as it is. Nothing here is a recording: every
 note is worked out from the harmony of the moment, so it follows the ensemble wherever it goes.
 
 **The bottom note.** While it plays, the lowest octave of keys does not sound. A key there chooses the chord's
@@ -88,7 +101,7 @@ same key again gives the root back.
 
 | On SEQ's page | What it sets |
 |---|---|
-| SELECT | The style, at once, from its first bar: ROCK, BOSSA NOVA, WALTZ, SWING, DANCE, POPS, DISCO, 16 BEAT, SLOW ROCK (12/8), SAMBA, TANGO, BEGUINE, LATIN SWING |
+| SELECT | The style, at once, from its first bar (its drums, and its chord rhythm and bass line where those are left the style's own; the sounds, the bottom note, and the keys stay): ROCK, BOSSA NOVA, WALTZ, SWING, DANCE, POPS, DISCO, 16 BEAT, SLOW ROCK (12/8), SAMBA, TANGO, BEGUINE, LATIN SWING |
 | K1 | The chords' rhythm: the style's own, or one of a few written on a grid (SON CLAVE, EVERY BEAT, BEATS 2 AND 4, and others) |
 | K2 | The bass line, chosen apart from the style. The style's own; WALK, a walking bass worked out afresh every bar; a bank (ROOT, ROOT FIFTH, EIGHTHS, TUMBAO, ONE DROP, BOOGIE, and more); then twenty four-bar DROP lines, each a rhythm and a shape (same note, up, down) whose notes the harmony decides. A quick turn moves three at a time, and the list stops at its ends. A line written for another grid does not fit the style, and the page says the style's own is playing |
 | K3 | How chromatic the bass may be: the style's own, OFF, LIGHT, FULL |
@@ -97,12 +110,12 @@ same key again gives the root back.
 | PRESET | That: a sound from all the sounds PRESET has, or the drums' level beside the bass and chords |
 
 **With PLAY held**, on any page: K1 is the accompaniment's level beside your playing, and K2 the bass's octave.
-K3 is a polyrhythm, and K4 what it is over. A polyrhythm is a ratio of the ensemble's beat, slower to faster: 1/2,
-2/3, 3/4, 4/5, 7/8, 1/1 (none), 8/7, 5/4, 4/3, 3/2, 5/3, 7/4, 2/1. At 5/4 over the DRUMS, the drums play five of
-their beats in the time of four of the bass's, their own pattern at their own pace, and the two meet again every
-four beats. It can be over the DRUMS, the DRUMS and CHORDS, the BASS, or ALL (the whole accompaniment and the arp
-against the ensemble's tempo, which PLAY's light keeps showing). A change waits for the next bar, where everything
-starts its pattern again together.
+K3 is a polyrhythm, and K4 what it is over. A polyrhythm puts the bar on another grid, slower to faster: 1/2, 2/3,
+3/4, 4/5, 7/8, 1/1 (none), 8/7, 5/4, 4/3, 3/2, 5/3, 7/4, 2/1. The bar keeps its length and its downbeat; at 3/2 its
+four beats become six, and every hit of the drums, the chords, and the bass moves to the nearest step of the new
+grid (hits that meet on one step sound once). It is over everything unless K4 narrows it (ALL+ARP, where the arp and
+PLAY's light go on the new beat too; or only the DRUMS, the DRUMS and CHORDS, or the BASS, the rest staying on the
+plain grid). A change waits for the next bar, where everything starts its pattern again together.
 
 **REC plays a fill-in** on the drums for the rest of the bar, and the style's own drums come back on the next
 downbeat. Pressed in a bar's last beat, the fill takes the whole next bar. A style has one or two, in turn.
@@ -117,7 +130,7 @@ Not there yet:
 
 - FM-1s do not share a downbeat: each starts its bar when its own PLAY is pressed ([#5](https://github.com/nathanturczan/fm1-ensemble/issues/5)).
 - The accompaniment does not know the next chord before it arrives, so the bass cannot lead into a change ([#31](https://github.com/nathanturczan/fm1-ensemble/issues/31)).
-- No pattern editors, no drum page, no sequencer ([#33](https://github.com/nathanturczan/fm1-ensemble/issues/33)); the home screen and what each printed button opens are still being decided ([#35](https://github.com/nathanturczan/fm1-ensemble/issues/35)).
+- No pattern editors and no sequencer ([#33](https://github.com/nathanturczan/fm1-ensemble/issues/33)); no melody maker; FX, SAVE for sounds, and REC as a recorder are not built ([#35](https://github.com/nathanturczan/fm1-ensemble/issues/35)).
 - No effects, and a sound shaped with ENV, LFO, or EDIT is not kept ([#30](https://github.com/nathanturczan/fm1-ensemble/issues/30)).
 
 ## The sound

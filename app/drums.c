@@ -127,6 +127,7 @@ void dr_init(void)
 
 void dr_kit_level(uint32_t level) { dr_kit = (uint8_t)(level > 127u ? 127u : level); }
 uint32_t dr_hits(uint32_t d) { return d < DR_N ? dr_count[d] : 0; }
+const dr_par_t *dr_made(uint32_t d) { return &MADE[d < DR_N ? d : 0]; }
 const char *dr_name(uint32_t d) { return NAME[d % DR_N]; }
 
 uint32_t dr_sounding(void)

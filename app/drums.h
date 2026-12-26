@@ -37,5 +37,6 @@ void dr_render(int32_t *out, uint32_t n);    /* adds n frames to out, on the FM 
 uint32_t dr_sounding(void);              /* drums ringing */
 uint32_t dr_hits(uint32_t drum);         /* hits of that drum since dr_init (the tests) */
 const char *dr_name(uint32_t drum);
+const dr_par_t *dr_made(uint32_t drum);  /* its parameters as made */
 int dr_of_gm(uint32_t note);             /* the drum a General MIDI percussion note names, or -1 */
 #endif

@@ -578,7 +578,7 @@ void acc_step_layers(acc_t *a, unsigned layers)
 
     if (!(layers & ACC_L_BASS))
         goto chords;
-    if (a->bass_left && --a->bass_left == 0)
+    if (a->bass_left && !a->g_bass && --a->bass_left == 0)   /* (a note begun in this group lasts past it) */
         bass_off(a);
     if (b && b->walk) {
         if (step == 0 || a->walk_dirty) {
@@ -614,11 +614,18 @@ void acc_step_layers(acc_t *a, unsigned layers)
     } else {
         h = f = 0;
     }
-    if (h && note >= 0) {
+    if (h && note >= 0 && a->g_bass) {       /* a group has its bass note: this one is passed over */
+        a->last_bass = (int16_t)note;
+        if (h > 1)
+            a->g_bass = 108;
+    } else if (h && note >= 0) {
         bass_off(a);
         a->bass_note = a->last_bass = (int16_t)note;
         a->bass_left = (uint8_t)(b->walk ? 0 : b->len * f);
-        a->emit(a->user, ACC_PART_BASS, (uint8_t)note, h > 1 ? 108 : 90, 1);
+        if (a->grp)
+            a->g_bass = (uint8_t)(h > 1 ? 108 : 90);   /* (sounded when the group is whole) */
+        else
+            a->emit(a->user, ACC_PART_BASS, (uint8_t)note, h > 1 ? 108 : 90, 1);
     }
 
     a->pos[0] = (uint8_t)((a->pos[0] + 1u) % s->steps);
@@ -627,10 +634,13 @@ void acc_step_layers(acc_t *a, unsigned layers)
 chords:
     if (!(layers & ACC_L_CHORD))
         goto drums;
-    if (a->chord_left && --a->chord_left == 0)
+    if (a->chord_left && !a->g_chord && --a->chord_left == 0)
         chord_off(a);
     h = cpat ? row_hit(cpat->rhythm, a->cnt[1], acc_fit(s, cpat->steps_per_beat)) : row_hit(s->chord, a->cnt[1], 1);
-    if (h) {
+    if (h && a->g_chord) {
+        if (h > 1)
+            a->g_chord = 105;
+    } else if (h) {
         uint8_t v[ACC_MAX_CHORD];
         int n, max = a->chord_voices > ACC_MAX_CHORD ? ACC_MAX_CHORD : a->chord_voices;
         if (bottom_chosen(a, &a->now))
@@ -643,8 +653,11 @@ chords:
             for (i = 0; i < a->chord_n; i++) {
                 a->chord_notes[i] = v[i];
                 a->chord_on |= (uint8_t)(1u << i);
-                a->emit(a->user, ACC_PART_CHORD, v[i], h > 1 ? 105 : 80, 1);
+                if (!a->grp)
+                    a->emit(a->user, ACC_PART_CHORD, v[i], h > 1 ? 105 : 80, 1);
             }
+            if (a->grp)
+                a->g_chord = (uint8_t)(h > 1 ? 105 : 80);
             a->chord_left = s->chord_len;
         }
     }
@@ -667,11 +680,50 @@ drums:
             rows = s->fill[a->fill_i % ACC_FILLS][0].rhythm ? s->fill[a->fill_i % ACC_FILLS] : s->fill[0];
         for (i = 0; i < ACC_DRUMS; i++)
             if ((h = row_hit(rows[i].rhythm, a->fill == 1 ? a->pos[2] : a->cnt[2], 1)) != 0) {
-                a->emit(a->user, ACC_PART_DRUM, rows[i].sound, h > 1 ? 120 : 90, 1);
+                if (!a->grp)
+                    a->emit(a->user, ACC_PART_DRUM, rows[i].sound, h > 1 ? 120 : 90, 1);
+                else if (a->g_drum[i] < (h > 1 ? 120 : 90))
+                    a->g_drum[i] = (uint8_t)(h > 1 ? 120 : 90);
                 a->drum_on |= (uint8_t)(1u << i);
                 a->drum_note[i] = rows[i].sound;
             }
     }
     a->pos[2] = (uint8_t)((a->pos[2] + 1u) % s->steps);
     a->cnt[2]++;
+}
+
+unsigned acc_regrid(unsigned i, unsigned n, unsigned m)
+{
+    return m ? (2u * i * n + m - 1u) / (2u * m) : i;   /* i * n / m to the nearest, a half down */
+}
+
+void acc_step_group(acc_t *a, unsigned layers, unsigned count)
+{
+    unsigned k, i;
+    if (count < 2u) {
+        if (count)
+            acc_step_layers(a, layers);
+        return;
+    }
+    a->grp = 1;
+    a->g_bass = a->g_chord = 0;
+    for (i = 0; i < ACC_DRUMS; i++)
+        a->g_drum[i] = 0;
+    for (k = 0; k < count; k++)
+        acc_step_layers(a, layers);
+    /* what the group began, now that it is whole (a note a later step of it let go is not sounded) */
+    if (a->g_bass && a->bass_note >= 0)
+        a->emit(a->user, ACC_PART_BASS, (uint8_t)a->bass_note, a->g_bass, 1);
+    if (a->g_chord)
+        for (i = 0; i < a->chord_n; i++)
+            if (a->chord_on >> i & 1u)
+                a->emit(a->user, ACC_PART_CHORD, a->chord_notes[i], a->g_chord, 1);
+    for (i = 0; i < ACC_DRUMS; i++)
+        if (a->g_drum[i]) {
+            a->emit(a->user, ACC_PART_DRUM, a->drum_note[i], a->g_drum[i], 1);
+            a->drum_on |= (uint8_t)(1u << i);
+        }
+    a->grp = a->g_bass = a->g_chord = 0;
+    for (i = 0; i < ACC_DRUMS; i++)
+        a->g_drum[i] = 0;
 }

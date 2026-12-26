@@ -190,7 +190,8 @@ enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_N };
 static const char *const SRC_NAME[SRC_N] = {"SCALE", "CHORD"};
 static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "STACK WHITE"};
 
-#define SET_MAGIC 0x454E5336u            /* "ENS6" */
+#define SET_MAGIC 0x454E5337u            /* "ENS7" */
+#define SET_MAGIC_6 0x454E5336u          /* "ENS6": the same without the drums, the parts' sounds counted from 1 */
 typedef struct {
     uint32_t magic;
     int8_t octave;                       /* -2 .. +2 */
@@ -209,12 +210,14 @@ typedef struct {
     uint8_t acc_level;                   /* its level beside the player's, 0..127, 100 as made (PLAY held, K1) */
     uint8_t acc_bass;                    /* its bass line: 0 the style's own (SEQ's page, K2) */
     uint8_t acc_chroma;                  /* how chromatic the bass may be: 0 as the style has it, else ACC_CHROMA_* + 1 (K3) */
-    uint8_t acc_bsound, acc_csound;      /* the bass's and the chords' sound: 0 the style's own, else a sound + 1 */
+    uint8_t acc_bsound, acc_csound;      /* the bass's and the chords' sound, of all the sounds: a style change leaves
+                                          * them (PRESET on the accompaniment's page) */
     uint8_t acc_boct;                    /* the bass's octave, 0..3 (PLAY held, K2): ACC_BASS_LO */
     uint8_t acc_move;                    /* a contour bass's steps: ACC_MOVE_* (SEQ's page, ALGO) */
     uint8_t acc_dlevel;                  /* the drums' level beside the rest of the accompaniment, 0..125, 100 as made */
     uint8_t acc_ratio;                   /* the polyrhythm: POLY[] (PLAY held, K3); POLY_ONE: none */
     uint8_t acc_ptgt;                    /* .. and what it is over: PT_* (PLAY held, K4) */
+    dr_par_t drum[DR_N];                 /* the drums as shaped on their page (last: ENS6 ends before it) */
 } settings_t;
 static settings_t set;
 static uint8_t set_dirty;
@@ -310,7 +313,9 @@ static int32_t map_note(int32_t note)
     return to_pitch_class(note, pc, to);
 }
 
-static void acc_sounds(uint32_t k);
+#define ACC_BASS_SOUND 2u                /* (the parts' sounds until others are chosen: below) */
+#define ACC_CHORD_SOUND 0u
+static void acc_sounds(void);
 
 /* --------------------------------------------------------------- sounds --- */
 /* A DX7-compatible six-operator voice: saadet's FM6 behind sa/sa_synth.h (third_party/saadet-fm6). PRESET picks one
@@ -461,10 +466,10 @@ static void sysex_take(void)             /* main loop */
                 set.sound = 0;
                 sound_load(0);
             }
-            if (set.acc_bsound > NSOUND || set.acc_csound > NSOUND) {   /* a part had a sound of the bank */
-                set.acc_bsound = set.acc_bsound > NSOUND ? 0 : set.acc_bsound;
-                set.acc_csound = set.acc_csound > NSOUND ? 0 : set.acc_csound;
-                acc_sounds(set.acc_style);
+            if (set.acc_bsound >= NSOUND || set.acc_csound >= NSOUND) {   /* a part had a sound of the bank */
+                set.acc_bsound = set.acc_bsound >= NSOUND ? ACC_BASS_SOUND : set.acc_bsound;
+                set.acc_csound = set.acc_csound >= NSOUND ? ACC_CHORD_SOUND : set.acc_csound;
+                acc_sounds();
             }
             app_say_fwd("BANK", "REMOVED");
         } else if (bulk) {
@@ -602,24 +607,29 @@ static void ev_push(int32_t note, uint32_t vel)   /* main loop */
 /* One clock (clock.h) for everything that keeps time: the accompaniment, the arp, PLAY's light (beat_run, below). */
 static clk_t clk;
 static volatile uint32_t clk_beat_at;    /* plat_ms() at the last beat: PLAY's light */
-/* A polyrhythm: some of what keeps time goes at a ratio of the beat, n of its beats in the time of m of the
- * host's (clock.h, clk_rate_t: whole numbers, so the two meet again exactly every m beats). Slower to faster. What
- * goes at the ratio: the drums; the drums and the chords; the bass; or the whole accompaniment and the arp, against
- * the host's tempo. A change of either waits for the next bar of the host's beat, and every layer starts its
- * pattern again there, together. */
+/* A polyrhythm: the bar on another grid. The bar keeps its length and the patterns keep theirs; at n over m the
+ * bar's beats become n for every m (4/4 at 3/2: six beats in the bar's time), each with the style's own steps, and
+ * every hit moves to the step of the new grid nearest where it was (accomp.h, acc_regrid; hits that meet become
+ * one). The new grid is counted by a second count of the clock (clock.h, clk_rate_t) set again at every bar line, so
+ * the downbeat is exact and nothing drifts; where the bar does not hold a whole number of the new steps (4/4 at
+ * 4/5) the last is cut short by the bar line. Slower to faster. What goes on the new grid: everything (the whole
+ * accompaniment, the arp, PLAY's light), or only the drums, the drums and the chords, or the bass, the rest staying
+ * on the plain grid. A change of either waits for the next bar, and every layer starts its pattern again there. */
 static const uint8_t POLY[][2] = {{1, 2}, {2, 3}, {3, 4}, {4, 5}, {7, 8}, {1, 1}, {8, 7}, {5, 4}, {4, 3}, {3, 2},
                                   {5, 3}, {7, 4}, {2, 1}};
 #define NPOLY (sizeof POLY / sizeof POLY[0])
 #define POLY_ONE 5u                      /* 1/1 */
-enum { PT_DRUMS, PT_DRUMS_CHORDS, PT_BASS, PT_ALL, PT_N };
+enum { PT_ALL, PT_DRUMS, PT_DRUMS_CHORDS, PT_BASS, PT_N };
 static clk_rate_t poly;
 static volatile uint8_t poly_want = POLY_ONE, ptgt_want;   /* main loop: set.acc_ratio, set.acc_ptgt */
 static uint8_t poly_now = POLY_ONE, ptgt_now;              /* in effect */
-static uint32_t poly_from;               /* the clock's tick the count at the ratio was set at (the tests) */
+static uint8_t rg_next;                  /* the bar's steps already sounded by the layers on the new grid */
+static uint32_t rg_late, rg_short, rg_down, rg_steps, rg_bars;   /* (the tests, below) */
+static uint32_t rg_frames, rg_bar_frames;
 
-static uint32_t poly_layers(void)        /* the accompaniment's layers that go at the ratio */
+static uint32_t poly_layers(void)        /* the accompaniment's layers that go on the new grid */
 {
-    static const uint8_t L[PT_N] = {ACC_L_DRUM, ACC_L_DRUM | ACC_L_CHORD, ACC_L_BASS, ACC_L_ALL};
+    static const uint8_t L[PT_N] = {ACC_L_ALL, ACC_L_DRUM, ACC_L_DRUM | ACC_L_CHORD, ACC_L_BASS};
     return poly_now == POLY_ONE ? 0u : L[ptgt_now % PT_N];
 }
 static uint32_t arp_on_step, arp_off_step;   /* (the tests) */
@@ -710,12 +720,8 @@ extern const acc_pat_t ACC_CHORD_PATS[];
 extern const unsigned ACC_NCHORD_PATS;
 extern const acc_bass_t ACC_BASSES[];    /* [0] stands for the style's own */
 extern const unsigned ACC_NBASSES;
-/* a style's sounds: the bass and the chords of saadet's voices (sa_synth_rom_name) */
-static const struct { uint8_t bass, chords; } ACC_SOUND[] = {
-    {14, 6}, {2, 0}, {2, 10}, {2, 0}, {14, 5},          /* ROCK, BOSSA NOVA, WALTZ, SWING, DANCE */
-    {2, 0}, {14, 5}, {2, 0}, {2, 0},                    /* POPS, DISCO, 16 BEAT, SLOW ROCK */
-    {2, 10}, {2, 7}, {2, 4}, {2, 0}};                   /* SAMBA, TANGO, BEGUINE, LATIN SWING */
-#define ACC_NSOUND (sizeof ACC_SOUND / sizeof ACC_SOUND[0])   /* (app_init checks it against ACC_NSTYLES) */
+/* The bass's and the chords' sound until the player chooses others (saadet's voices: SOLID BASS, TINE EP). A style
+ * has no sounds of its own: changing the style leaves both as they are. */
 /* The parts beside each other, % of the level set: the bass in front (the FM-1's small speaker gives little of it),
  * the chords under it, the drums under the kick. By reckoning, not yet by ear. */
 static const uint8_t ACC_TRIM[SA_PARTS] = {0, 125, 60};   /* (the drums' own levels: drums.c) */
@@ -737,6 +743,8 @@ static int acc_rise[2], acc_bass_min = 128;   /* (the tests: accchordrise, accba
 static uint8_t acc_style_now = 0xFF, acc_bottom_done;
 static volatile uint8_t acc_fill_seq;    /* main loop: REC asked for a fill-in */
 static uint8_t acc_fill_done;
+static volatile uint8_t dr_aud, dr_aud_seq;   /* main loop: a drum to be heard (its page) */
+static uint8_t dr_aud_done;
 static uint32_t acc_lsteps[3];           /* each layer's steps (the tests) */
 static uint32_t acc_hs_seq, acc_steps;
 
@@ -760,11 +768,9 @@ static void acc_emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_
         sa_synth_part_note_off(p, note);
 }
 
-/* A part's sound: one chosen from all the sounds PRESET has (pick: a sound + 1), or the style's own (pick 0). */
-static void part_sound(uint32_t part, uint32_t pick, uint32_t own)   /* main loop */
+static void part_sound(uint32_t part, uint32_t k)   /* main loop: a part's sound, of all the sounds PRESET has */
 {
     uint8_t v[SA_VCED_LEN];
-    uint32_t k = pick ? pick - 1u : own;
     if (k < NROM) {
         sa_synth_part_load_rom(part, k);
         return;
@@ -773,11 +779,10 @@ static void part_sound(uint32_t part, uint32_t pick, uint32_t own)   /* main loo
     sa_synth_part_load_vced(part, v);
 }
 
-static void acc_sounds(uint32_t k)       /* main loop: style k's voices on the parts (the render takes them up) */
+static void acc_sounds(void)             /* main loop: the bass's and the chords' sounds (the render takes them up) */
 {
-    k %= ACC_NSOUND;
-    part_sound(SA_BASS, set.acc_bsound, ACC_SOUND[k].bass);
-    part_sound(SA_CHORDS, set.acc_csound, ACC_SOUND[k].chords);
+    part_sound(SA_BASS, set.acc_bsound);
+    part_sound(SA_CHORDS, set.acc_csound);
 }
 
 static void acc_levels(void)             /* main loop */
@@ -871,34 +876,75 @@ static int acc_tick(uint32_t t, uint32_t layers)   /* audio interrupt */
     return 1;
 }
 
+/* Step j of the bar's new grid: the pattern's steps that belong on it (none, one, or several as one), for the
+ * layers that go on it. (The tests: a step sounded later than its place is counted, and there should be none.) */
+static void acc_regrid_step(uint32_t j)  /* audio interrupt */
+{
+    uint32_t steps = acc.style->steps, n = POLY[poly_now][0], m = POLY[poly_now][1], c = 0, layers = poly_layers();
+    if (!acc_running || !layers)
+        return;
+    while (rg_next + c < steps && acc_regrid(rg_next + c, n, m) <= j) {
+        rg_late += acc_regrid(rg_next + c, n, m) < j;
+        c++;
+    }
+    if (!c)
+        return;
+    if (rg_next == 0u)
+        rg_down += j != 0u;              /* the bar's first step is the new grid's first */
+    acc_step_group(&acc, layers, c);
+    rg_next = (uint8_t)(rg_next + c);
+    rg_steps++;
+    if (layers & ACC_L_BASS)
+        acc_steps += c;
+    acc_lsteps[0] += layers & ACC_L_BASS ? c : 0u;
+    acc_lsteps[1] += layers & ACC_L_CHORD ? c : 0u;
+    acc_lsteps[2] += layers & ACC_L_DRUM ? c : 0u;
+}
+
 /* The beat: the clock is advanced by a block of audio, and what steps from it is stepped. Tick 0 is a bar's first:
- * PLAY (or another style) starts the clock, and so does the arp when it starts with no accompaniment running. The
- * count at the ratio (above) is fed the same frames; what goes by it is stepped from its ticks. */
+ * PLAY (or another style) starts the clock, and so does the arp when it starts with no accompaniment running. With
+ * a polyrhythm the count of the new grid is fed the same frames and set again at each bar line; what goes on the new
+ * grid is stepped from its ticks. */
 static void beat_run(uint32_t n)         /* audio interrupt */
 {
-    uint32_t t, bpm = hs_bpm10 ? hs_bpm10 : 1200u, fb = n, fp = n, bar;
+    uint32_t t, bpm = hs_bpm10 ? hs_bpm10 : 1200u, fb = n, fp = n, bar, per;
     int start = acc_ready(), arp = arp_ready();
     if (start || (arp && !acc_running)) {
         clk_start(&clk);
         poly_now = (uint8_t)(poly_want % NPOLY);
         ptgt_now = (uint8_t)(ptgt_want % PT_N);
         clk_rate_start(&poly, POLY[poly_now][0], POLY[poly_now][1]);
-        poly_from = 0;
+        rg_next = 0;
+        rg_frames = 0;
     }
     bar = CLK_PPQ * acc.style->steps / acc.style->steps_per_beat;
+    per = CLK_PPQ / acc.style->steps_per_beat;
+    rg_frames += n;
     while (clk_advance(&clk, fb, bpm, &t)) {
         fb = 0;
-        if (t % CLK_PPQ == 0)
+        if (t % CLK_PPQ == 0 && poly_layers() != ACC_L_ALL)
             clk_beat_at = plat_ms();
-        if ((poly_now != poly_want % NPOLY || ptgt_now != ptgt_want % PT_N) && t % bar == 0) {
-            /* another ratio, or over something else: from this bar line, every layer from its first step */
-            poly_now = (uint8_t)(poly_want % NPOLY);
-            ptgt_now = (uint8_t)(ptgt_want % PT_N);
-            clk_rate_sync(&poly, &clk, POLY[poly_now][0], POLY[poly_now][1]);
-            fp = 0;
-            poly_from = t;
-            if (acc_running)
-                acc_stop(&acc);
+        if (t % bar == 0) {
+            int change = poly_now != poly_want % NPOLY || ptgt_now != ptgt_want % PT_N;
+            rg_bar_frames = rg_frames;       /* (the tests: the bar's length, to a block) */
+            rg_frames = 0;
+            rg_bars++;
+            if (change) {
+                /* another ratio, or over something else: from this bar line, every layer from its first step */
+                poly_now = (uint8_t)(poly_want % NPOLY);
+                ptgt_now = (uint8_t)(ptgt_want % PT_N);
+                if (acc_running)
+                    acc_stop(&acc);
+                rg_next = 0;
+            } else if (poly_layers() && acc_running && t) {   /* the bar's steps are all sounded by now */
+                rg_short += rg_next != acc.style->steps;
+                acc_regrid_step(0xFFFFu);
+            }
+            if (change || poly_layers()) {   /* the new grid's first step is this bar line */
+                clk_rate_sync(&poly, &clk, POLY[poly_now][0], POLY[poly_now][1]);
+                fp = 0;
+                rg_next = 0;
+            }
         }
         {
             int stepped = acc_tick(t, ACC_L_ALL & ~poly_layers());
@@ -907,11 +953,16 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         }
     }
     while (clk_rate_advance(&poly, fp, bpm, &t)) {
-        int stepped;
         fp = 0;
-        stepped = acc_tick(t, poly_layers());
-        if (poly_layers() == ACC_L_ALL)
-            arp_tick(t, stepped);
+        if (!poly_layers())
+            continue;
+        if (t % per == 0)
+            acc_regrid_step(t / per);
+        if (poly_layers() != ACC_L_ALL)      /* (narrower: the arp and PLAY's light stay on the plain beat) */
+            continue;
+        if (t % CLK_PPQ == 0)
+            clk_beat_at = plat_ms();
+        arp_tick(t, acc_running && t % per == 0);
     }
 }
 
@@ -948,6 +999,10 @@ static void midi_in(void)                /* audio interrupt */
             in_on((int32_t)d1, d2, (TO_USB | TO_BLE) & ~plat_midi_in_from(), 1);
         else if ((st & 0xF0u) == 0x80u || (st & 0xF0u) == 0x90u)
             in_off((int32_t)d1, 1);
+    }
+    if (dr_aud_done != dr_aud_seq) {
+        dr_aud_done = dr_aud_seq;
+        dr_hit(dr_aud, 100);
     }
     if (map_seq != act_map_seq || (hs_seq != act_hs_seq && set.interrupt))
         in_remap();
@@ -989,8 +1044,13 @@ void app_panic(void)
     memset(snd_gate, 0, sizeof snd_gate);
 }
 
+#define DRUM_TUNE_LO 20u                 /* a drum's page: how far its tune (Hz) and decay (ms) go */
+#define DRUM_TUNE_HI 8000u
+#define DRUM_DECAY_LO 4u
+#define DRUM_DECAY_HI 2000u
 static void settings_defaults(void)
 {
+    uint32_t i;
     set.magic = SET_MAGIC;
     set.octave = 0;
     set.source = SRC_SCALE;
@@ -1008,22 +1068,41 @@ static void settings_defaults(void)
     set.acc_level = 100;
     set.acc_bass = 0;
     set.acc_chroma = 0;
-    set.acc_bsound = set.acc_csound = 0;
+    set.acc_bsound = ACC_BASS_SOUND;
+    set.acc_csound = ACC_CHORD_SOUND;
     set.acc_boct = 1;
     set.acc_move = ACC_MOVE_MIXED;
     set.acc_dlevel = 100;
     set.acc_ratio = POLY_ONE;
-    set.acc_ptgt = PT_DRUMS;
+    set.acc_ptgt = PT_ALL;
+    for (i = 0; i < DR_N; i++)
+        set.drum[i] = *dr_made(i);
 }
 
 void app_init(void)
 {
     uint32_t i;
+    int n;
     sa_synth_init();
     dr_init();
     for (i = 0; i < NACT; i++)
         act[i].orig = -1;
-    if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || set.magic != SET_MAGIC
+    n = plat_store_load(OBJ_SETTINGS, &set, sizeof set);
+    if (n >= (int)__builtin_offsetof(settings_t, drum) && set.magic == SET_MAGIC_6) {   /* the layout before: all of it is kept */
+        set.magic = SET_MAGIC;
+        set.acc_bsound = set.acc_bsound ? (uint8_t)(set.acc_bsound - 1u) : ACC_BASS_SOUND;
+        set.acc_csound = set.acc_csound ? (uint8_t)(set.acc_csound - 1u) : ACC_CHORD_SOUND;
+        set.acc_ptgt = PT_ALL;           /* (a polyrhythm is over everything unless narrowed) */
+        for (i = 0; i < DR_N; i++)
+            set.drum[i] = *dr_made(i);
+        n = (int)sizeof set;
+        set_dirty = 1;
+    }
+    for (i = 0; i < DR_N; i++)
+        if (set.drum[i].tune < DRUM_TUNE_LO || set.drum[i].tune > DRUM_TUNE_HI || set.drum[i].decay < DRUM_DECAY_LO
+            || set.drum[i].decay > DRUM_DECAY_HI || set.drum[i].tone > 127u || set.drum[i].snap > 127u || set.drum[i].level > 127u)
+            n = -1;
+    if (n != (int)sizeof set || set.magic != SET_MAGIC
         || set.octave < -2 || set.octave > 2 || set.source >= SRC_N || set.fix >= FIX_N || set.interrupt > 1u
         || set.ble_off > 1u || set.chord_name > 1u || set.arp_rate > 3u || set.arp_oct < 1u || set.arp_oct > 3u || set.mono > 1u || set.glide > 99u
         || set.acc_style >= ACC_NSTYLES || set.acc_pat >= ACC_NCHORD_PATS || set.acc_level > 127u
@@ -1035,10 +1114,12 @@ void app_init(void)
         set.sound = 0;
     sound_load(set.sound);
     voice_mode();
-    if (set.acc_bsound > NSOUND)
-        set.acc_bsound = 0;
-    if (set.acc_csound > NSOUND)
-        set.acc_csound = 0;
+    if (set.acc_bsound >= NSOUND)
+        set.acc_bsound = ACC_BASS_SOUND;
+    if (set.acc_csound >= NSOUND)
+        set.acc_csound = ACC_CHORD_SOUND;
+    for (i = 0; i < DR_N; i++)
+        dr_par[i] = set.drum[i];
     clk_start(&clk);
     clk_rate_start(&poly, 1, 1);
     acc_style_want = set.acc_style;
@@ -1049,7 +1130,7 @@ void app_init(void)
     acc_move_want = set.acc_move;
     poly_want = set.acc_ratio;
     ptgt_want = set.acc_ptgt;
-    acc_sounds(set.acc_style);
+    acc_sounds();
     acc_levels();
 }
 
@@ -1057,7 +1138,12 @@ int ens_ble_off(void) { return set.ble_off; }
 
 /* --------------------------------------------------------------------- UI --- */
 #define HOST_LOST_MS 15000u
-enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_EDIT, PG_STYLES };
+/* The pages. PG_HOME is the harmony view, where the FM-1 starts and HOME returns; PG_MENU is the home screen, the list
+ * of all of them (HOME from the harmony view). */
+enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_EDIT, PG_STYLES, PG_MENU, PG_SOUNDS, PG_DRUMS, PG_SETUP };
+#define PG_OWN_KNOBS(p) ((p) >= PG_ENV && (p) != PG_MENU && (p) != PG_SOUNDS)   /* K1 to K4 are the page's there */
+#define TITLE_MS 1800u                   /* the title at switch-on stays this long, unless something is touched */
+#define TITLE_STEP_MS 70u                /* .. its pieces appearing this far apart */
 #define PG_VOICE(p) ((p) >= PG_ENV && (p) <= PG_EDIT)   /* the voice's pages */
 #define ACC_KEYS 12u                     /* PLAY running: the lowest octave of keys chooses the bottom note */
 /* EDIT, as the panel prints it over the black keys: OP1 .. OP6, PIT, GLO choose what K1 to K4 edit; MONO and POLY
@@ -1105,6 +1191,9 @@ static struct {
     uint8_t page;                        /* PG_*: the instrument; the ensembles (SEL); the voice's ENV, LFO, EDIT */
     uint8_t pick;                        /* the list's cursor */
     uint8_t sect, row;                   /* EDIT: SC_*, and the operator's row */
+    uint8_t menu, drum, setrow;          /* the cursors of the home screen, the drums' page, and the settings' */
+    uint8_t title, title_st;             /* the title is showing; how much of it is drawn */
+    uint32_t title_at;
     uint32_t pick_seq, pick_at;          /* rl_seq when the list was asked for, and when */
     uint8_t redraw;
 } ui;
@@ -1387,6 +1476,57 @@ static void shape_fill(uint32_t shape, int32_t x0, int32_t y0, int32_t w, int32_
     }
 }
 
+/* ------------------------------------------------- the Scale Navigator mark --- */
+/* The Dashboard's logo (scale-navigator-dashboard/public/logo512.png), drawn flat as it is: a hexagon with a smaller
+ * one above and below, and four of the scale classes' quadrilaterals around it. Corners on the logo's own 512 grid,
+ * clockwise; the pieces in the order the title brings them in. */
+#define LOGO_PINK RGB(255, 184, 255)
+#define LOGO_LILAC RGB(221, 160, 255)
+#define LOGO_CYAN RGB(92, 255, 232)
+#define LOGO_BLUE RGB(150, 174, 255)
+#define LOGO_N 7u
+static const int16_t LOGO_V[][2] = {
+    {256, 183}, {318, 218}, {318, 292}, {256, 327}, {194, 292}, {194, 218},     /* the hexagon */
+    {256, 76}, {286, 93}, {286, 129}, {256, 146}, {226, 129}, {226, 93},        /* the one above */
+    {256, 365}, {286, 382}, {286, 418}, {256, 435}, {226, 418}, {226, 382},     /* the one below */
+    {83, 166}, {155, 166}, {155, 202}, {83, 202},                               /* upper left */
+    {356, 176}, {428, 148}, {428, 193}, {356, 211},                             /* upper right, rising */
+    {355, 310}, {428, 310}, {428, 346}, {355, 346},                             /* lower right */
+    {82, 293}, {155, 319}, {155, 355}, {82, 337},                               /* lower left, falling */
+};
+static const struct { uint8_t at, n; uint16_t c; } LOGO_P[LOGO_N] = {
+    {0, 6, LOGO_LILAC}, {6, 6, LOGO_PINK}, {12, 6, LOGO_BLUE}, {18, 4, LOGO_PINK}, {22, 4, LOGO_LILAC},
+    {26, 4, LOGO_BLUE}, {30, 4, LOGO_CYAN}};
+
+static void logo_draw(int32_t x0, int32_t y0, int32_t size, uint32_t pieces)   /* the first `pieces`, size px square */
+{
+    uint32_t p;
+    for (p = 0; p < pieces && p < LOGO_N; p++) {
+        const int16_t (*v)[2] = &LOGO_V[LOGO_P[p].at];
+        int32_t n = LOGO_P[p].n, i, y, ya = 512, yb = 0;
+        for (i = 0; i < n; i++) {
+            if (v[i][1] < ya)
+                ya = v[i][1];
+            if (v[i][1] > yb)
+                yb = v[i][1];
+        }
+        for (y = ya * size / 512; y <= yb * size / 512; y++) {
+            int32_t yy = (2 * y + 1) * 512, lo = 1 << 30, hi = -(1 << 30);   /* the row's middle, in 1024ths of size */
+            for (i = 0; i < n; i++) {
+                int32_t ax = v[i][0], ay = v[i][1] * 2 * size, bx = v[(i + 1) % n][0], by = v[(i + 1) % n][1] * 2 * size, x;
+                if ((ay <= yy) == (by <= yy))
+                    continue;
+                x = ax + (bx - ax) * (yy - ay) / (by - ay);
+                if (x < lo)
+                    lo = x;
+                if (x > hi)
+                    hi = x;
+            }
+            if (hi >= lo)
+                cv_rect(x0 + lo * size / 512, y0 + y, (hi - lo) * size / 512 + 1, 1, LOGO_P[p].c);
+        }
+    }
+}
 
 static void chord_text(char *t)          /* the chord's notes from its root: "D F A C", or "-" */
 {
@@ -1441,7 +1581,8 @@ static void lights(uint32_t btn, uint32_t keys)
     uint32_t k, dim = 0, mid = 0, lit = btn | (set_dirty ? 1u << B_SAVE : 0u) | (arp_on ? 1u << B_ARP : 0u)
         | (ui.page == PG_ROOMS ? 1u << B_SEL : 0u) | (ui.page == PG_ENV ? 1u << B_ENV : 0u)
         | (ui.page == PG_LFO ? 1u << B_LFO : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u)
-        | (ui.page == PG_STYLES ? 1u << B_SEQ : 0u) | (acc_want ? 1u << B_PLAY : 0u);
+        | (ui.page == PG_STYLES ? 1u << B_SEQ : 0u) | (acc_want ? 1u << B_PLAY : 0u)
+        | (ui.page == PG_MENU ? 1u << B_HOME | 1u << B_SEL : 0u) | (ui.page == PG_SETUP ? 1u << B_GLO : 0u);
     uint32_t stack = set.fix == FIX_STACK || set.fix == FIX_STACK_WHITE;
     uint32_t root = set.source == SRC_CHORD && hs_chord ? hs_croot : hs_sroot;
     for (k = 0; k < NKEYS; k++) {
@@ -1494,7 +1635,7 @@ static const char *const ACC_MOVE_NAME[3] = {"MIXED", "CHORD", "SCALE"};
 static const char *const ACC_PART_NAME[3] = {"BASS SOUND", "CHORD SOUND", "DRUM LEVEL"};
 static const char *const POLY_NAME[NPOLY] = {"1/2", "2/3", "3/4", "4/5", "7/8", "1/1", "8/7", "5/4", "4/3", "3/2", "5/3",
                                              "7/4", "2/1"};
-static const char *const PT_NAME[PT_N] = {"DRUMS", "DRUMS+CHORDS", "BASS", "ALL+ARP"};
+static const char *const PT_NAME[PT_N] = {"ALL+ARP", "DRUMS", "DRUMS+CHORDS", "BASS"};
 
 static int acc_bass_fits(uint32_t style)   /* the bass line chosen goes on that style (else the style's own plays) */
 {
@@ -1509,23 +1650,148 @@ static int acc_pat_fits(uint32_t style)
 
 static void acc_sound_name(uint32_t chords, char *name)   /* 11 bytes: the bass's sound, or the chords' */
 {
-    uint32_t pick = chords ? set.acc_csound : set.acc_bsound;
-    sound_name(pick ? pick - 1u : chords ? ACC_SOUND[set.acc_style].chords : ACC_SOUND[set.acc_style].bass, name);
+    sound_name(chords ? set.acc_csound : set.acc_bsound, name);
 }
 
-static void style_take(uint32_t k)       /* the accompaniment's style: its sounds, and from its first step */
+static void style_take(uint32_t k)       /* the accompaniment's style, from its first step: its drums, and its chord
+                                          * rhythm and bass line where the player has left those the style's own.
+                                          * The parts' sounds, the bottom note, and the keys' mapping stay */
 {
     k %= ACC_NSTYLES;
     set.acc_style = (uint8_t)k;
-    acc_sounds(k);
     acc_style_want = (uint8_t)k;
     changed();
     app_say("STYLE", ACC_STYLES[k].name);
 }
 
+/* ------------------------------------------------------- the home screen --- */
+/* Every place the firmware has, in one list: SELECT moves, SEL opens. Beside each is the button printed on the panel
+ * that goes straight there. The last two are not built: they are listed so the map is whole, and do not open. */
+static const struct { const char *name, *by; uint8_t page, there; } MENU[] = {
+    {"HARMONY", "HOME", PG_HOME, 1},     /* the main view: the scale, the chord, the keys */
+    {"ACCOMPANIMENT", "SEQ", PG_STYLES, 1},   /* (SEQ for now: the printed word is the sequencer's, issue #35) */
+    {"SOUNDS", "PRESET", PG_SOUNDS, 1},
+    {"SOUND DESIGN", "EDIT ENV LFO", PG_EDIT, 1},
+    {"ENSEMBLES", "SEL", PG_ROOMS, 1},
+    {"DRUMS", "", PG_DRUMS, 1},
+    {"SETTINGS", "GLO", PG_SETUP, 1},
+    {"SEQUENCER", "NOT YET", 0, 0},
+    {"MELODY MAKER", "NOT YET", 0, 0},
+};
+#define MENU_N (sizeof MENU / sizeof MENU[0])
+enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_N };
+static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "ARP RATE", "ARP OCTAVES"};
+static const char *const ARP_RATE_NAME[4] = {"1/4", "1/8", "1/16", "1/32"};
+
+static void rooms_open(void)             /* the list of ensembles, asked of the host */
+{
+    ui.page = PG_ROOMS;
+    ui.pick_seq = rl_seq;
+    ui.pick_at = plat_ms();
+    plat_midi_send(0x0Bu | HS_STATUS << 8 | HS_CC_PICK << 16, TO_USB | TO_BLE);
+}
+
+static void page_open(uint32_t pg)
+{
+    if (pg == PG_ROOMS) {
+        rooms_open();
+        return;
+    }
+    if (pg == PG_DRUMS)
+        keys_release();                  /* the keys play the drums there */
+    if (pg == PG_STYLES)
+        ui.pick = set.acc_style;
+    ui.page = (uint8_t)pg;
+}
+
+static void drum_hear(void)              /* the drum under the cursor, once */
+{
+    dr_aud = ui.drum;
+    dr_aud_seq++;
+}
+
+static void drum_edit(uint32_t what, int32_t e)   /* the drums' page: K1 to K4 and ALGO; PRESET (5): as made */
+{
+    static const char *const WHAT[6] = {"TUNE", "DECAY", "TONE", "SNAP", "LEVEL", "AS MADE"};
+    dr_par_t *d = &set.drum[ui.drum % DR_N];
+    char t[24], v[8];
+    int32_t now = 0;
+    e = clamp(e, -4, 4);
+    if (what == 0u)                      /* about 3% a click: the same step by ear from a kick to a clave */
+        now = d->tune = (uint16_t)clamp((int32_t)d->tune + e * (1 + (int32_t)d->tune / 32), (int32_t)DRUM_TUNE_LO, (int32_t)DRUM_TUNE_HI);
+    else if (what == 1u)
+        now = d->decay = (uint16_t)clamp((int32_t)d->decay + e * (1 + (int32_t)d->decay / 16), (int32_t)DRUM_DECAY_LO, (int32_t)DRUM_DECAY_HI);
+    else if (what == 2u)
+        now = d->tone = (uint8_t)clamp((int32_t)d->tone + e * 4, 0, 127);
+    else if (what == 3u)
+        now = d->snap = (uint8_t)clamp((int32_t)d->snap + e * 4, 0, 127);
+    else if (what == 4u)
+        now = d->level = (uint8_t)clamp((int32_t)d->level + e * 4, 0, 127);
+    else
+        *d = *dr_made(ui.drum);
+    dr_par[ui.drum % DR_N] = *d;         /* (the next hit takes it) */
+    changed();
+    drum_hear();
+    t[0] = 0;
+    text_cat(t, dr_name(ui.drum));
+    text_cat(t, " ");
+    text_cat(t, WHAT[what]);
+    v[0] = 0;
+    if (what < 5u)
+        int_text(now, v);
+    app_say(t, v);
+}
+
+static void setup_text(uint32_t row, char *t)   /* 8 bytes: a setting's value as shown */
+{
+    t[0] = 0;
+    if (row == ST_BLE)
+        text_cat(t, !FM1B_BLE ? "NONE" : set.ble_off ? "OFF" : "ON");
+    else if (row == ST_LEVEL)
+        int_text(set.acc_level, t);
+    else if (row == ST_DRUMS)
+        int_text(set.acc_dlevel, t);
+    else if (row == ST_VOICES)
+        text_cat(t, set.mono ? "MONO" : "POLY");
+    else if (row == ST_ARP_RATE)
+        text_cat(t, ARP_RATE_NAME[set.arp_rate & 3u]);
+    else
+        int_text(set.arp_oct, t);
+}
+
+static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
+{
+    char t[8];
+    if (row == ST_BLE) {
+        if (FM1B_BLE) {
+            set.ble_off = (uint8_t)(e < 0);
+            plat_ble_enable(!set.ble_off);
+        }
+    } else if (row == ST_LEVEL) {
+        set.acc_level = (uint8_t)clamp((int32_t)set.acc_level + clamp(e, -4, 4) * 5, 0, 125);
+        acc_levels();
+    } else if (row == ST_DRUMS) {
+        set.acc_dlevel = (uint8_t)clamp((int32_t)set.acc_dlevel + clamp(e, -4, 4) * 5, 0, 125);
+        acc_levels();
+    } else if (row == ST_VOICES) {
+        if (set.mono != (e < 0)) {
+            set.mono = (uint8_t)(e < 0);
+            voice_mode();
+        }
+    } else if (row == ST_ARP_RATE) {
+        set.arp_rate = (uint8_t)clamp((int32_t)set.arp_rate + (e > 0 ? 1 : -1), 0, 3);
+    } else {
+        set.arp_oct = (uint8_t)clamp((int32_t)set.arp_oct + (e > 0 ? 1 : -1), 1, 3);
+    }
+    changed();
+    setup_text(row, t);
+    app_say(ST_NAME[row], t);
+}
+
 static void input(void)
 {
     static const char *const ONOFF[2] = {"OFF", "ON"};
+    uint32_t acted = 0;
     uint32_t keys, btn = plat_buttons(), k;
     int32_t e;
     touch_poll();
@@ -1533,6 +1799,22 @@ static void input(void)
     for (k = 0; k < NKEYS; k++) {
         uint32_t bit = 1u << k;
         uint32_t ek = 10;
+        if (ui.page == PG_DRUMS) {           /* the drums' page: the white keys are the drums, from the left; a key
+                                              * chooses its drum and plays it. The black keys are silent */
+            static const uint8_t WHITE[12] = {1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1};
+            uint32_t j, w = 0;
+            if (!(keys & bit) || (ui.keys & bit))
+                continue;
+            for (j = 0; j < k; j++)
+                w += WHITE[(53u + j) % 12u];
+            if (WHITE[(53u + k) % 12u] && w < DR_N) {
+                ui.drum = (uint8_t)w;
+                drum_hear();
+                app_say("DRUM", dr_name(w));
+            }
+            ui.redraw = 1;
+            continue;
+        }
         if (ui.page == PG_EDIT)
             for (ek = 0; ek < 10u && EDIT_KEY[ek] != k; ek++)
                 ;
@@ -1612,11 +1894,13 @@ static void input(void)
         ui.arp_seq = hs_seq;
         ui.arp_map = map_seq;
     }
+    acted = keys & ~ui.keys;
     ui.keys = keys;
     for (k = 0; k < NB; k++) {
         uint32_t bit = 1u << k;
         if (!(btn & bit) || (ui.btn & bit))
             continue;
+        acted = 1;
         if (k == B_OCTDN || k == B_OCTUP) {
             int32_t o = clamp(set.octave + (k == B_OCTUP ? 1 : -1), -2, 2);
             if (o != set.octave) {
@@ -1637,8 +1921,7 @@ static void input(void)
             ui.play_used = 0;
         } else if (k == B_SEQ) {             /* SEQ: the accompaniment's page (SELECT there is the style); again: back */
             if (ui.page != PG_STYLES) {
-                ui.page = PG_STYLES;
-                ui.pick = set.acc_style;
+                page_open(PG_STYLES);
             } else {
                 ui.page = 0;
             }
@@ -1647,12 +1930,13 @@ static void input(void)
             app_say("FILL", ACC_STYLES[set.acc_style].name);
         } else if (k == B_REC && FM1B_BLE) {
             ui.rec_t = plat_ms();
+        } else if (k == B_SEL && ui.page == PG_MENU) {   /* SEL on the home screen: the place under the cursor */
+            if (MENU[ui.menu].there)
+                page_open(MENU[ui.menu].page);
+            app_say(MENU[ui.menu].name, MENU[ui.menu].there ? "" : "NOT YET");
         } else if (k == B_SEL) {             /* SEL: the ensembles; SEL again follows the one under the cursor */
             if (ui.page != PG_ROOMS) {
-                ui.page = PG_ROOMS;
-                ui.pick_seq = rl_seq;
-                ui.pick_at = plat_ms();
-                plat_midi_send(0x0Bu | HS_STATUS << 8 | HS_CC_PICK << 16, TO_USB | TO_BLE);
+                rooms_open();
             } else {
                 if (rl_seq != ui.pick_seq && ui.pick < rl_n) {
                     char name[HS_NAME_MAX + 1u];
@@ -1667,8 +1951,18 @@ static void input(void)
         } else if (k == B_ENV || k == B_LFO || k == B_EDIT) {   /* the voice's pages; again: back */
             uint8_t pg = k == B_ENV ? PG_ENV : k == B_LFO ? PG_LFO : PG_EDIT;
             ui.page = ui.page == pg ? PG_HOME : pg;
-        } else if (k == B_HOME) {
-            ui.page = 0;
+        } else if (k == B_HOME) {            /* HOME: the harmony view; from there, the home screen (and back) */
+            ui.page = ui.page == PG_HOME ? PG_MENU : PG_HOME;
+            if (ui.page == PG_MENU) {
+                ui.menu = 0;
+                app_say("HOME", MENU[0].name);
+            }
+        } else if (k == B_GLO && ui.page == PG_EDIT) {   /* GLO in EDIT: the section the black key GLO also chooses */
+            ui.sect = SC_GLO;
+            ui.row = 0;
+            app_say("EDIT", "GLOBAL");
+        } else if (k == B_GLO) {             /* GLO: the settings; again: back */
+            ui.page = ui.page == PG_SETUP ? PG_HOME : PG_SETUP;
         } else if (k == B_SAVE) {
             if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
                 set_dirty = 0;
@@ -1713,6 +2007,7 @@ static void input(void)
     for (k = 0; k < NE; k++) {
         if ((e = plat_enc((int)k)) == 0)
             continue;
+        acted = 1;
         if (ui.play_held && k == EN_K1) {    /* PLAY held, K1: the accompaniment's level */
             char t[8];
             ui.play_used = 1;
@@ -1779,13 +2074,32 @@ static void input(void)
         } else if (ui.page == PG_STYLES && k == EN_PRESET) {   /* .. or that part's sound (the player's stays) */
             uint8_t *v = ui.acc_part ? &set.acc_csound : &set.acc_bsound;
             char name[11];
-            *v = (uint8_t)((*v + (e > 0 ? 1u : NSOUND)) % (NSOUND + 1u));
-            acc_sounds(set.acc_style);
+            *v = (uint8_t)((*v + (e > 0 ? 1u : NSOUND - 1u)) % NSOUND);
+            acc_sounds();
             changed();
             acc_sound_name(ui.acc_part, name);
-            app_say(ui.acc_part ? (*v ? "CHORD SOUND" : "CHORD SOUND: STYLE'S") : *v ? "BASS SOUND" : "BASS SOUND: STYLE'S", name);
+            app_say(ui.acc_part ? "CHORD SOUND" : "BASS SOUND", name);
+        } else if (ui.page == PG_MENU && k == EN_SELECT) {   /* the home screen: the cursor (it stops at the ends) */
+            ui.menu = (uint8_t)clamp((int32_t)ui.menu + clamp(e, -4, 4), 0, (int32_t)MENU_N - 1);
+            ui.redraw = 1;
+            app_say("HOME", MENU[ui.menu].name);
+        } else if (ui.page == PG_DRUMS && k == EN_SELECT) {   /* the drums' page: SELECT the drum; K1 to K4, ALGO */
+            ui.drum = (uint8_t)(((int32_t)(ui.drum + 8u * DR_N) + clamp(e, -4, 4)) % (int32_t)DR_N);
+            drum_hear();
+            ui.redraw = 1;
+            app_say("DRUM", dr_name(ui.drum));
+        } else if (ui.page == PG_DRUMS && k >= EN_K1 && k <= EN_K4) {
+            drum_edit(k - EN_K1, e);
+        } else if (ui.page == PG_DRUMS && (k == EN_ALGO || k == EN_PRESET)) {
+            drum_edit(k == EN_ALGO ? 4u : 5u, e);
+        } else if (ui.page == PG_SETUP && k == EN_SELECT) {   /* the settings: SELECT the row, K1 its value */
+            ui.setrow = (uint8_t)clamp((int32_t)ui.setrow + clamp(e, -4, 4), 0, (int32_t)ST_N - 1);
+            ui.redraw = 1;
+            app_say("SETTING", ST_NAME[ui.setrow]);
+        } else if (ui.page == PG_SETUP && k == EN_K1) {
+            setup_edit(ui.setrow, e);
         } else if (ui.arp_held && (k == EN_K1 || k == EN_K2)) {
-            static const char *const RATE[4] = {"1/4", "1/8", "1/16", "1/32"};
+            static const char *const *const RATE = ARP_RATE_NAME;
             ui.arp_used = 1;
             if (k == EN_K1) {
                 set.arp_rate = (uint8_t)clamp((int32_t)set.arp_rate + (e > 0 ? 1 : -1), 0, 3);
@@ -1809,7 +2123,7 @@ static void input(void)
             if (ui.sect < SC_PIT)
                 ui.row = (uint8_t)((ui.row + (e > 0 ? 1u : 2u)) % 3u);
             ui.redraw = 1;
-        } else if (k == EN_SELECT) {         /* SELECT: the cursor in the list of ensembles */
+        } else if (k == EN_SELECT && ui.page != PG_SOUNDS) {   /* SELECT: the cursor in the list of ensembles */
             if (ui.page == PG_ROOMS && rl_n)
                 ui.pick = (uint8_t)(((int32_t)(ui.pick + 8u * rl_n) + clamp(e, -8, 8)) % (int32_t)rl_n);
             else if (ui.page == PG_STYLES) {     /* the style, at once (it starts from its first bar) */
@@ -1828,7 +2142,8 @@ static void input(void)
         } else if (k == EN_K4) {             /* K4: the chord as its notes, or as its name */
             static const char *const HOW[2] = {"NOTES", "NAME"};
             step_setting(&set.chord_name, e, 2, "CHORD", HOW);
-        } else if (k == EN_PRESET) {         /* PRESET: the sound */
+        } else if (k == EN_PRESET || (k == EN_SELECT && ui.page == PG_SOUNDS)) {   /* PRESET: the sound (and SELECT
+                                                                                    * in the list of them) */
             char name[11];
             set.sound = (uint8_t)((set.sound + (e > 0 ? 1u : NSOUND - 1u)) % NSOUND);
             sound_load(set.sound);
@@ -1842,6 +2157,11 @@ static void input(void)
             app_say("ALGORITHM", t);
         }
     }
+    if (acted && ui.title) {                 /* anything touched ends the title (and does what it does) */
+        ui.title = 0;
+        lcd_fill(0, 0, 240, 240, C_BLACK);
+        ui.redraw = 1;
+    }
     if (btn != ui.btn)
         ui.redraw = 1;
     ui.btn = btn;
@@ -1850,10 +2170,38 @@ static void input(void)
 
 void app_input_only(void) { input(); }
 
+/* The title, at switch-on: the mark (its hexagon is on the screen from the boot, app_splash; the rest comes in piece
+ * by piece), then the name under it. */
+static void title_draw(uint32_t stage)
+{
+    cv_begin(240, 132, C_BLACK);
+    logo_draw(45, 2, 150, stage < LOGO_N ? stage + 1u : LOGO_N);
+    cv_blit(0, 0);
+    cv_begin(240, 108, C_BLACK);
+    if (stage >= LOGO_N) {
+        cv_text((240 - text_w(&FONT_B, "SCALE NAVIGATOR")) / 2, 14, &FONT_B, "SCALE NAVIGATOR", C_WHITE);
+        cv_text((240 - text_w(&FONT_B, APP_NAME)) / 2, 38, &FONT_B, APP_NAME, LOGO_LILAC);
+        cv_text((240 - text_w(&FONT_XS, "FIRMWARE " APP_VERSION)) / 2, 84, &FONT_XS, "FIRMWARE " APP_VERSION, C_DIM);
+    }
+    cv_blit(0, 132);
+}
+
+void app_splash(void)                    /* the boot's screen (fm1-base, before app_init): the hexagon alone */
+{
+    lcd_fill(0, 0, 240, 240, 0);
+    cv_begin(240, 132, 0);
+    logo_draw(45, 2, 150, 1);
+    cv_blit(0, 0);
+}
+
 static void draw(void)
 {
     char t[40];
     uint32_t i;
+    if (ui.title) {
+        title_draw(ui.title_st);
+        return;
+    }
     cv_begin(240, 32, C_BLACK);
     if (plat_ms() < ui.msg_until) {
         int32_t x = cv_text(10, 6, &FONT_B, ui.msg[0], C_WHITE);
@@ -1867,9 +2215,15 @@ static void draw(void)
         /* at the right: how the harmony arrives (USB, BLE, the TRS jack), LOST once the host has gone quiet, SOLO
          * before any host; under it ARP, or BT while something is connected over Bluetooth */
         {
-            int32_t x = cv_text(10, 6, &FONT_B, ui.page == PG_ROOMS ? "ENSEMBLES" : ui.page == PG_ENV ? "ENVELOPE"
-                    : ui.page == PG_LFO ? "LFO" : ui.page == PG_EDIT ? "EDIT" : ui.page == PG_STYLES ? "STYLES"
-                    : n ? room : APP_NAME, C_WHITE);
+            int32_t x = 10;
+            if (ui.page == PG_HOME && !n) {  /* no ensemble named yet: the mark before the firmware's name */
+                logo_draw(2, 1, 30, LOGO_N);
+                x = 38;
+            }
+            x = cv_text(x, 6, &FONT_B, ui.page == PG_ROOMS ? "ENSEMBLES" : ui.page == PG_ENV ? "ENVELOPE"
+                    : ui.page == PG_LFO ? "LFO" : ui.page == PG_EDIT ? "EDIT" : ui.page == PG_STYLES ? "ACCOMPANIMENT"
+                    : ui.page == PG_MENU ? "HOME" : ui.page == PG_SOUNDS ? "SOUNDS" : ui.page == PG_DRUMS ? "DRUMS"
+                    : ui.page == PG_SETUP ? "SETTINGS" : n ? room : APP_NAME, C_WHITE);
             if (acc_want && ui.page != PG_STYLES && x <= 124) {   /* PLAY running: the style, where the title leaves room, */
                 x = cv_text(x + 8, 9, &FONT_XS, ACC_STYLES[set.acc_style].name, C_GRAY);   /* and a polyrhythm */
                 if (set.acc_ratio != POLY_ONE && x <= 160)
@@ -1926,12 +2280,10 @@ static void draw(void)
         cv_text(10, 72, &FONT_XS, ui.acc_part == 0u ? ">" : " ", C_WHITE);
         cv_text(20, 72, &FONT_XS, "BASS", C_GRAY);
         cv_text(64, 72, &FONT_XS, name, ui.acc_part == 0u ? C_WHITE : C_GRAY);
-        cv_text(138, 72, &FONT_XS, set.acc_bsound ? "" : "(STYLE'S)", C_GRAY);
         acc_sound_name(1, name);
         cv_text(10, 84, &FONT_XS, ui.acc_part == 1u ? ">" : " ", C_WHITE);
         cv_text(20, 84, &FONT_XS, "CHORD", C_GRAY);
         cv_text(64, 84, &FONT_XS, name, ui.acc_part == 1u ? C_WHITE : C_GRAY);
-        cv_text(138, 84, &FONT_XS, set.acc_csound ? "" : "(STYLE'S)", C_GRAY);
         cv_text(10, 96, &FONT_XS, ui.acc_part == 2u ? ">" : " ", C_WHITE);
         cv_text(20, 96, &FONT_XS, "DRUMS", C_GRAY);
         int_text(set.acc_dlevel, t);
@@ -1952,7 +2304,84 @@ static void draw(void)
         cv_text(106, 120, &FONT_XS, POLY_NAME[set.acc_ratio % NPOLY], set.acc_ratio == POLY_ONE ? C_GRAY : C_WHITE);
         cv_text(138, 120, &FONT_XS, "K4", C_DIM);
         cv_text(156, 120, &FONT_XS, PT_NAME[set.acc_ptgt % PT_N], set.acc_ratio == POLY_ONE ? C_GRAY : C_WHITE);
-    } else if (ui.page >= PG_ENV) {      /* a page of the voice: K1 to K4 over their four values */
+    } else if (ui.page == PG_MENU || ui.page == PG_SOUNDS) {   /* a list: the home screen's places, or the sounds */
+        uint32_t menu = ui.page == PG_MENU, n = menu ? (uint32_t)MENU_N : NSOUND, at = menu ? ui.menu : set.sound;
+        uint32_t rows = 6, top = at < 3u || n <= rows ? 0u : at - 2u, r;
+        if (n > rows && top > n - rows)
+            top = n - rows;
+        for (r = 0; r < rows && top + r < n; r++) {
+            uint32_t k = top + r, dim = menu && !MENU[k].there;
+            int32_t y = 3 + (int32_t)r * 19;
+            char name[11], num[8];
+            const char *by = num;
+            if (menu)
+                by = MENU[k].by;
+            else {
+                sound_name(k, name);
+                int_text((int32_t)k + 1, num);
+            }
+            if (k == at)
+                cv_rect(4, y - 2, 232, 19, dim ? C_DIM : C_WHITE);
+            cv_text(10, y, &FONT_B, menu ? MENU[k].name : name, k == at ? C_BLACK : dim ? C_DIM : C_WHITE);
+            cv_text(232 - text_w(&FONT_XS, by), y + 3, &FONT_XS, by, k == at ? C_BLACK : dim ? C_DIM : C_GRAY);
+        }
+        cv_text(10, 117, &FONT_XS, menu ? "SELECT turn   SEL open   HOME back" : "SELECT or PRESET turn   HOME back", C_GRAY);
+    } else if (ui.page == PG_DRUMS) {    /* a drum: SELECT or a white key chooses it; K1 to K4 over its four values */
+        static const char *const KN[4] = {"K1", "K2", "K3", "K4"}, *const PN[4] = {"TUNE HZ", "DECAY MS", "TONE", "SNAP"};
+        const dr_par_t *d = &set.drum[ui.drum % DR_N];
+        uint32_t j;
+        char num[8];
+        cv_rect(4, 1, 232, 20, C_WHITE);
+        cv_text(10, 3, &FONT_B, dr_name(ui.drum), C_BLACK);
+        t[0] = 0;
+        text_cat(t, "SELECT ");
+        int_text((int32_t)ui.drum + 1, num);
+        text_cat(t, num);
+        text_cat(t, "/");
+        int_text((int32_t)DR_N, num);
+        text_cat(t, num);
+        cv_text(152, 6, &FONT_XS, t, C_BLACK);
+        for (j = 0; j < 4u; j++) {
+            int32_t x = 8 + (int32_t)j * 58, w = 50, v = j == 0u ? d->tune : j == 1u ? d->decay : j == 2u ? d->tone : d->snap, at;
+            /* the tune and the decay go by ratio: their bars are by octaves, eight of them or so */
+            if (j < 2u) {
+                int32_t lo = j ? (int32_t)DRUM_DECAY_LO : (int32_t)DRUM_TUNE_LO, o = 0, q = v;
+                for (; q >= 2 * lo; q /= 2)
+                    o++;
+                at = clamp((o * 8 + (q - lo) * 8 / lo) * w / 72, 0, w);
+            } else {
+                at = v * w / 127;
+            }
+            cv_text(x, 26, &FONT_XS, KN[j], C_DIM);
+            cv_text(x, 38, &FONT_XS, PN[j], C_GRAY);
+            int_text(v, num);
+            cv_text(x, 52, &FONT_B, num, C_WHITE);
+            cv_rect(x, 76, w, 3, C_DIM);
+            cv_rect(x, 74, at + 2, 7, C_WHITE);
+        }
+        cv_text(10, 89, &FONT_XS, "ALGO", C_DIM);
+        cv_text(44, 89, &FONT_XS, "LEVEL", C_GRAY);
+        int_text(d->level, num);
+        cv_text(84, 89, &FONT_XS, num, C_WHITE);
+        cv_text(124, 89, &FONT_XS, "PRESET", C_DIM);
+        cv_text(170, 89, &FONT_XS, "AS MADE", C_GRAY);
+        cv_text(10, 103, &FONT_XS, "the white keys play the drums, from the left", C_GRAY);
+        cv_text(10, 117, &FONT_XS, "kept with the settings   HOME back", C_GRAY);
+    } else if (ui.page == PG_SETUP) {    /* the settings without a page of their own: SELECT the row, K1 its value */
+        uint32_t r;
+        char v[8];
+        for (r = 0; r < ST_N; r++) {
+            int32_t y = 3 + (int32_t)r * 16;
+            if (r == ui.setrow)
+                cv_rect(4, y - 2, 232, 15, C_WHITE);
+            cv_text(10, y, &FONT_XS, ST_NAME[r], r == ui.setrow ? C_BLACK : C_GRAY);
+            setup_text(r, v);
+            cv_text(150, y, &FONT_XS, v, r == ui.setrow ? C_BLACK : C_WHITE);
+        }
+        cv_text(10, 103, &FONT_XS, "FIRMWARE", C_DIM);
+        cv_text(150, 103, &FONT_XS, APP_VERSION, C_DIM);
+        cv_text(10, 117, &FONT_XS, "SELECT turn   K1 change   HOME back", C_GRAY);
+    } else if (PG_VOICE(ui.page)) {      /* a page of the voice: K1 to K4 over their four values */
         uint32_t j;
         char name[11];
         sound_name(set.sound, name);
@@ -1990,7 +2419,7 @@ static void draw(void)
                 : ui.sect < SC_PIT ? "black keys choose   SELECT: more of this operator"
                 : "black keys choose, as printed above them", C_GRAY);
         cv_text(10, 118, &FONT_XS, "PRESET starts afresh   HOME back", C_GRAY);
-    } else if (ui.page) {                /* the ensembles the bridge can follow: SELECT moves, SEL follows, HOME leaves */
+    } else if (ui.page == PG_ROOMS) {    /* the ensembles the bridge can follow: SELECT moves, SEL follows, HOME leaves */
         if (rl_seq == ui.pick_seq) {
             uint32_t late = plat_ms() - ui.pick_at >= 2000u;
             cv_text(10, 40, &FONT_B, late ? "NO ANSWER" : "ASKING...", C_WHITE);
@@ -2145,7 +2574,7 @@ static void draw(void)
             }
         }
     }
-    if (ui.page >= PG_ENV) {             /* K1 to K4 are the page's there: what the keys do, without the knobs' names */
+    if (PG_OWN_KNOBS(ui.page)) {         /* K1 to K4 are the page's there: what the keys do, without the knobs' names */
         cv_text(4, 58, &FONT_XS, SRC_NAME[set.source], C_GRAY);
         cv_text(54, 58, &FONT_XS, FIX_NAME[set.fix], C_GRAY);
     } else {
@@ -2172,6 +2601,9 @@ void app_ui_init(void)
     ui.bottom_key = -1;
     touch_on(1);
     lcd_fill(0, 0, 240, 240, C_BLACK);
+    ui.title = 1;                        /* the title first, a moment (app_frame) */
+    ui.title_st = 0;
+    ui.title_at = plat_ms();
     ui.redraw = 1;
 }
 
@@ -2181,10 +2613,50 @@ void app_frame(void)
     static int32_t last_arp;
     uint32_t now = plat_ms(), ble = (uint32_t)plat_ble_connected();
     input();
-    if (ann_on() && ann_where()) {           /* a screen reader asks: the whole screen */
-        char t[176], s[40];
+    if (ui.title) {                          /* the title: its pieces in turn, then the harmony view */
+        uint32_t dt = now - ui.title_at, st = dt / TITLE_STEP_MS > LOGO_N ? LOGO_N : dt / TITLE_STEP_MS;
+        if (dt >= TITLE_MS) {
+            ui.title = 0;
+            lcd_fill(0, 0, 240, 240, C_BLACK);
+            ui.redraw = 1;
+        } else if (st != ui.title_st) {
+            ui.title_st = (uint8_t)st;
+            ui.redraw = 1;
+        }
+    }
+    if (ann_on() && ann_where()) {           /* a screen reader asks: the whole screen (a page, and what its cursor is
+                                              * on, before the harmony) */
+        char t[224], s[40];
         t[0] = 0;
-        text_cat(t, APP_NAME ". SCALE ");
+        text_cat(t, APP_NAME);
+        if (ui.title)
+            text_cat(t, ". TITLE");
+        if (ui.page) {
+            static const char *const PAGE[] = {"", "ENSEMBLES", "ENVELOPE", "LFO", "EDIT", "ACCOMPANIMENT", "HOME", "SOUNDS",
+                                               "DRUMS", "SETTINGS"};
+            text_cat(t, ". PAGE ");
+            text_cat(t, PAGE[ui.page]);
+            s[0] = 0;
+            if (ui.page == PG_MENU)
+                text_cat(s, MENU[ui.menu].name);
+            else if (ui.page == PG_SOUNDS)
+                sound_name(set.sound, s);
+            else if (ui.page == PG_DRUMS)
+                text_cat(s, dr_name(ui.drum));
+            else if (ui.page == PG_SETUP) {
+                char v[8];
+                text_cat(s, ST_NAME[ui.setrow]);
+                text_cat(s, " ");
+                setup_text(ui.setrow, v);
+                text_cat(s, v);
+            } else if (ui.page == PG_STYLES)
+                text_cat(s, ACC_STYLES[set.acc_style].name);
+            if (s[0]) {
+                text_cat(t, ": ");
+                text_cat(t, s);
+            }
+        }
+        text_cat(t, ". SCALE ");
         scale_text(s);
         text_cat(t, s);
         text_cat(t, ". CHORD ");
@@ -2324,6 +2796,12 @@ int app_expect(const char *what, int *got)
         *got = acc.bass && acc.bass->walk && acc.last_bass >= 0;
     else if (!strcmp(what, "arplocked"))  /* arp notes began on the accompaniment's steps, and none between them */
         *got = arp_on_step > 0 && arp_off_step == 0;
+    else if (!strcmp(what, "arpstep0"))   /* the two counts start over */
+        *got = (int)(arp_on_step = arp_off_step = 0);
+    else if (!strcmp(what, "stepsnear")) {  /* the drums' steps and the bass's are within one of each other */
+        int d = (int)acc_lsteps[2] - (int)acc_lsteps[0];
+        *got = d <= 1 && d >= -1;
+    }
     else if (!strcmp(what, "arponstep"))
         *got = (int)arp_on_step;
     else if (!strcmp(what, "accbassin"))  /* the last bass note is in the scale or the chord */
@@ -2362,21 +2840,56 @@ int app_expect(const char *what, int *got)
         *got = tw[what[2] - 'a'];        /* twa .. twl: the shaping's values, in TW's order */
     else if (!strcmp(what, "page"))
         *got = ui.page;
+    else if (!strcmp(what, "title"))
+        *got = ui.title;
+    else if (!strcmp(what, "titlestage"))
+        *got = ui.title_st;
+    else if (!strcmp(what, "menu"))
+        *got = ui.menu;
+    else if (!strcmp(what, "menus"))
+        *got = (int)MENU_N;
+    else if (!strcmp(what, "drum"))
+        *got = ui.drum;
+    else if (!strcmp(what, "drumtune"))
+        *got = dr_par[ui.drum].tune;     /* the drum under the cursor, as the drum synth has it */
+    else if (!strcmp(what, "drumdecay"))
+        *got = dr_par[ui.drum].decay;
+    else if (!strcmp(what, "drumtone"))
+        *got = dr_par[ui.drum].tone;
+    else if (!strcmp(what, "drumsnap"))
+        *got = dr_par[ui.drum].snap;
+    else if (!strcmp(what, "drumlev"))
+        *got = dr_par[ui.drum].level;
+    else if (!strcmp(what, "drummade"))  /* that drum is as it was made */
+        *got = !memcmp(&dr_par[ui.drum], dr_made(ui.drum), sizeof(dr_par_t));
+    else if (!strcmp(what, "setrow"))
+        *got = ui.setrow;
+    else if (!strcmp(what, "bleoff"))
+        *got = set.ble_off;
     else if (!strcmp(what, "pick"))
         *got = ui.pick;
     else if (!strcmp(what, "styles"))
         *got = (int)ACC_NSTYLES;
-    else if (!strcmp(what, "stylesounds"))
-        *got = (int)ACC_NSOUND;          /* a row of ACC_SOUND for every style */
     else if (!strcmp(what, "ratio"))
         *got = set.acc_ratio;
     else if (!strcmp(what, "rationow"))
         *got = poly_now;                 /* the ratio in effect */
     else if (!strcmp(what, "polytarget"))
         *got = set.acc_ptgt;
-    else if (!strcmp(what, "polymeet")) {   /* the count at the ratio is where the clock's says it should be: 1 */
-        int32_t d = (int32_t)(poly.tick * POLY[poly_now][1]) - (int32_t)((clk.tick - poly_from) * POLY[poly_now][0]);
-        *got = d <= 16 && d >= -16;
+    else if (!strcmp(what, "rglate"))    /* steps sounded on a later step of the new grid than their nearest */
+        *got = (int)rg_late;
+    else if (!strcmp(what, "rgshort"))   /* bars that ended with steps of theirs unsounded */
+        *got = (int)rg_short;
+    else if (!strcmp(what, "rgdown"))    /* bars whose first step was not on the new grid's first */
+        *got = (int)rg_down;
+    else if (!strcmp(what, "rgon"))      /* steps of the new grid that sounded something, since asked last */
+        *got = rg_steps > 0, rg_steps = 0;
+    else if (!strcmp(what, "bars"))      /* bar lines passed, since asked last */
+        *got = (int)rg_bars, rg_bars = 0;
+    else if (!strcmp(what, "barsame")) { /* the last bar was as long as the tempo makes it, to two blocks of audio */
+        long long ideal = (long long)(CLK_PPQ * acc.style->steps / acc.style->steps_per_beat) * CLK_FULL
+            / ((long long)(hs_bpm10 ? hs_bpm10 : 1200u) * CLK_PPQ), d = (long long)rg_bar_frames - ideal;
+        *got = d <= 2 * (int)APP_BLOCK && d >= -2 * (int)APP_BLOCK;
     }
     else if (!strcmp(what, "basssteps"))
         *got = (int)acc_lsteps[0];
@@ -2386,10 +2899,6 @@ int app_expect(const char *what, int *got)
         *got = (int)acc_lsteps[2];
     else if (!strcmp(what, "stepsdiff"))
         *got = (int)acc_lsteps[2] - (int)acc_lsteps[0];   /* the drums' steps less the bass's */
-    else if (!strcmp(what, "polyok")) {  /* the drums have had n steps to the bass's m, to within a step or two */
-        int32_t d = (int32_t)(acc_lsteps[2] * POLY[poly_now][1]) - (int32_t)(acc_lsteps[0] * POLY[poly_now][0]);
-        *got = acc_lsteps[0] > 16u && d <= 16 && d >= -16;
-    }
     else if (!strcmp(what, "stepsreset"))
         *got = (int)(acc_lsteps[0] = acc_lsteps[1] = acc_lsteps[2] = 0);
     else if (!strcmp(what, "fill"))

@@ -153,6 +153,9 @@ typedef struct {
     uint8_t chord_on;                        /* bit i: chord_notes[i] is sounding */
     uint8_t drum_on;                         /* bit r: drum r was struck on the last step (let go on this one) */
     uint8_t drum_note[ACC_DRUMS];            /* .. and as what */
+    uint8_t grp;                             /* acc_step_group: its steps sound as one */
+    uint8_t g_bass, g_chord;                 /* .. the bass (the chord) begun in it, as its velocity; 0 none */
+    uint8_t g_drum[ACC_DRUMS];               /* .. and each drum row's */
 } acc_t;
 
 void acc_init(acc_t *a, const acc_style_t *style, acc_emit_fn emit, void *user);
@@ -175,6 +178,17 @@ void acc_step(acc_t *a);                 /* sound one step and advance: every la
  * rates (a polyrhythm: the drums five steps in the time of the bass's four). A layer stepped at another rate keeps
  * its own pattern. A harmony waiting takes effect on a beat (or a bar: a->change) of the first layer stepped. */
 void acc_step_layers(acc_t *a, unsigned layers);
+
+/* The bar on another grid (a polyrhythm: n of the new grid's steps in the time of m of the pattern's). Step i of the
+ * bar sounds on the new grid's step nearest where it was, acc_regrid(i, n, m): the nearest whole j to i * n / m, the
+ * earlier of two equally near. Step 0 stays step 0. With n over m some new steps take nothing; with n under m some
+ * take two or more of the pattern's steps, and acc_step_group sounds those as one: `count` steps advanced at one
+ * instant, a layer sounding once. Of two hits of a drum the louder is kept; of two chords the first voicing at the
+ * louder's velocity; of two bass notes the first sounds (at the louder's velocity) and the others are passed over,
+ * though a contour still moves by them, so the line keeps its shape, and the roles' list still counts them. A note
+ * begun in the group does not end in it. count 1 is acc_step_layers. */
+unsigned acc_regrid(unsigned i, unsigned n, unsigned m);
+void acc_step_group(acc_t *a, unsigned layers, unsigned count);
 /* A fill-in: the style's fill takes the drums' place for the rest of this bar, and the drums' own rows come back on
  * the next bar's first step. Asked for in a bar's last beat (or before its first step), it takes the whole of the
  * next bar. A style with two fills gives them in turn. The bass and the chords play on. */

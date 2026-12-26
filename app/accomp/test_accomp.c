@@ -767,6 +767,143 @@ int main(void)
         }
     }
 
+    /* a polyrhythm: the bar on another grid. acc_regrid is the nearest step of the new grid (the earlier of two as
+     * near), step 0 stays, and no step lands at or past the bar's end; acc_step_group sounds steps that meet as one */
+    {
+        static const uint8_t R[][2] = {{1, 2}, {2, 3}, {3, 4}, {4, 5}, {7, 8}, {1, 1}, {8, 7}, {5, 4}, {4, 3}, {3, 2},
+                                       {5, 3}, {7, 4}, {2, 1}};
+        static const uint8_t STEPS[3] = {16, 12, 6};
+        unsigned ri, si, i;
+        for (ri = 0; ri < sizeof R / sizeof R[0]; ri++)
+            for (si = 0; si < 3; si++) {
+                unsigned n = R[ri][0], m = R[ri][1], far = 0, late = 0, back = 0, prev = 0;
+                for (i = 0; i < STEPS[si]; i++) {
+                    int j = (int)acc_regrid(i, n, m), d = j * (int)m - (int)i * (int)n, k;   /* its distance, times n */
+                    d = d < 0 ? -d : d;
+                    for (k = j - 1; k <= j + 1; k += 2) {
+                        int e = k * (int)m - (int)i * (int)n;
+                        e = e < 0 ? -e : e;
+                        far += k >= 0 && (e < d || (e == d && k < j));   /* a nearer step, or an earlier one as near */
+                    }
+                    late += (unsigned)j * m >= STEPS[si] * n;            /* at or past the bar's end */
+                    back += i && (unsigned)j < prev;
+                    prev = (unsigned)j;
+                }
+                CHECK("regrid: every step on the nearest new step, ties earlier", (int)far, 0);
+                CHECK("regrid: every step inside the bar", (int)late, 0);
+                CHECK("regrid: in order", (int)back, 0);
+                CHECK("regrid: the bar's first step stays", (int)acc_regrid(0, n, m), 0);
+                if (n == m)
+                    CHECK("regrid: 1/1 changes nothing", (int)acc_regrid(STEPS[si] - 1u, n, m), STEPS[si] - 1);
+            }
+    }
+    {
+        /* two steps as one: a drum hit on both sounds once, at the louder; a drum on either sounds once */
+        static const acc_bass_t B2 = {"B2", 2, "21111111", BASIC_ROLES, 4, 1, 0, 0};
+        static const acc_style_t MEET = {"MEET", 8, 2, &B2, "12000000", 1, ACC_CHROMA_OFF,
+                                         {{0, "12000000"}, {1, "01000000"}, {2, "00100000"}}, {{{0, 0}}}};
+        static const acc_bass_t CB = {"CB", 2, "11111111", 0, 0, 0, 0, "suuuuuuu"};
+        acc_t a, b;
+        int i, d0 = 0, d1 = 0, d2 = 0, v0 = 0, bass = 0, bassv = 0, bassnote = -1, chords = 0, chordv = 0, offs = 0;
+        acc_init(&a, &MEET, emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        nlog = 0;
+        acc_step_group(&a, ACC_L_ALL, 2);
+        for (i = 0; i < nlog; i++) {
+            if (log_[i].part == ACC_PART_DRUM && log_[i].on) {
+                d0 += log_[i].note == 0;
+                d1 += log_[i].note == 1;
+                d2 += log_[i].note == 2;
+                if (log_[i].note == 0)
+                    v0 = log_[i].vel;
+            }
+            if (log_[i].part == ACC_PART_BASS && log_[i].on) {
+                bass++;
+                bassv = log_[i].vel;
+                bassnote = log_[i].note;
+            }
+            if (log_[i].part == ACC_PART_BASS && !log_[i].on)
+                offs++;
+            if (log_[i].part == ACC_PART_CHORD && log_[i].on) {
+                chords++;
+                chordv = log_[i].vel;
+            }
+        }
+        CHECK("group: a drum hit twice sounds once", d0, 1);
+        CHECK("group: at the louder", v0, 120);
+        CHECK("group: a drum of the second step sounds", d1, 1);
+        CHECK("group: a drum of neither does not", d2, 0);
+        CHECK("group: the bass sounds once", bass, 1);
+        CHECK("group: the first of its notes (the root)", bassnote % 12, 0);
+        CHECK("group: at the louder", bassv, 108);
+        CHECK("group: a note begun in it does not end in it", offs, 0);
+        CHECK("group: the roles' list counted both", (int)a.bass_hits, 2);
+        CHECK("group: one chord, its three notes once", chords, 3);
+        CHECK("group: at the louder", chordv, 105);
+        CHECK("group: both steps advanced", a.pos[0] == 2 && a.pos[1] == 2 && a.pos[2] == 2, 1);
+        nlog = 0;
+        acc_step_group(&a, ACC_L_ALL, 1);
+        for (offs = 0, d2 = 0, i = 0; i < nlog; i++) {
+            offs += log_[i].part == ACC_PART_BASS && !log_[i].on;
+            d2 += log_[i].part == ACC_PART_DRUM && log_[i].on && log_[i].note == 2;
+        }
+        CHECK("group: the note ends on the next step", offs, 1);
+        CHECK("group: one step is a plain step", d2, 1);
+        /* a contour passed over still moves: after two steps as one, the line is where two steps leave it */
+        acc_init(&a, &MEET, emit, 0);
+        acc_init(&b, &MEET, emit, 0);
+        a.bass = b.bass = &CB;
+        acc_set_harmony(&a, &C_MAJ, 0);
+        acc_set_harmony(&b, &C_MAJ, 0);
+        for (i = 0; i < 4; i++)
+            acc_step_layers(&a, ACC_L_BASS);
+        acc_step_group(&b, ACC_L_BASS, 2);
+        acc_step_group(&b, ACC_L_BASS, 2);
+        CHECK("group: a contour keeps its shape", b.last_bass, a.last_bass);
+        CHECK("group: and its place", b.contour_i, a.contour_i);
+    }
+    {
+        /* a bar on the new grid, every style: all of a bar's steps are sounded inside it, a layer's steps stay in
+         * step with the plain grid's bar after bar, and at 1/1 the events are the plain steps' own */
+        static const uint8_t R[][2] = {{3, 2}, {5, 4}, {7, 8}, {1, 2}, {2, 1}, {1, 1}};
+        unsigned sk, ri;
+        for (sk = 0; sk < ACC_NSTYLES; sk++)
+            for (ri = 0; ri < 6; ri++) {
+                const acc_style_t *st = &ACC_STYLES[sk];
+                unsigned n = R[ri][0], m = R[ri][1], bar, j, next, late = 0, same = 1;
+                int plain;
+                acc_t a, b;
+                acc_init(&a, st, emit, 0);
+                acc_init(&b, st, emit, 0);
+                acc_set_harmony(&a, &C_MAJ, 0);
+                acc_set_harmony(&b, &C_MAJ, 0);
+                for (bar = 0; bar < 8; bar++) {
+                    nlog = 0;
+                    for (j = 0; j < st->steps; j++)
+                        acc_step(&b);
+                    plain = nlog;
+                    for (next = 0, j = 0; (unsigned)j * m < st->steps * n; j++) {   /* the new grid's steps in the bar */
+                        unsigned c = 0;
+                        while (next + c < st->steps && acc_regrid(next + c, n, m) <= j) {
+                            late += acc_regrid(next + c, n, m) < j;
+                            c++;
+                        }
+                        acc_step_group(&a, ACC_L_ALL, c);
+                        next += c;
+                    }
+                    late += next != st->steps;
+                    if (n == m && nlog - plain != plain)
+                        same = 0;
+                    if (n == m && memcmp(&log_[0], &log_[plain], (size_t)plain * sizeof log_[0]))
+                        same = 0;
+                }
+                CHECK("new grid: every step sounded on its own new step, inside the bar", (int)late, 0);
+                CHECK("new grid: the layers end the bars together with the plain grid's", a.cnt[0] == b.cnt[0]
+                      && a.cnt[1] == b.cnt[1] && a.cnt[2] == b.cnt[2] && a.pos[0] == 0 && a.pos[2] == 0, 1);
+                CHECK("new grid: 1/1 is the plain steps", (int)same, 1);
+            }
+    }
+
     printf(fails ? "accomp: %d check(s) failed\n" : "accomp: all checks passed\n", fails);
     return fails != 0;
 }

@@ -7,6 +7,8 @@
 
 #define APP_NAME "ENSEMBLE"
 #define APP_SPLASH_RGB RGB(90, 170, 255)
+#define APP_SPLASH                       /* the boot screen is the app's: the Scale Navigator mark (app.c app_splash) */
+void app_splash(void);
 #define APP_PALETTE 4u                   /* greys and white; the colour is the pitch classes' (app.c PC_COLOR) */
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms at 44.1 kHz */
 #define APP_TOUCH                        /* velocity and pressure from the keys (lib/touch.h) */
