@@ -159,9 +159,19 @@ static voice_t *sa_alloc(track_t *t, uint32_t note)
 {
     voice_t *v = t->v;
     uint32_t p = (uint32_t)(t - trk), cap = SA_CAP[p], i, best = cap, low = cap;
+    /* The same note again (two keys mapped to one pitch, or a key struck twice): saadet takes the note's own voice,
+     * but FM6 starts a note's envelopes from nothing, which on a voice still sounding is a click. So the sounding
+     * one is let go into its release and the new note takes another voice, as a struck string would. With one
+     * voice (the bass, a drum) there is no other, and it is taken as before. */
     for (i = 0; i < cap; i++)
-        if (v[i].active && v[i].note == note)
-            return &v[i];
+        if (v[i].active && v[i].note == note) {
+            if (cap == 1u)
+                return &v[i];
+            if (v[i].gate) {
+                v[i].gate = v[i].sus = 0;
+                v[i].stage = 3;
+            }
+        }
     for (i = 0; i < cap && best == cap; i++) {
         uint32_t k = (sa.rr[p] + i) % cap;
         if (!v[k].active)
@@ -196,8 +206,8 @@ static void sa_room(uint32_t p, uint32_t note)
             voice_t *v = &trk[q].v[i];
             if (!v->active || v->stage == 4u)
                 continue;
-            if (q == p && v->note == note)
-                return;                  /* (the same note again: its own voice) */
+            if (q == p && v->note == note && SA_CAP[q] == 1u)
+                return;                  /* (the same note again on a part of one voice: its own voice) */
             total++;
             lead += q == SA_LEAD;
             if (!v->gate && (!best || v->age < best->age))

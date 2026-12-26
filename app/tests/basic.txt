@@ -769,3 +769,16 @@ wait 30
 tap SEQ
 wait 30
 expect style 0
+# two keys mapped to one pitch: the second takes a voice of its own and the first goes into its release (no restart
+# of a sounding voice, which clicked). F, F sharp, G in C diatonic, corrective: three keys, two pitches, three voices
+key 0 down
+wait 40
+key 2 down
+wait 40
+key 1 down
+wait 10
+expect sounding 3
+key 0 up
+key 1 up
+key 2 up
+wait 30
