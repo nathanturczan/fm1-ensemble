@@ -5,6 +5,7 @@
 
   tools/dx7_bank.py BANK.syx            a bank of 32 voices: kept on the FM-1, after the built-in voices on PRESET
   tools/dx7_bank.py VOICE.syx           one voice: loaded to play now, not kept
+  tools/dx7_bank.py --clear             take the kept bank off the FM-1
   tools/dx7_bank.py BANK.syx --port NAME
 
 The file is yours to supply: any DX7 bank or voice dump (4104 or 163 bytes). A new bank replaces the one before.
@@ -32,10 +33,13 @@ def frames(data):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("file", type=pathlib.Path)
+    ap.add_argument("file", type=pathlib.Path, nargs="?")
+    ap.add_argument("--clear", action="store_true", help="take the kept bank off the FM-1")
     ap.add_argument("--port", default="FM-1")
     a = ap.parse_args()
-    found = frames(a.file.read_bytes())
+    if not a.clear and not a.file:
+        ap.error("a .syx file, or --clear")
+    found = [("clear", bytes([0x43, 0, 9, 0x20, 0]) + bytes(4097))] if a.clear else frames(a.file.read_bytes())
     if not found:
         sys.exit("%s: no DX7 bank (4104 bytes) or voice (163 bytes) with a good checksum in it" % a.file)
     kind, f = found[0]
@@ -46,7 +50,9 @@ def main():
     for n in names:
         with mido.open_output(n) as out:
             out.send(mido.Message("sysex", data=list(f)))
-    if kind == "bank":
+    if kind == "clear":
+        print("asked %s to remove its bank" % ", ".join(names))
+    elif kind == "bank":
         voices = [f[5 + 128 * k + 118:5 + 128 * k + 128].decode("ascii", "replace").strip() for k in range(32)]
         print("bank sent to %s: %s" % (", ".join(names), ", ".join(voices)))
     else:

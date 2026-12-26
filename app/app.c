@@ -350,7 +350,7 @@ static void sound_algorithm(int32_t step)   /* main loop: the loaded voice with 
 }
 
 /* A DX7's SysEx from the computer: a bank of 32 voices (43 0n 09 20 00, 4096 bytes, a checksum) is kept and joins
- * PRESET's list; one voice (43 0n 00 01 1B, 155 bytes, a checksum) is loaded to play now. The USB interrupt collects
+ * PRESET's list (a bank of zeros removes it); one voice (43 0n 00 01 1B, 155 bytes, a checksum) is loaded to play now. The USB interrupt collects
  * the bytes between F0 and F7, the main loop takes a whole frame. */
 #define SX_BANK (5u + 4096u + 1u)
 #define SX_VOICE (5u + 155u + 1u)
@@ -388,7 +388,19 @@ static void sysex_take(void)             /* main loop */
     if (sx_buf[0] == 0x43u && (sx_buf[1] & 0x70u) == 0 && !(sum & 0x7Fu)
         && (bulk ? sx_buf[2] == 9u && sx_buf[3] == 0x20u && sx_buf[4] == 0
                  : sx_buf[2] == 0 && sx_buf[3] == 1u && sx_buf[4] == 0x1Bu)) {
-        if (bulk) {
+        uint32_t any = 0;
+        for (i = 5; bulk && i < 5u + sizeof bank; i++)
+            any |= sx_buf[i];
+        if (bulk && !any) {              /* a bank of zeros takes the kept bank away (tools/dx7_bank.py --clear) */
+            bank_have = 0;
+            plat_store_save(OBJ_BANK_A, bank, 1);
+            plat_store_save(OBJ_BANK_B, bank, 1);
+            if (set.sound >= NSOUND) {
+                set.sound = 0;
+                sound_load(0);
+            }
+            app_say_fwd("BANK", "REMOVED");
+        } else if (bulk) {
             memcpy(bank, sx_buf + 5, sizeof bank);
             bank_have = 1;
             if (plat_store_save(OBJ_BANK_A, bank, 2048) || plat_store_save(OBJ_BANK_B, bank + 2048, 2048))

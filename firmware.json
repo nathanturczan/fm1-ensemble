@@ -2,10 +2,13 @@
   "schema": 1,
   "id": "ensemble",
   "name": "Scale Navigator",
-  "tagline": "an FM-1 that follows the ensemble's scale, chord, and tempo",
+  "license": "MPL-2.0",
+  "tagline": "Scale Navigator Ensemble: an FM-1 that follows the ensemble's scale, chord, and tempo",
+  "source": "https://github.com/nathanturczan/fm1-ensemble",
   "hardware": {
     "models": ["FM-1"],
     "flash": ["856014", "B36014"],
     "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader"]
-  }
+  },
+  "credits": "Made for the LA Laptop Orchestra. Built on fm1-base (Charles Vestal), felucca-bsp (Leo Kuroshita), and saadet's FM6 (Kerem Kilic)."
 }
