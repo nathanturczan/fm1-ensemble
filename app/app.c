@@ -796,8 +796,6 @@ static void draw(void)
 {
     char t[40];
     uint32_t i;
-    static const uint8_t WK[16] = PLAT_WHITE_KEYS, BK[11] = PLAT_BLACK_KEYS;
-    static const uint8_t AT[11] = {0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14};   /* the white key each black key follows */
     cv_begin(240, 32, C_BLACK);
     if (plat_ms() < ui.msg_until) {
         int32_t x = cv_text(10, 6, &FONT_B, ui.msg[0], C_WHITE);
@@ -838,82 +836,81 @@ static void draw(void)
     cv_text(10, 110, &FONT_B, t, C_WHITE);
     cv_text(90, 96, &FONT_XS, "SOUND", C_GRAY);
     cv_text(90, 110, &FONT_B, SOUND[set.sound < NSOUND ? set.sound : 0].name, C_WHITE);
-    cv_blit(0, 36);
-    /* The keys, as Tonalign's editor shows them: the keys of the set in its root's colour, an arrow above each key
-     * that is played, and an arrow below the key that sounds for it (an x above a key that is silent). Then
-     * Tonalign's three settings under their knobs. */
-    cv_begin(240, 72, C_BLACK);
-    {
-        uint32_t chord = set.source == SRC_CHORD && hs_chord, root = (chord ? hs_croot : hs_sroot) % 12u;
-        uint16_t hi = !chord && scale_class_index(hs_scale, root) >= 4 ? C_WHITE : PC_COLOR[root];
-        int32_t kx[27], kw[27], lo = key_in(0), r;
-        for (i = 0; i < 27u; i++) {
-            uint32_t white = 0, j;
-            int32_t x = 0, in = key_in(i), out = map_note(in);
-            for (j = 0; j < 16u; j++)
-                if (WK[j] == i) {
-                    white = 1;
-                    x = 4 + (int32_t)j * 14;
-                }
-            for (j = 0; j < 11u && !white; j++)
-                if (BK[j] == i)
-                    x = 4 + (int32_t)AT[j] * 14 + 8;
-            kx[i] = x;
-            kw[i] = white ? 13 : 11;
-            cv_rect(x, white ? 19 : 8, kw[i], white ? 11 : 10, out < 0 ? C_LINE : out == in ? hi : C_DIM);
-        }
-        for (i = 0; i < 27u; i++) {
-            int32_t in = key_in(i), out, c, o;
-            if (!(ui.keys >> i & 1u))
-                continue;
-            c = kx[i] + kw[i] / 2;
-            out = arp_on ? -2 : map_note(in);
-            if (out == -1) {
-                cv_text(c - 3, -3, &FONT_XS, "x", C_GRAY);
-                continue;
-            }
-            for (r = 0; r < 5; r++)          /* played: a white arrow above */
-                cv_rect(c - 4 + r, 1 + r, 9 - 2 * r, 1, C_WHITE);
-            if (out < 0)
-                continue;
-            for (o = out - lo; o < 0; o += 12)   /* a note off the end of the keys: its nearest octave on them */
-                ;
-            for (; o > 26; o -= 12)
-                ;
-            c = kx[o] + kw[o] / 2;
-            for (r = 0; r < 5; r++)          /* sounds: an arrow below, in the set's colour */
-                cv_rect(c - 4 + r, 32 + r, 9 - 2 * r, 1, hi);
-        }
-        if (arp_on && arp_note >= 0) {       /* the arp: an arrow below the note sounding now */
-            int32_t o, c;
-            for (o = arp_note - lo; o < 0; o += 12)
-                ;
-            for (; o > 26; o -= 12)
-                ;
-            c = kx[o] + kw[o] / 2;
-            for (r = 0; r < 5; r++)
-                cv_rect(c - 4 + r, 32 + r, 9 - 2 * r, 1, hi);
-        }
-    }
-    cv_text(4, 41, &FONT_XS, "K1", C_GRAY);
-    cv_text(22, 41, &FONT_XS, SRC_NAME[set.source], C_WHITE);
-    cv_text(76, 41, &FONT_XS, "K2", C_GRAY);
-    cv_text(94, 41, &FONT_XS, FIX_NAME[set.fix], C_WHITE);
-    cv_text(4, 56, &FONT_XS, "K3 INTERRUPT", C_GRAY);
-    cv_text(94, 56, &FONT_XS, set.interrupt ? "ON" : "OFF", C_WHITE);
     t[0] = set.octave < 0 ? '-' : '+';
     t[1] = (char)('0' + (set.octave < 0 ? -set.octave : set.octave));
     t[2] = 0;
-    {                                    /* the battery: three bars, or USB when a host powers it */
-        int b = plat_battery();
-        if (b >= 4)
-            cv_text(204, 41, &FONT_XS, "USB", C_GRAY);
-        else if (b >= 0)
-            for (i = 0; i < 3u; i++)
-                cv_rect(204 + (int32_t)i * 9, 43, 7, 9, (int)i < b ? C_WHITE : C_LINE);
+    cv_text(196, 96, &FONT_XS, "OCT", C_GRAY);
+    cv_text(196, 110, &FONT_B, t, C_WHITE);
+    cv_blit(0, 36);
+    /* Tonalign's keyboard (its MappingVisualizer): one octave, C to B. A key of the scale or chord is in the
+     * scale's colour, any other is white, and each key is labelled with the note it sounds. A grey arrow above marks
+     * a key being played, a coloured arrow below the key that sounds for it; an x above, a note that is silent. */
+    cv_begin(240, 72, C_BLACK);
+    {
+        static const uint8_t WPC[7] = {0, 2, 4, 5, 7, 9, 11}, BPC[5] = {1, 3, 6, 8, 10}, BAT[5] = {1, 2, 4, 5, 6};
+        uint32_t mask = source_mask() & 0xFFFu, n = 0, pc, in_dots = 0, out_dots = 0, x_dots = 0;
+        uint16_t hi = PC_COLOR[hs_sroot % 12u];
+        int32_t cx[12], r;
+        for (pc = 0; pc < 12u; pc++)
+            n += mask >> pc & 1u;
+        for (i = 0; i < 12u; i++) {          /* the white keys, then the black keys over them */
+            uint32_t black = i >= 7u, white_i = 0, in_set;
+            int32_t x, m, w = black ? 20 : 30, h = black ? 20 : 36;
+            pc = black ? BPC[i - 7u] : WPC[i];
+            x = black ? 8 + (int32_t)BAT[i - 7u] * 32 - 11 : 8 + (int32_t)i * 32;
+            cx[pc] = x + w / 2;
+            m = map_note(60 + (int32_t)pc);
+            for (r = 0; r < 7; r++)
+                if (WPC[r] == pc)
+                    white_i = (uint32_t)r;
+            in_set = set.fix == FIX_STACK ? pc < n          /* stacked: the first keys carry the set */
+                   : set.fix == FIX_STACK_WHITE ? !black && white_i < n
+                   : mask >> pc & 1u;
+            if (black)
+                cv_rect(x - 1, 8, w + 2, h + 1, C_BLACK);
+            cv_rect(x, 8, w, h, in_set ? hi : C_WHITE);
+            if (m >= 0) {
+                const char *name = PC_NAME[(uint32_t)m % 12u];
+                cv_text(x + (w - text_w(&FONT_XS, name)) / 2, black ? 12 : 30, &FONT_XS, name, C_BLACK);
+            }
+        }
+        for (i = 0; i < 27u; i++) {
+            int32_t in = key_in(i), out;
+            if (!(ui.keys >> i & 1u))
+                continue;
+            out = arp_on ? -2 : map_note(in);
+            if (out == -1) {
+                x_dots |= 1u << ((uint32_t)in % 12u);
+                continue;
+            }
+            in_dots |= 1u << ((uint32_t)in % 12u);
+            if (out >= 0)
+                out_dots |= 1u << ((uint32_t)out % 12u);
+        }
+        if (arp_on && arp_note >= 0)
+            out_dots |= 1u << ((uint32_t)arp_note % 12u);
+        for (pc = 0; pc < 12u; pc++) {
+            if (x_dots >> pc & 1u)
+                cv_text(cx[pc] - 3, -4, &FONT_XS, "x", C_GRAY);
+            for (r = 0; r < 6; r++) {        /* Tonalign's arrows: triangles pointing down */
+                if (in_dots >> pc & 1u)
+                    cv_rect(cx[pc] - 5 + r, 1 + r, 11 - 2 * r, 1, C_GRAY);
+                if (out_dots >> pc & 1u)
+                    cv_rect(cx[pc] - 5 + r, 46 + r, 11 - 2 * r, 1, hi);
+            }
+        }
     }
-    cv_text(176, 56, &FONT_XS, "OCT", C_GRAY);
-    cv_text(204, 56, &FONT_XS, t, C_WHITE);
+    cv_text(4, 58, &FONT_XS, "K1", C_GRAY);
+    cv_text(22, 58, &FONT_XS, SRC_NAME[set.source], C_WHITE);
+    cv_text(72, 58, &FONT_XS, "K2", C_GRAY);
+    cv_text(90, 58, &FONT_XS, FIX_NAME[set.fix], C_WHITE);
+    cv_text(166, 58, &FONT_XS, "K3", C_GRAY);
+    cv_text(184, 58, &FONT_XS, "INT", set.interrupt ? C_WHITE : C_DIM);
+    {                                    /* the battery: three bars, or a dot when a host powers it */
+        int b = plat_battery();
+        for (i = 0; i < 3u && b >= 0; i++)
+            cv_rect(216 + (int32_t)i * 7, 60, 5, 9, b >= 4 || (int)i < b ? C_GRAY : C_LINE);
+    }
     cv_blit(0, 168);
 }
 
