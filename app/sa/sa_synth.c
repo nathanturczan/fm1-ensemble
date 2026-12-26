@@ -313,9 +313,7 @@ void sa_synth_note_on(uint32_t note, uint32_t vel)
         voice_t *v = &T->v[0];
         sa_mn_drop(note);
         if (sa_mn.n == sizeof sa_mn.note) {
-            memmove(sa_mn.note, sa_mn.note + 1, sizeof sa_mn.note - 1u);
-            memmove(sa_mn.vel, sa_mn.vel + 1, sizeof sa_mn.vel - 1u);
-            sa_mn.n--;
+            sa_mn_drop(sa_mn.note[0]);   /* (full: the oldest key goes) */
         }
         sa_mn.note[sa_mn.n] = (uint8_t)note;
         sa_mn.vel[sa_mn.n++] = (uint8_t)(vel > 127u ? 127u : vel);
