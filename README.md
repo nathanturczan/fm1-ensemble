@@ -30,6 +30,10 @@ the one chosen. The bridge remembers it, so `python3 tools/room_bridge.py` alone
 screen shows the ensemble's name at the top, and beside it how the harmony arrives (USB, BLE, or TRS); LOST means
 nothing has arrived for 15 seconds; SOLO, nothing since it was switched on (it plays in C diatonic).
 
+Without the cable: `python3 tools/room_bridge.py --ble` (needs `pip install bleak`) finds every FM-1 in Bluetooth
+range and feeds it the same way, SEL's list included. The FM-1's Bluetooth must be on (REC held a second toggles
+it) and not connected to another computer or phone.
+
 ## Working on it
 
     ./test.sh                 # build the host simulator and run the checks
