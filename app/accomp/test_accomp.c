@@ -18,18 +18,18 @@ static int fails;
 
 /* the scaffold's example: an eight-step bar, two steps a beat */
 static const acc_role_t BASIC_ROLES[4] = {{ACC_CHORD, 0, 0}, {ACC_CHORD, 2, 0}, {ACC_CHORD, 1, 0}, {ACC_APPROACH, -1, 0}};
-static const acc_bass_t BASIC_BASS = {"BASIC", 2, "20101010", BASIC_ROLES, 4, 0, 0};
+static const acc_bass_t BASIC_BASS = {"BASIC", 2, "20101010", BASIC_ROLES, 4, 0, 0, 0};
 static const acc_style_t BASIC = {"BASIC", 8, 2, &BASIC_BASS, "00100010", 1, {"10001000", "00100010", "11111111", 0},
                                   ACC_CHROMA_OFF};
 static const acc_style_t HELD = {"HELD", 8, 2, &BASIC_BASS, "10000000", 0, {0, 0, 0, 0}, ACC_CHROMA_OFF};
 /* a bar of four beats in sixteenths, a bass of four hits a bar against five roles; one in triplets */
 static const acc_role_t FIVE[5] = {{ACC_CHORD, 0, 0}, {ACC_CHORD, 1, 0}, {ACC_CHORD, 2, 0}, {ACC_CHORD, 1, 0}, {ACC_SCALE, 1, 0}};
-static const acc_bass_t FIVE_BASS = {"FIVE", 1, "1111", FIVE, 5, 0, 0};
-static const acc_bass_t ROOTS = {"ROOTS", 4, "2000100010001000", BASIC_ROLES, 1, 0, 0};
+static const acc_bass_t FIVE_BASS = {"FIVE", 1, "1111", FIVE, 5, 0, 0, 0};
+static const acc_bass_t ROOTS = {"ROOTS", 4, "2000100010001000", BASIC_ROLES, 1, 0, 0, 0};
 static const acc_style_t SIXTEEN = {"SIXTEEN", 16, 4, &ROOTS, "1000000000000000", 0, {"100", 0, 0, 0}, ACC_CHROMA_OFF};
-static const acc_bass_t TRIP_ROOTS = {"TRIP", 3, "200100100100", BASIC_ROLES, 1, 0, 0};
+static const acc_bass_t TRIP_ROOTS = {"TRIP", 3, "200100100100", BASIC_ROLES, 1, 0, 0, 0};
 static const acc_style_t TRIPLETS = {"TRIPLETS", 12, 3, &TRIP_ROOTS, "100000000000", 0, {0, 0, 0, 0}, ACC_CHROMA_OFF};
-static const acc_bass_t WALK = {"WALK", 0, 0, 0, 0, 0, 1};
+static const acc_bass_t WALK = {"WALK", 0, 0, 0, 0, 0, 1, 0};
 static const acc_pat_t PAT8 = {"8", 2, "10000000"}, PAT16 = {"16", 4, "1001001000101000"}, PAT3 = {"3", 3, "100"},
                        PATB = {"B", 1, "01"};
 extern const acc_bass_t ACC_BASSES[];
@@ -46,12 +46,12 @@ static const acc_harmony_t C_OVER_E = {C_DIATONIC, 0, 0x091u, 0, 4};            
 static const acc_harmony_t SCALE_ONLY = {C_DIATONIC, 2, 0, 0, ACC_NO_BASS};      /* no chord, root D */
 
 typedef struct { uint8_t part, note, vel, on; } ev_t;
-static ev_t log_[1024];
+static ev_t log_[8192];
 static int nlog;
 static void emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_t on)
 {
     (void)user;
-    if (nlog < 1024) {
+    if (nlog < 8192) {
         ev_t e = {part, note, vel, on};
         log_[nlog++] = e;
     }
@@ -492,6 +492,115 @@ int main(void)
                 fits += acc_fit(&ACC_STYLES[k], ACC_BASSES[bk].steps_per_beat) != 0;
             CHECK(ACC_BASSES[bk].name, fits >= 1 && (ACC_BASSES[bk].steps_per_beat != 1 || fits == (int)ACC_NSTYLES), 1);
         }
+    }
+
+    /* ---- a contour bass ---- */
+    {
+        static const acc_harmony_t F_IN_F = {0x6B5u, 5, 0x221u, 5, ACC_NO_BASS};   /* F A C in the scale of F */
+        /* four bars of sixteenths over a style of one bar: a hit at the head of each bar, and one more in the last */
+        static const acc_bass_t FOUR = {"FOUR", 4,
+            "2000000000000000" "1000000000000000" "1000000000000000" "1000000000001000", 0, 0, 0, 0, "suuud"};
+        /* the first of the loop */
+        CHECK("contour: the bottom note first", acc_contour_note(&C_MAJ, 'u', -1, 48, ACC_MOVE_CHORD, 1), 48);
+        CHECK("contour: the same", acc_contour_note(&C_MAJ, 's', 52, 48, ACC_MOVE_SCALE, 0), 52);
+        CHECK("contour: up a chord tone", acc_contour_note(&C_MAJ, 'u', 48, 48, ACC_MOVE_CHORD, 0), 52);
+        CHECK("contour: down a chord tone", acc_contour_note(&C_MAJ, 'd', 48, 48, ACC_MOVE_CHORD, 0), 43);
+        CHECK("contour: up a scale step", acc_contour_note(&C_MAJ, 'u', 48, 48, ACC_MOVE_SCALE, 1), 50);
+        CHECK("contour: down a scale step", acc_contour_note(&C_MAJ, 'd', 48, 48, ACC_MOVE_SCALE, 1), 47);
+        CHECK("contour: mixed, on a beat: a chord tone", acc_contour_note(&C_MAJ, 'u', 48, 48, ACC_MOVE_MIXED, 1), 52);
+        CHECK("contour: mixed, between beats: a scale step", acc_contour_note(&C_MAJ, 'u', 48, 48, ACC_MOVE_MIXED, 0), 50);
+        CHECK("contour: no chord, the scale", acc_contour_note(&SCALE_ONLY, 'u', 50, 50, ACC_MOVE_CHORD, 1), 52);
+        /* the fold: more than an octave from the bottom note comes an octave back */
+        CHECK("contour: folded down", acc_contour_note(&C_MAJ, 'u', 60, 48, ACC_MOVE_CHORD, 1), 52);
+        CHECK("contour: folded up", acc_contour_note(&C_MAJ, 'd', 36, 48, ACC_MOVE_SCALE, 1), 47);
+        CHECK("contour: an octave off stays", acc_contour_note(&C_MAJ, 'u', 55, 48, ACC_MOVE_CHORD, 1), 60);
+        /* the same note in a harmony that has not got it: its nearest neighbour there */
+        CHECK("contour: the same, moved into the harmony", acc_contour_note(&F_IN_F, 's', 59, 53, ACC_MOVE_MIXED, 1), 60);
+        CHECK("contour: the same, still in the harmony", acc_contour_note(&F_IN_F, 's', 52, 53, ACC_MOVE_MIXED, 1), 52);
+
+        /* four bars against one: the line goes round once in four of the style's bars, and begins again */
+        nlog = 0;
+        acc_init(&a, &SIXTEEN, emit, 0);
+        a.bass = &FOUR;
+        a.move = ACC_MOVE_CHORD;
+        acc_set_harmony(&a, &C_MAJ, 0);
+        for (i = 0; i < 64; i++)
+            acc_step(&a);
+        CHECK("four bars: five notes", held(ACC_PART_BASS, -1) >= 0 && bass_on_at(4) >= 0 && bass_on_at(5) < 0, 1);
+        CHECK("four bars: 1", bass_on_at(0), 36);
+        CHECK("four bars: 2", bass_on_at(1), 40);
+        CHECK("four bars: 3", bass_on_at(2), 43);
+        CHECK("four bars: 4", bass_on_at(3), 48);
+        CHECK("four bars: 5", bass_on_at(4), 43);
+        CHECK("four bars: the style went round four times", a.step, 0);
+        acc_step(&a);
+        CHECK("four bars: round again from the bottom note", bass_on_at(5), 36);
+        /* stopped in the middle and started: from the first note */
+        for (i = 0; i < 20; i++)
+            acc_step(&a);
+        acc_stop(&a);
+        nlog = 0;
+        for (i = 0; i < 17; i++)
+            acc_step(&a);
+        CHECK("four bars: started again at its head", bass_on_at(0), 36);
+        CHECK("four bars: and its second note", bass_on_at(1), 40);
+        /* the harmony changes in the middle: the next note is found in the new one, from the last sounded */
+        a.change = ACC_CHANGE_NOW;
+        acc_set_harmony(&a, &G_MAJ, 0);
+        for (i = 0; i < 16; i++)
+            acc_step(&a);
+        CHECK("contour: up from E into G major", bass_on_at(2), 43);
+        for (i = 0; i < 16; i++)
+            acc_step(&a);
+        CHECK("contour: and on", bass_on_at(3), 47);
+        acc_stop(&a);
+        CHECK("contour: nothing left sounding", held(ACC_PART_BASS, -1), 0);
+    }
+    /* the bank's contour lines: a letter for every hit; and through four bars and a change of harmony, with the
+     * chromatic setting off or full, in every way of moving, no note outside the scale and the chord, and none
+     * more than an octave from the bottom note */
+    {
+        unsigned bk, sk, mv;
+        int ncont = 0;
+        for (bk = 0; bk < ACC_NBASSES; bk++) {
+            const acc_bass_t *b = &ACC_BASSES[bk];
+            int hits = 0, letters = 0;
+            if (!b->contour)
+                continue;
+            ncont++;
+            for (i = 0; b->rhythm[i]; i++)
+                hits += b->rhythm[i] != '0';
+            while (b->contour[letters])
+                letters++;
+            CHECK(b->name, letters, hits);
+            CHECK("four bars long", i == 16 * b->steps_per_beat, 1);
+            for (sk = 0; sk < ACC_NSTYLES; sk++)
+                for (mv = 0; mv < 3 && acc_fit(&ACC_STYLES[sk], b->steps_per_beat); mv++) {
+                    int j, base = 36, bad_notes = 0, n_on = 0;
+                    nlog = 0;
+                    acc_init(&a, &ACC_STYLES[sk], emit, 0);
+                    a.bass = b;
+                    a.move = (uint8_t)mv;
+                    a.chroma = mv ? ACC_CHROMA_FULL : ACC_CHROMA_OFF;
+                    acc_set_harmony(&a, &C_MAJ, 0);
+                    for (j = 0; j < 8 * ACC_STYLES[sk].steps; j++) {
+                        if (j == 3 * ACC_STYLES[sk].steps + 2) {
+                            acc_set_harmony(&a, &A_MIN, 0);
+                            base = 45;
+                        }
+                        acc_step(&a);
+                    }
+                    for (j = 0; j < nlog; j++)
+                        if (log_[j].part == ACC_PART_BASS && log_[j].on) {
+                            n_on++;
+                            bad_notes += !(C_DIATONIC >> log_[j].note % 12 & 1u);
+                            bad_notes += log_[j].note < 36 - 12 || log_[j].note > base + 12;
+                        }
+                    CHECK(b->name, bad_notes, 0);
+                    CHECK("it plays", n_on > 4, 1);
+                }
+        }
+        CHECK("the DROP lines", ncont, 20);
     }
 
     printf(fails ? "accomp: %d check(s) failed\n" : "accomp: all checks passed\n", fails);

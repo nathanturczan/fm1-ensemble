@@ -322,6 +322,7 @@ void acc_stop(acc_t *a)
     a->step = 0;
     a->tick = 0;
     a->bass_hits = 0;
+    a->contour_i = 0;
     a->last_bass = a->walk_next = -1;
     a->walk_dirty = 1;
 }
@@ -428,6 +429,33 @@ static int fold(int n, int lo, int hi)
     while (n < lo)
         n += 12;
     return n;
+}
+
+int acc_contour_note(const acc_harmony_t *h, int c, int last, int base, int move, int on_beat)
+{
+    uint16_t all = (uint16_t)(h->scale | h->chord), set;
+    int n;
+    if (last < 0)
+        return clamp_note(base);
+    if (c == 's') {                      /* the note before, or its nearest neighbour in a harmony that left it out */
+        int up, dn;
+        n = last;
+        if (all && !(all >> mod12(n) & 1u)) {
+            up = mask_step(all, n, 1);
+            dn = mask_step(all, n, 0);
+            n = up - n <= n - dn ? up : dn;
+        }
+    } else {
+        set = move == ACC_MOVE_CHORD || (move == ACC_MOVE_MIXED && on_beat) ? h->chord : all;
+        if (!set)
+            set = all;
+        n = mask_step(set, last, c == 'u');
+    }
+    if (n > base + 12)                   /* (the fold: within an octave of the bottom note, either side) */
+        n -= 12;
+    else if (n < base - 12)
+        n += 12;
+    return clamp_note(n);
 }
 
 /* the bar's line from step `from` on, into a->walk: see accomp.h */
@@ -549,7 +577,14 @@ void acc_step(acc_t *a)
     } else if (b) {
         f = b == s->bass ? 1 : acc_fit(s, b->steps_per_beat);
         h = row_hit(b->rhythm, a->tick, f);
-        if (h && b->nroles) {
+        if (b->contour && f > 0 && a->tick % ((uint32_t)f * pat_len(b->rhythm)) == 0)
+            a->contour_i = 0;            /* the rhythm's round begins: so does the contour's */
+        if (h && b->contour) {
+            unsigned n = pat_len(b->contour), k = n ? a->contour_i % n : 0;
+            note = acc_contour_note(&now, b->contour[k], k ? a->last_bass : -1, bass_base(a, &now), a->move,
+                                    a->step % s->steps_per_beat == 0);
+            a->contour_i = (uint16_t)(k + 1u);
+        } else if (h && b->nroles) {
             const acc_role_t *r = &b->roles[a->bass_hits++ % b->nroles];
             int base = bass_base(a, &now);
             note = role_note(&now, r->role, r->deg, a->chroma, base, near(anchor_pc(target ? target : &now), base),

@@ -32,6 +32,7 @@ enum { ACC_REST, ACC_CHORD, ACC_SCALE, ACC_APPROACH, ACC_TARGET };   /* a note's
 enum { ACC_CHROMA_OFF, ACC_CHROMA_LIGHT, ACC_CHROMA_FULL };     /* how chromatic approach notes may be */
 enum { ACC_CHANGE_NOW, ACC_CHANGE_BEAT, ACC_CHANGE_BAR };       /* when a new harmony takes effect */
 enum { ACC_PART_BASS, ACC_PART_CHORD, ACC_PART_DRUM };          /* (a drum's note is its row, 0..ACC_DRUMS-1) */
+enum { ACC_MOVE_MIXED, ACC_MOVE_CHORD, ACC_MOVE_SCALE };          /* what a contour's step up or down is (below) */
 enum { ACC_BOTTOM_NONE, ACC_BOTTOM_TONE, ACC_BOTTOM_PC };       /* the chosen bottom note: none; the n-th chord tone
                                                                  * above the root; a pitch class outside the chord */
 
@@ -67,7 +68,17 @@ typedef struct {
     uint8_t nroles;
     uint8_t len;                         /* steps of its grid a note lasts; 0: until the next hit */
     uint8_t walk;                        /* the pitches are worked out as it goes (acc_walk, below), not listed */
+    const char *contour;                 /* in place of roles: a letter a hit, 's' the note before again, 'u' a note
+                                          * higher, 'd' a note lower (below). As many letters as the rhythm has hits */
 } acc_bass_t;
+
+/* A contour bass keeps a line's rhythm and its shape and nothing else: no pitch, no interval, no key. The harmony of
+ * the moment decides the notes. The first hit of the rhythm's round is the bottom note. After it, 's' is the note
+ * before (moved to the nearest note of the scale or chord if a change of harmony left it outside), and 'u' and 'd'
+ * go to the next note above or below the note before: the next chord tone (ACC_MOVE_CHORD), the next step of the
+ * scale (ACC_MOVE_SCALE), or, mixed, a chord tone on a hit that falls on a beat and a scale step between beats.
+ * The line does not wander: a note more than an octave from the bottom note, either side, is folded an octave back
+ * toward it. A contour never asks for a note outside the scale and the chord, whatever the chromatic setting. */
 
 typedef struct {                         /* a chord pattern: a rhythm on a grid */
     const char *name;
@@ -107,6 +118,8 @@ typedef struct {
     acc_harmony_t now, next, pending;
     uint8_t has_next, has_pending;
     uint8_t chroma, change, chord_voices;    /* settings: ACC_CHROMA_*, ACC_CHANGE_*, 1..ACC_MAX_CHORD */
+    uint8_t move;                            /* setting: ACC_MOVE_*, a contour bass's steps */
+    uint16_t contour_i;                      /* the contour's letter for the next hit */
     uint8_t bass_lo;                         /* the bass's register: its bottom note is the lowest of its pitch
                                               * class at or above this (36: C2..B2) */
     uint8_t chord_lo, chord_hi;              /* the range chords are voiced in */
@@ -156,6 +169,9 @@ int acc_bass_note(const acc_harmony_t *now, const acc_harmony_t *next, const acc
 int acc_voice_chord(const acc_harmony_t *h, const uint8_t *prev, int nprev, uint8_t *out, int max, int lo, int hi);
 /* The same from the note `bottom` exactly (its pitch class is h->bass_pc), whatever lo is. */
 int acc_voice_from(const acc_harmony_t *h, int bottom, uint8_t *out, int max);
+/* A contour's note: letter c ('s', 'u', 'd') from the note `last` in h, the bottom note sounding at `base`; on_beat
+ * and move (ACC_MOVE_*) choose between the chord's tones and the scale's steps. last < 0: the bottom note. */
+int acc_contour_note(const acc_harmony_t *h, int c, int last, int base, int move, int on_beat);
 
 /* The walking bass (acc_bass_t.walk): a line worked out as it goes, by the method of Ed Friedland's "Building
  * Walking Bass Lines" (the method only; none of the book's examples is here). Targets first: the bar's first note

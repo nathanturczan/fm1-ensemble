@@ -210,7 +210,7 @@ typedef struct {
     uint8_t acc_chroma;                  /* how chromatic the bass may be: 0 as the style has it, else ACC_CHROMA_* + 1 (K3) */
     uint8_t acc_bsound, acc_csound;      /* the bass's and the chords' sound: 0 the style's own, else a sound + 1 */
     uint8_t acc_boct;                    /* the bass's octave, 0..3 (PLAY held, K2): ACC_BASS_LO */
-    uint8_t rsv[1];
+    uint8_t acc_move;                    /* a contour bass's steps: ACC_MOVE_* (SEQ's page, ALGO) */
 } settings_t;
 static settings_t set;
 static uint8_t set_dirty;
@@ -688,7 +688,9 @@ extern const acc_bass_t ACC_BASSES[];    /* [0] stands for the style's own */
 extern const unsigned ACC_NBASSES;
 /* a style's sounds: the bass and the chords of saadet's voices (sa_synth_rom_name), and the fourth drum */
 static const struct { uint8_t bass, chords, perc; } ACC_SOUND[] = {
-    {14, 6, SA_DRUM_TOM}, {2, 0, SA_DRUM_CLAVE}, {2, 10, SA_DRUM_TOM}, {2, 0, SA_DRUM_TOM}};
+    {14, 6, SA_DRUM_TOM}, {2, 0, SA_DRUM_CLAVE}, {2, 10, SA_DRUM_TOM}, {2, 0, SA_DRUM_TOM},
+    {14, 5, SA_DRUM_TOM}};
+_Static_assert(sizeof ACC_SOUND / sizeof ACC_SOUND[0] == 5, "a row of ACC_SOUND for every style of ACC_STYLES");
 /* The parts beside each other, % of the level set: the bass in front (the FM-1's small speaker gives little of it),
  * the chords under it, the drums under the kick. By reckoning, not yet by ear. */
 static const uint8_t ACC_TRIM[SA_PARTS] = {0, 125, 60, 105, 75, 40, 60};
@@ -702,6 +704,7 @@ static const uint8_t ACC_TRIM[SA_PARTS] = {0, 125, 60, 105, 75, 40, 60};
 #define ACC_NBOCT 4u
 static acc_t acc;
 static volatile uint8_t acc_want, acc_style_want, acc_pat_want;   /* main loop: running; the style; the chord pattern */
+static volatile uint8_t acc_move_want;   /* a contour bass's steps */
 static volatile uint8_t acc_bass_want, acc_chroma_want, acc_boct_want;   /* the bass line, the chromatic setting, the octave */
 static volatile uint8_t acc_bottom_want, acc_bottom_seq;          /* the bottom note chosen: 0 none, else the note + 1 */
 static uint32_t acc_bass_ons;            /* bass notes sounded (the tests) */
@@ -795,6 +798,7 @@ static int acc_ready(void)               /* audio interrupt */
         acc.walk_dirty = 1;
     }
     acc.chroma = acc_chroma_want ? (uint8_t)((acc_chroma_want - 1u) % 3u) : acc.style->chroma;
+    acc.move = (uint8_t)(acc_move_want % 3u);
     acc.bass_lo = (uint8_t)ACC_BASS_LO(boct);
     acc.bottom_bass = (int8_t)(12 * ((int32_t)boct - 1));   /* by a key: the key's own note at octave 1 (as the
                                                              * bass voices sound, an octave under the chord's bottom) */
@@ -936,7 +940,7 @@ static void settings_defaults(void)
     set.acc_chroma = 0;
     set.acc_bsound = set.acc_csound = 0;
     set.acc_boct = 1;
-    set.rsv[0] = 0;
+    set.acc_move = ACC_MOVE_MIXED;
 }
 
 void app_init(void)
@@ -949,7 +953,7 @@ void app_init(void)
         || set.octave < -2 || set.octave > 2 || set.source >= SRC_N || set.fix >= FIX_N || set.interrupt > 1u
         || set.ble_off > 1u || set.chord_name > 1u || set.arp_rate > 3u || set.arp_oct < 1u || set.arp_oct > 3u || set.mono > 1u || set.glide > 99u
         || set.acc_style >= ACC_NSTYLES || set.acc_pat >= ACC_NCHORD_PATS || set.acc_level > 127u
-        || set.acc_bass >= ACC_NBASSES || set.acc_chroma > 3u || set.acc_boct >= ACC_NBOCT)
+        || set.acc_bass >= ACC_NBASSES || set.acc_chroma > 3u || set.acc_boct >= ACC_NBOCT || set.acc_move > 2u)
         settings_defaults();
     bank_have = plat_store_load(OBJ_BANK_A, bank, 2048) == 2048 && plat_store_load(OBJ_BANK_B, bank + 2048, 2048) == 2048;
     if (set.sound >= NSOUND)
@@ -966,6 +970,7 @@ void app_init(void)
     acc_bass_want = set.acc_bass;
     acc_chroma_want = set.acc_chroma;
     acc_boct_want = set.acc_boct;
+    acc_move_want = set.acc_move;
     acc_sounds(set.acc_style);
     acc_levels();
 }
@@ -1406,6 +1411,7 @@ static void step_setting(uint8_t *v, int32_t e, uint32_t n, const char *what, co
 }
 
 static const char *const ACC_CHROMA_NAME[4] = {"STYLE'S OWN", "OFF", "LIGHT", "FULL"};
+static const char *const ACC_MOVE_NAME[3] = {"MIXED", "CHORD", "SCALE"};
 
 static int acc_bass_fits(uint32_t style)   /* the bass line chosen goes on that style (else the style's own plays) */
 {
@@ -1643,7 +1649,12 @@ static void input(void)
             changed();
             app_say("CHORDS", ACC_CHORD_PATS[set.acc_pat].name);
         } else if (ui.page == PG_STYLES && k == EN_K2) {   /* K2: the bass line */
-            set.acc_bass = (uint8_t)((set.acc_bass + (e > 0 ? 1u : ACC_NBASSES - 1u)) % ACC_NBASSES);
+            /* (a long list: a quick turn goes further, and it stops at its ends, the style's own and WALK first) */
+            static uint32_t at;
+            uint32_t ms = plat_ms();
+            int32_t d = clamp(e, -6, 6) * (ms - at < 45u || e > 1 || e < -1 ? 3 : 1);   /* clicks close together */
+            at = ms;
+            set.acc_bass = (uint8_t)clamp((int32_t)set.acc_bass + d, 0, (int32_t)ACC_NBASSES - 1);
             acc_bass_want = set.acc_bass;
             changed();
             app_say(acc_bass_fits(ui.pick) ? "BASS" : "BASS: NO FIT", ACC_BASSES[set.acc_bass].name);
@@ -1652,6 +1663,11 @@ static void input(void)
             acc_chroma_want = set.acc_chroma;
             changed();
             app_say("CHROMATIC", ACC_CHROMA_NAME[set.acc_chroma]);
+        } else if (ui.page == PG_STYLES && k == EN_ALGO) {   /* ALGO there: what a contour bass's step is */
+            set.acc_move = (uint8_t)((set.acc_move + (e > 0 ? 1u : 2u)) % 3u);
+            acc_move_want = set.acc_move;
+            changed();
+            app_say("BASS MOVES BY", ACC_MOVE_NAME[set.acc_move]);
         } else if (ui.page == PG_STYLES && k == EN_K4) {   /* K4: the part PRESET sets the sound of */
             ui.acc_part = (uint8_t)!ui.acc_part;
             ui.redraw = 1;
@@ -1781,30 +1797,34 @@ static void draw(void)
         cv_text(10, 25, &FONT_XS, "K1", C_DIM);
         cv_text(28, 25, &FONT_XS, "CHORDS", C_GRAY);
         cv_text(84, 25, &FONT_XS, pfits ? ACC_CHORD_PATS[set.acc_pat].name : "(NO FIT) STYLE'S OWN", pfits ? C_WHITE : C_GRAY);
-        cv_text(10, 38, &FONT_XS, "K2", C_DIM);
-        cv_text(28, 38, &FONT_XS, "BASS", C_GRAY);
-        cv_text(84, 38, &FONT_XS, fits ? ACC_BASSES[set.acc_bass].name : "(NO FIT) STYLE'S OWN", fits ? C_WHITE : C_GRAY);
-        cv_text(10, 51, &FONT_XS, "K3", C_DIM);
-        cv_text(28, 51, &FONT_XS, "CHROMA", C_GRAY);
-        cv_text(84, 51, &FONT_XS, ACC_CHROMA_NAME[ch + 1u], C_WHITE);
+        cv_text(10, 40, &FONT_XS, "K2", C_DIM);   /* the bass line large: the list is long */
+        cv_text(28, 40, &FONT_XS, "BASS", C_GRAY);
+        cv_text(84, 37, &FONT_B, fits ? ACC_BASSES[set.acc_bass].name : "(NO FIT) STYLE'S", fits ? C_WHITE : C_GRAY);
+        int_text((int32_t)set.acc_bass + 1, t);
+        cv_text(214, 40, &FONT_XS, t, C_DIM);
+        cv_text(10, 55, &FONT_XS, "K3", C_DIM);
+        cv_text(28, 55, &FONT_XS, "CHROMA", C_GRAY);
+        cv_text(84, 55, &FONT_XS, ACC_CHROMA_NAME[ch + 1u], C_WHITE);
         if (!set.acc_chroma)
-            cv_text(124, 51, &FONT_XS, "(STYLE'S)", C_GRAY);
-        cv_text(10, 64, &FONT_XS, "K4", C_DIM);
-        cv_text(28, 64, &FONT_XS, "PRESET SETS THE", C_GRAY);
-        cv_text(138, 64, &FONT_XS, ui.acc_part ? "CHORD SOUND" : "BASS SOUND", C_WHITE);
+            cv_text(124, 55, &FONT_XS, "(STYLE'S)", C_GRAY);
+        cv_text(10, 67, &FONT_XS, "K4", C_DIM);
+        cv_text(28, 67, &FONT_XS, "PRESET SETS THE", C_GRAY);
+        cv_text(138, 67, &FONT_XS, ui.acc_part ? "CHORD SOUND" : "BASS SOUND", C_WHITE);
         acc_sound_name(0, name);
-        cv_text(10, 79, &FONT_XS, ui.acc_part ? " " : ">", C_WHITE);
-        cv_text(20, 79, &FONT_XS, "BASS", C_GRAY);
-        cv_text(64, 79, &FONT_XS, name, ui.acc_part ? C_GRAY : C_WHITE);
-        cv_text(138, 79, &FONT_XS, set.acc_bsound ? "" : "(STYLE'S)", C_GRAY);
-        cv_text(200, 79, &FONT_XS, OCT[set.acc_boct % ACC_NBOCT], C_GRAY);
+        cv_text(10, 80, &FONT_XS, ui.acc_part ? " " : ">", C_WHITE);
+        cv_text(20, 80, &FONT_XS, "BASS", C_GRAY);
+        cv_text(64, 80, &FONT_XS, name, ui.acc_part ? C_GRAY : C_WHITE);
+        cv_text(138, 80, &FONT_XS, set.acc_bsound ? "" : "(STYLE'S)", C_GRAY);
+        cv_text(200, 80, &FONT_XS, OCT[set.acc_boct % ACC_NBOCT], C_GRAY);
         acc_sound_name(1, name);
         cv_text(10, 92, &FONT_XS, ui.acc_part ? ">" : " ", C_WHITE);
         cv_text(20, 92, &FONT_XS, "CHORD", C_GRAY);
         cv_text(64, 92, &FONT_XS, name, ui.acc_part ? C_WHITE : C_GRAY);
         cv_text(138, 92, &FONT_XS, set.acc_csound ? "" : "(STYLE'S)", C_GRAY);
-        cv_text(10, 107, &FONT_XS, "PLAY+K1 level  PLAY+K2 bass octave", C_GRAY);
-        cv_text(10, 119, &FONT_XS, "SELECT style   SEQ take   HOME back", C_GRAY);
+        cv_text(10, 105, &FONT_XS, "ALGO", C_DIM);   /* a contour bass (the DROP lines): what a step up or down is */
+        cv_text(44, 105, &FONT_XS, "DROP BASS MOVES BY", C_GRAY);
+        cv_text(168, 105, &FONT_XS, ACC_MOVE_NAME[set.acc_move % 3u], C_WHITE);
+        cv_text(10, 118, &FONT_XS, "PLAY+K1 level +K2 octave  SEQ take", C_GRAY);
     } else if (ui.page >= PG_ENV) {      /* a page of the voice: K1 to K4 over their four values */
         uint32_t j;
         char name[11];
@@ -2161,6 +2181,8 @@ int app_expect(const char *what, int *got)
         *got = acc_bass_fits(set.acc_style);
     else if (!strcmp(what, "chroma"))
         *got = set.acc_chroma;
+    else if (!strcmp(what, "accmove"))
+        *got = set.acc_move;
     else if (!strcmp(what, "accpart"))
         *got = ui.acc_part;
     else if (!strcmp(what, "basssound"))

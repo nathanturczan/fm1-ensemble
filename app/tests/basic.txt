@@ -995,3 +995,70 @@ tap PLAY
 wait 60
 expect acc 0
 expect accheld 0
+# the bass list is long: it stops at its ends, and a quick turn (clicks 20 ms apart here) goes three at a time. The DROP lines are contours
+# (the fifteenth of the list on is DROP A); ALGO on SEQ's page sets what their steps are
+tap SEQ
+wait 100
+expect page 5
+turn K2 -1
+wait 100
+expect bassline 0
+turn K2 3 20
+wait 100
+expect bassline 7
+turn K2 3 20
+wait 100
+expect bassline 14
+expect bassfits 1
+expect accmove 0
+turn ALGO 1
+wait 100
+expect accmove 1
+turn ALGO 1
+wait 100
+expect accmove 2
+turn ALGO 1
+wait 100
+expect accmove 0
+shot seq_drop.ppm
+# the DANCE style (the fifth), with DROP A under it
+turn SELECT 1
+wait 60
+turn SELECT 1
+wait 60
+turn SELECT 1
+wait 60
+turn SELECT 1
+wait 60
+expect pick 4
+tap SEQ
+wait 60
+expect style 4
+expect bassfits 1
+key 14 down
+key 16 down
+wait 60
+tap PLAY
+wait 2500
+expect acc 1
+expect accbassin 1
+shot dance.ppm
+tap PLAY
+wait 60
+expect acc 0
+expect accheld 0
+key 14 up
+key 16 up
+# a DROP line in triplets (DROP D) goes on SWING, not on DANCE
+tap SEQ
+wait 100
+turn K2 3 20
+wait 100
+expect bassline 21
+expect bassfits 0
+turn SELECT -1
+wait 60
+tap SEQ
+wait 60
+expect style 3
+expect bassfits 1
