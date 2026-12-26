@@ -316,10 +316,17 @@ midi BF 70 72
 midi BF 70 61
 midi BF 6E 5E
 wait 50
-# the sounds (PRESET); three keys held are three voices
+# the sounds (PRESET), and ALGO for the loaded voice's algorithm; three keys held are three voices
 turn PRESET 1
 wait 30
 expect sound 1
+expect algorithm 22
+turn ALGO 1
+wait 30
+expect algorithm 23
+turn ALGO -1
+wait 30
+expect algorithm 22
 key 7 down
 key 11 down
 key 14 down
@@ -327,6 +334,7 @@ wait 50
 expect voices 3
 expect note 59
 expect high 67
+expect sounding 3
 wav chord.wav
 wait 200
 wavstop

@@ -4,6 +4,7 @@
  * note of the current harmony. The state arrives as MIDI on any input (USB, Bluetooth, the TRS jack): see
  * docs/PROTOCOL.md. Part of the unity build (device/unity.c, host/plat_host.c): gfx.c and announce.c are in scope. */
 #include "fastmath.h"
+#include "sa/sa_synth.h"
 
 /* ------------------------------------------------------- harmonic state --- */
 /* Control changes on MIDI channel 16 (docs/PROTOCOL.md): eight values, then a commit carrying their checksum.
@@ -141,7 +142,7 @@ typedef struct {
     uint8_t source;                      /* SRC_* */
     uint8_t fix;                         /* FIX_* */
     uint8_t interrupt;                   /* held notes are corrected when the harmony changes */
-    uint8_t sound;                       /* SOUND[] */
+    uint8_t sound;                       /* the built-in voice (sound_load) */
     uint8_t ble_off;
     uint8_t chord_name;                  /* the chord's name large and its notes small, when the host sent a name */
     uint8_t rsv;
@@ -241,62 +242,52 @@ static int32_t map_note(int32_t note)
 }
 
 /* --------------------------------------------------------------- sounds --- */
-/* One carrier and one modulator a voice (phase modulation). The carrier's envelope is loudness, the modulator's is
- * brightness over time, and velocity opens the brightness. Rates are per sample at 44.1 kHz. */
-typedef struct {
-    const char *name;
-    float ratio;                         /* modulator : carrier */
-    float index;                         /* modulation index at full velocity, the envelope at its top */
-    float mdec, msus;                    /* the brightness falls to msus of the index at this rate */
-    float aatk, adec, asus, rel;         /* loudness: attack, fall to asus at adec while held, release */
-    float velidx;                        /* how far velocity reaches into the index, 0..1 */
-} sound_t;
-static const sound_t SOUND[] = {
-    {"E PIANO", 1.0f, 2.5f, 0.0002f, 0.15f, 0.01f, 0.00002f, 0.3f, 0.0005f, 0.8f},
-    {"BELL", 3.5f, 3.0f, 0.00003f, 0.05f, 0.02f, 0.00002f, 0.0f, 0.00008f, 0.6f},
-    {"ORGAN", 2.0f, 1.2f, 0.001f, 1.0f, 0.005f, 0.001f, 1.0f, 0.001f, 0.0f},
-    {"BRASS", 1.0f, 3.2f, 0.0003f, 0.6f, 0.0015f, 0.0001f, 0.85f, 0.0008f, 0.7f},
-    {"BASS", 0.5f, 3.0f, 0.0004f, 0.2f, 0.02f, 0.00005f, 0.5f, 0.001f, 0.5f},
-    {"SINE", 1.0f, 0.0f, 0.001f, 0.0f, 0.005f, 0.001f, 1.0f, 0.0005f, 0.0f},
-};
-#define NSOUND (sizeof SOUND / sizeof SOUND[0])
+/* A DX7-compatible six-operator voice: saadet's FM6 behind sa/sa_synth.h (third_party/saadet-fm6). PRESET picks one
+ * of the built-in voices, ALGO changes the algorithm of the one loaded. Notes go to the engine from the audio
+ * interrupt; a voice is loaded from the main loop (the engine takes it at its next block). */
+#define NSOUND (sa_synth_rom_count() + 1u)   /* saadet's voices, then the DX7's INIT VOICE */
+static uint32_t snd_gate[4];             /* the notes held on the engine, a bit each */
+static int32_t snd_mono[APP_BLOCK];
+static uint8_t snd_alg;                  /* the algorithm now, 0..31 */
 
-#define NVOICE 6
-typedef struct {
-    int32_t note;                        /* -1 free */
-    uint8_t gate;
-    uint32_t age;
-    float inc, phase, mphase, level, vel, aenv, menv;
-} voice_t;
-static voice_t voice[NVOICE];
-static uint32_t voice_age;
-static float gain_now;
+static void sound_name(uint32_t k, char *name)   /* 11 bytes */
+{
+    if (k + 1u < NSOUND)
+        sa_synth_rom_name(k, name);
+    else
+        memcpy(name, "INIT VOICE", 11);
+}
+
+static void sound_load(uint32_t k)       /* main loop */
+{
+    uint8_t v[SA_VCED_LEN];
+    if (k + 1u < NSOUND)
+        sa_synth_load_rom(k);
+    else
+        sa_synth_load_vmem(sa_synth_init_vmem());
+    sa_synth_voice(v);
+    snd_alg = v[134];
+}
+
+static void sound_algorithm(int32_t step)   /* main loop: the loaded voice with another algorithm */
+{
+    uint8_t v[SA_VCED_LEN];
+    sa_synth_voice(v);
+    snd_alg = (uint8_t)((v[134] + 32 + step) % 32);
+    v[134] = snd_alg;
+    sa_synth_edit_vced(v);
+}
 
 static void voice_on(int32_t note, uint32_t vel)   /* audio interrupt */
 {
-    uint32_t i, pick = 0, best = 0xFFFFFFFFu;
-    for (i = 0; i < NVOICE; i++) {       /* the same note again, else a released voice, else the oldest */
-        uint32_t score = voice[i].note == note ? 0u : !voice[i].gate ? 1u + (voice[i].age >> 1) : 0x80000000u + (voice[i].age >> 1);
-        if (score < best) {
-            best = score;
-            pick = i;
-        }
-    }
-    voice[pick].note = note;
-    voice[pick].gate = 1;
-    voice[pick].age = ++voice_age;
-    voice[pick].vel = (float)vel / 127.0f;
-    voice[pick].aenv = 1.0f;
-    voice[pick].menv = 1.0f;
-    voice[pick].inc = 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / 44100.0f;
+    snd_gate[(note >> 5) & 3] |= 1u << (note & 31);
+    sa_synth_note_on((uint32_t)note, vel);
 }
 
 static void voice_off(int32_t note)
 {
-    uint32_t i;
-    for (i = 0; i < NVOICE; i++)
-        if (voice[i].note == note)
-            voice[i].gate = 0;
+    snd_gate[(note >> 5) & 3] &= ~(1u << (note & 31));
+    sa_synth_note_off((uint32_t)note);
 }
 
 /* ------------------------------------------------------------- the notes --- */
@@ -469,51 +460,30 @@ static void midi_in(void)                /* audio interrupt */
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
-    uint32_t i, v;
-    const sound_t *snd = &SOUND[set.sound < NSOUND ? set.sound : 0];
-    float gain = (float)master_q12 / 4096.0f * 8300000.0f;
+    /* the engine's sum is Q23 with one loud voice near full scale: a third of it, so a chord has room, and a soft
+     * knee over 0.8 for what is left */
+    const float g = 0.33f / 8388608.0f, mg = (float)master_q12 * (8388607.0f / 4096.0f);
+    uint32_t i;
     midi_in();
     arp_run(n);
+    if (n > APP_BLOCK)
+        n = APP_BLOCK;
+    sa_synth_render_mono(snd_mono, n);
     for (i = 0; i < n; i++) {
-        float s = 0.0f;
-        for (v = 0; v < NVOICE; v++) {
-            voice_t *o = &voice[v];
-            float target, idx, minc;
-            if (o->note < 0)
-                continue;
-            o->aenv += (snd->asus - o->aenv) * snd->adec;
-            o->menv += (snd->msus - o->menv) * snd->mdec;
-            target = o->gate ? 0.15f * o->vel * o->aenv : 0.0f;
-            o->level += (target - o->level) * (o->gate ? snd->aatk : snd->rel);
-            idx = snd->index * o->menv * (1.0f - snd->velidx + snd->velidx * o->vel);
-            minc = o->inc * snd->ratio;
-            o->phase += o->inc;
-            if (o->phase >= 1.0f)
-                o->phase -= 1.0f;
-            o->mphase += minc;
-            while (o->mphase >= 1.0f)
-                o->mphase -= 1.0f;
-            s += o->level * fm_sinf(o->phase * 6.2831853f + idx * fm_sinf(o->mphase * 6.2831853f));
-            if (!o->gate && o->level < 0.0001f) {
-                o->note = -1;
-                o->level = 0.0f;
-            }
+        float y = (float)snd_mono[i] * g, a = y < 0.0f ? -y : y;
+        if (a > 0.8f) {
+            float t = (a - 0.8f) * 5.0f;
+            a = 0.8f + 0.2f * t / (1.0f + t);
+            y = y < 0.0f ? -a : a;
         }
-        gain_now += (gain - gain_now) * 0.004f;
-        s *= gain_now;
-        lr[2 * i] = (int32_t)s;
-        lr[2 * i + 1] = (int32_t)s;
+        lr[2 * i] = lr[2 * i + 1] = (int32_t)(y * mg);
     }
 }
 
 void app_panic(void)
 {
-    uint32_t i;
-    for (i = 0; i < NVOICE; i++) {
-        voice[i].note = -1;
-        voice[i].gate = 0;
-        voice[i].level = 0.0f;
-    }
+    sa_synth_all_sound_off();
+    memset(snd_gate, 0, sizeof snd_gate);
 }
 
 static void settings_defaults(void)
@@ -531,14 +501,14 @@ static void settings_defaults(void)
 void app_init(void)
 {
     uint32_t i;
-    for (i = 0; i < NVOICE; i++)
-        voice[i].note = -1;
+    sa_synth_init();
     for (i = 0; i < NACT; i++)
         act[i].orig = -1;
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || set.magic != SET_MAGIC
         || set.octave < -2 || set.octave > 2 || set.source >= SRC_N || set.fix >= FIX_N || set.interrupt > 1u
         || set.sound >= NSOUND || set.ble_off > 1u || set.chord_name > 1u)
         settings_defaults();
+    sound_load(set.sound);
 }
 
 int ens_ble_off(void) { return set.ble_off; }
@@ -971,11 +941,17 @@ static void input(void)
             static const char *const HOW[2] = {"NOTES", "NAME"};
             step_setting(&set.chord_name, e, 2, "CHORD", HOW);
         } else if (k == EN_PRESET) {         /* PRESET: the sound */
-            static const char *names[NSOUND];
-            uint32_t i;
-            for (i = 0; i < NSOUND; i++)
-                names[i] = SOUND[i].name;
-            step_setting(&set.sound, e, NSOUND, "SOUND", names);
+            char name[11];
+            set.sound = (uint8_t)((set.sound + (e > 0 ? 1u : NSOUND - 1u)) % NSOUND);
+            sound_load(set.sound);
+            changed();
+            sound_name(set.sound, name);
+            app_say("SOUND", name);
+        } else if (k == EN_ALGO) {           /* ALGO: the loaded voice's algorithm, 1..32 */
+            char t[12] = "";
+            sound_algorithm(e > 0 ? 1 : -1);
+            int_text(snd_alg + 1, t);
+            app_say("ALGORITHM", t);
         }
     }
     if (btn != ui.btn)
@@ -1058,7 +1034,11 @@ static void draw(void)
     bpm_text(t);
     cv_text(10, 98, &FONT_B, t, C_WHITE);
     cv_text(90, 84, &FONT_XS, "SOUND", C_GRAY);
-    cv_text(90, 98, &FONT_B, SOUND[set.sound < NSOUND ? set.sound : 0].name, C_WHITE);
+    {
+        char name[11];
+        sound_name(set.sound, name);
+        cv_text(90, 98, &FONT_B, name, C_WHITE);
+    }
     t[0] = set.octave < 0 ? '-' : '+';
     t[1] = (char)('0' + (set.octave < 0 ? -set.octave : set.octave));
     t[2] = 0;
@@ -1233,6 +1213,10 @@ int app_expect(const char *what, int *got)
         *got = set.interrupt;
     else if (!strcmp(what, "sound"))
         *got = set.sound;
+    else if (!strcmp(what, "algorithm"))
+        *got = snd_alg + 1;
+    else if (!strcmp(what, "sounding"))
+        *got = (int)sa_synth_voices();
     else if (!strcmp(what, "chordname"))
         *got = set.chord_name;
     else if (!strcmp(what, "dirty"))
@@ -1247,13 +1231,12 @@ int app_expect(const char *what, int *got)
         *got = arp_note;
     else if (!strcmp(what, "note") || !strcmp(what, "high") || !strcmp(what, "voices")) {
         int low = -1, high = -1, n = 0;      /* the lowest and highest held note (-1 none); how many are held */
-        for (i = 0; i < NVOICE; i++)
-            if (voice[i].note >= 0 && voice[i].gate) {
+        for (i = 0; i < 128u; i++)
+            if (snd_gate[i >> 5] >> (i & 31u) & 1u) {
                 n++;
-                if (low < 0 || voice[i].note < low)
-                    low = voice[i].note;
-                if (voice[i].note > high)
-                    high = voice[i].note;
+                if (low < 0)
+                    low = (int)i;
+                high = (int)i;
             }
         *got = !strcmp(what, "note") ? low : !strcmp(what, "high") ? high : n;
     } else
