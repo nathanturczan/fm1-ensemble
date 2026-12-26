@@ -188,7 +188,7 @@ static voice_t *sa_alloc(track_t *t, uint32_t note)
  * player's (while the player has more than half of them, or the note is the player's), then the bass */
 static void sa_room(uint32_t p, uint32_t note)
 {
-    static const uint8_t ORDER[NTRK] = {SA_DRUMS, SA_CHORDS, SA_LEAD, SA_BASS};
+    static const uint8_t ORDER[NTRK] = {SA_DRUM4, SA_DRUM3, SA_DRUM2, SA_DRUMS, SA_CHORDS, SA_LEAD, SA_BASS};
     voice_t *best = 0;
     uint32_t q, i, total = 0, lead = 0;
     for (q = 0; q < NTRK; q++)
@@ -590,6 +590,16 @@ void sa_synth_part_load_rom(uint32_t p, uint32_t k)
     fm6_put_patch(p % NTRK, v, 1);
 }
 void sa_synth_load_rom(uint32_t k) { sa_synth_part_load_rom(0, k); }
+
+#include "sa_drums.h"
+uint32_t sa_synth_drum_count(void) { return SA_NDRUM; }
+uint32_t sa_synth_drum_note(uint32_t k) { return SA_DRUM_NOTE[k % SA_NDRUM]; }
+void sa_synth_part_load_drum(uint32_t p, uint32_t k)
+{
+    uint8_t v[FP_SIZE + 1u];
+    fm6_rom_patch(&SA_DRUM_ROM[k % SA_NDRUM], v);
+    fm6_put_patch(p % NTRK, v, 1);
+}
 
 /* saadet's macros over the loaded voice (eng_fm6.c fm6_eff_build; 0: the voice as it is): 1 feedback, 2 brightness
  * (the modulators' level, -64..63), 3 the modulators' ratio, 4 their envelopes' rates, 5 their velocity, 6 the

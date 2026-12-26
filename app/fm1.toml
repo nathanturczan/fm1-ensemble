@@ -3,7 +3,8 @@ name = "ENSEMBLE"
 id_prefix = "FM-1_57"          # package identity: dev FM-1_5700
 usb_manufacturer = "Scale Navigator"
 usb_product = "ENSEMBLE FM-1"
-o2 = ["sa/sa_synth.c"]         # the DX7-compatible voice (saadet's FM6: third_party/saadet-fm6), its own unit at -O2
+# the DX7-compatible voice (saadet's FM6: third_party/saadet-fm6), and the accompaniment: their own units at -O2
+o2 = ["sa/sa_synth.c", "accomp/accomp.c", "accomp/styles.c"]
 gen = ["tools/gen_fm6_tables.py --out {gen}/fm6_tables.h"]   # FM6's tables, from MSFA's formulas
 vendored = ["third_party/"]    # other people's code: the register check leaves it
 # FM6 calls between its own RAM functions through pointers (saadet's way of calling far code): the envelope's next

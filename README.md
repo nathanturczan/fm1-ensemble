@@ -61,6 +61,8 @@ arriving over MIDI, which are sounded and passed on to USB and Bluetooth.
 | EDIT | As the panel prints it over the black keys, which then choose and do not sound: OP1 to OP6 (K1 level, K2 ratio, K3 fine, K4 detune; SELECT turns to the operator's envelope, then its velocity, key rate, LFO reach, and fixed pitch), PIT (K1 transpose, K2 glide), GLO (K1 brightness, K2 feedback, K3 the modulators' ratio, K4 detune between the carriers), MONO (one voice, the last key, overlapping notes joined), POLY (eight voices) |
 | HOME | Back to the instrument (or the page's button again). PRESET starts the shaping afresh: a shaped sound is not kept yet |
 | ARP | The held keys one at a time at the host's tempo. Again: LATCH (the notes go on with the keys let go, and follow the harmony; a key with none held starts a new set). Again: off. Held: K1 the rate (1/4 to 1/32), K2 the range (1 to 3 octaves) |
+| PLAY | The accompaniment starts and stops: a bass, chords, and drums in the ensemble's chord and scale, at its tempo, with sounds of their own. While it runs, a key of the lowest octave does not sound: it chooses the chord's bottom note (the inversion), which the bass then stands on; the same key again gives the root back. PLAY held + K1: its level beside your playing |
+| SEQ | The accompaniment's styles (ROCK, BOSSA NOVA, WALTZ, SWING): SELECT moves, SEQ again takes one, HOME leaves. K1 there: the chords' rhythm (the style's own, or SON CLAVE, FOUR HITS, CM600 ROCK 3) |
 | OCT- / OCT+ | The octave |
 | SAVE | Keeps the settings now (they also keep themselves three seconds after the last change) |
 | REC, held a second | Bluetooth off or on |

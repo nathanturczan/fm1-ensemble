@@ -558,7 +558,7 @@ expect arprate 3
 expect sound 1
 expect interrupt 1
 expect fix 0
-# the parts: channels 2, 3, 4 play the bass, the chords and the drums, each a voice of its own beside the player's
+# the parts: channels 2 to 7 play the bass, the chords and the four drums, each a voice of its own beside the player's
 midi 91 24 64
 wait 30
 expect part1 1
@@ -602,27 +602,170 @@ wait 30
 tap EDIT
 wait 30
 expect mono 0
-# eight voices in all: past that the drums give way first, then the chords
+# eight voices in all: past that the drums give way first (the last of them first), then the chords
 midi 93 24 64
-midi 93 26 64
-midi 93 2A 64
+midi 94 37 64
+midi 95 60 64
 wait 30
-expect part3 3
+expect part3 1
+expect part4 1
+expect part5 1
 expect sounding 8
-key 0 down
+key 14 down
 wait 30
 expect part0 1
-expect part3 2
+expect part5 0
+expect part4 1
 expect sounding 8
-key 0 up
+key 14 up
 midi 81 26 00
 midi 82 3C 00
 midi 82 40 00
 midi 82 43 00
 midi 82 47 00
 midi 83 24 00
-midi 83 26 00
-midi 83 2A 00
+midi 84 37 00
+midi 85 60 00
 wait 30
-expect part1 1
 midi 81 24 00
+wait 3000
+expect sounding 0
+# The accompaniment (issue #31). C diatonic, C E G, 120 beats a minute; nothing plays until PLAY
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 50
+expect chord 145
+expect bpm10 1200
+expect source 0
+expect fix 0
+expect acc 0
+expect accrun 0
+# PLAY: ROCK from its first step: the bass on C, the kick, then the chord (C E G upward from middle C)
+tap PLAY
+wait 60
+expect acc 1
+expect accrun 1
+expect accbass 48
+expect part1 1
+expect part3 1
+expect accchord 60
+expect accheld 4
+shot play.ppm
+# a key of the lowest octave does not sound: it is the bottom note. E: the chord's third, so E G C from E, and the
+# bass on E
+wait 300
+key 11 down
+wait 30
+key 11 up
+wait 30
+expect accbottom 4
+expect part0 0
+wait 500
+expect accbass 52
+expect accchord 64
+# the harmony changes in the middle of the bar (F A C): it is taken at a beat, and the third stays on the bottom (A)
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 1300
+expect chord 545
+expect accbass 57
+expect accchord 57
+expect accheld 4
+# MONO is the player's: the accompaniment goes on, and a key above the lowest octave still plays
+tap EDIT
+wait 30
+key 20 down
+wait 30
+key 20 up
+wait 30
+tap EDIT
+wait 30
+expect mono 1
+key 14 down
+wait 30
+expect part0 1
+expect part1 1
+expect accheld 4
+key 14 up
+tap EDIT
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+tap EDIT
+wait 30
+expect mono 0
+# PLAY held, K1: the accompaniment's level; letting PLAY go then changes nothing
+press PLAY
+wait 30
+turn K1 -1
+wait 30
+release PLAY
+wait 30
+expect acclevel 95
+expect acc 1
+# SEQ: the styles. SELECT moves, SEQ takes; K1 there is the chord pattern
+tap SEQ
+wait 30
+expect page 5
+expect pick 0
+turn K1 1
+wait 30
+expect chordpat 1
+shot styles.ppm
+turn K1 -1
+wait 30
+expect chordpat 0
+turn SELECT 1
+wait 30
+expect pick 1
+tap SEQ
+wait 60
+expect page 0
+expect style 1
+expect acc 1
+wait 200
+expect accbass 57
+# the same key again: no bottom note, the root (F)
+key 11 down
+wait 30
+key 11 up
+wait 30
+expect accbottom -1
+wait 1650
+expect accbass 53
+# PLAY again: everything is let go and rings out, and the lowest octave plays again
+tap PLAY
+wait 60
+expect acc 0
+expect accrun 0
+expect accheld 0
+wait 3000
+expect sounding 0
+key 0 down
+wait 30
+expect part0 1
+key 0 up
+wait 30
+tap SEQ
+wait 30
+turn SELECT -1
+wait 30
+tap SEQ
+wait 30
+expect style 0
