@@ -3,9 +3,9 @@
  * the rhythm is played; none is copied or converted from a collection (not MMA, not Impro-Visor, not openstand, not
  * a drum-pattern book or dataset).
  *
- * A rhythm is text, a character a step: '0' no hit, '1' a hit, '2' an accent. The drum rows are, in order, the
- * kick, the snare, the hat, and the fourth sound (a clave or a tom: the firmware's ACC_SOUND). */
+ * A rhythm is text, a character a step: '0' no hit, '1' a hit, '2' an accent. A drum row names its drum. */
 #include "accomp.h"
+#include "../drums.h"                 /* the drums' numbers (DR_*) */
 
 #define CT(d) {ACC_CHORD, d, 0}          /* the d-th chord tone above the bottom note */
 #define CTO(d, o) {ACC_CHORD, d, o}      /* the same, o octaves up */
@@ -33,28 +33,124 @@ static const acc_bass_t SWING_B = {"SWING", 3, "200100100100", SWING_R, N(SWING_
 /* Dance: the bottom note on the off-beat eighths, under a kick on every beat. */
 static const acc_bass_t DANCE_B = {"DANCE", 4, "0010001000100010", ROOT_R, 1, 2, 0, 0};
 
+/* Pops: the bottom note on 1, the "and" of 2 and 3, and the chord tone two above it before the bar turns. */
+static const acc_role_t POPS_R[] = {CT(0), CT(0), CT(0), CT(2)};
+static const acc_bass_t POPS_B = {"POPS", 4, "2000001010000010", POPS_R, N(POPS_R), 0, 0, 0};
+/* Disco: octaves in eighths, the bottom note on the beat and its octave between. */
+static const acc_role_t DISCO_R[] = {CT(0), CTO(0, 1)};
+static const acc_bass_t DISCO_B = {"DISCO", 4, "2010101020101010", DISCO_R, N(DISCO_R), 1, 0, 0};
+/* 16 beat: a sixteenth-note line that leaves 2 and 4 to the snare. */
+static const acc_role_t B16_R[] = {CT(0), CT(0), CT(2), CT(0), CT(0), CTO(0, 1)};
+static const acc_bass_t B16_B = {"16 BEAT", 4, "2001001010010010", B16_R, N(B16_R), 1, 0, 0};
+/* Slow rock (12/8): the bottom note on 1 and 3, the chord tone two above it leading back in. */
+static const acc_role_t SLOW_R[] = {CT(0), CT(0), CT(2)};
+static const acc_bass_t SLOW_B = {"SLOW ROCK", 3, "200000100001", SLOW_R, N(SLOW_R), 0, 0, 0};
+/* Samba: the bossa nova's bass at twice the pace, the fifth under the root. */
+static const acc_role_t SAMBA_R[] = {CT(0), CTO(2, -1), CTO(2, -1), CT(0)};
+static const acc_bass_t SAMBA_B = {"SAMBA", 4, "2001100120011001", SAMBA_R, N(SAMBA_R), 0, 0, 0};
+/* Tango: four marked beats, the fifth on 3 and 4, and a step up into the next bar. */
+static const acc_role_t TANGO_R[] = {CT(0), CT(0), CT(2), CT(2), AP(-1)};
+static const acc_bass_t TANGO_B = {"TANGO", 4, "2000100010001010", TANGO_R, N(TANGO_R), 2, 0, 0};
+/* Beguine: root, the fifth on the "and" of 2, root on 3, the fifth on the "and" of 4. */
+static const acc_role_t BEGUINE_R[] = {CT(0), CT(2), CT(0), CT(2)};
+static const acc_bass_t BEGUINE_B = {"BEGUINE", 4, "2000001010000010", BEGUINE_R, N(BEGUINE_R), 0, 0, 0};
+/* Latin swing: an anticipated bass on a shuffle: the fifth on the last triplet of 2, the next bar's bottom note on
+ * 4, held over the bar line. */
+static const acc_role_t LSWING_R[] = {CT(0), CT(2), TG};
+static const acc_bass_t LSWING_B = {"LATIN SWING", 3, "200002000100", LSWING_R, N(LSWING_R), 0, 0, 0};
+
+/* The drums (the firmware's drum synth, drums.h). */
+#define KICK(r) {DR_KICK, r}
+#define SNARE(r) {DR_SNARE, r}
+#define HAT(r) {DR_HAT, r}
+#define OPEN(r) {DR_OPEN, r}
+#define CLAP(r) {DR_CLAP, r}
+#define TOM_LO(r) {DR_TOM_LO, r}
+#define TOM_MID(r) {DR_TOM_MID, r}
+#define TOM_HI(r) {DR_TOM_HI, r}
+#define RIM(r) {DR_RIM, r}
+#define CLAVE(r) {DR_CLAVE, r}
+#define BELL(r) {DR_COWBELL, r}
+
+/* Fill-ins, a bar each, read by the step of the bar (so one begun in the middle is its later part, where the weight
+ * is). Written here as drummers commonly play them.
+ * Sixteenths: the snare, then down the toms. A snare roll that grows, the kick under it. A syncopated figure on the
+ * toms and the rim for the Latin styles. */
+#define FILL_TOMS {SNARE("2011101100000000"), TOM_HI("0000000020110000"), TOM_MID("0000000000002100"), \
+                   TOM_LO("0000000000000021"), KICK("2000000010000000")}
+#define FILL_ROLL {SNARE("0000101010111122"), KICK("2000100010001000"), HAT("1010000000000000")}
+#define FILL_LATIN {TOM_HI("2010010010000000"), TOM_MID("0000000000101000"), TOM_LO("0000000000000011"), \
+                    RIM("0001001001000100"), KICK("2000000010000000")}
+/* Claps and an open hat for the dance floor. */
+#define FILL_CLAPS {KICK("2000200020002000"), CLAP("0000100010101111"), OPEN("0010001000100000")}
+/* Triplets (twelve steps): the snare, then down the toms; and snare triplets that grow. */
+#define FILL_TRIP_TOMS {SNARE("201101000000"), TOM_HI("000000211000"), TOM_MID("000000000210"), TOM_LO("000000000001"), \
+                        KICK("200000100000")}
+#define FILL_TRIP_ROLL {SNARE("000101111122"), KICK("200100100100")}
+/* A bar of three (six eighths). */
+#define FILL_WALTZ {SNARE("200111"), TOM_LO("000001"), KICK("200000")}
+/* Sixteen eighths (the bossa nova's two bars): the second bar on the rim and the toms. */
+#define FILL_BOSSA {KICK("2001100120011001"), HAT("1111111100000000"), RIM("1001001010110100"), \
+                    TOM_HI("0000000000001000"), TOM_LO("0000000000000011")}
+
 /* Rock: straight eighths on a grid of sixteenths. Kick on 1 and 3 (and the "and" of 3), snare on 2 and 4, hats on
  * every eighth; chords on 1 and the "and" of 2, held.
+ * Pops: the eight-beat of a pop song. Kick on 1, the "and" of 2 and 3, snare on 2 and 4, hats in eighths with the
+ * last one open; chords on 1 and 3, held.
+ * Disco: four on the floor, snare and clap together on 2 and 4, the hat closed on the beat and open between; short
+ * chords off the beat, as a rhythm guitar's.
+ * 16 beat: hats in sixteenths, the eighths accented, a kick that pushes into 3, snare on 2 and 4.
+ * Slow rock: 12/8, four beats of triplets (twelve steps). Hats on every triplet, the kick on 1 and 3 with a pickup,
+ * snare on 2 and 4; the chords in triplets, as the piano of a slow ballad.
  * Bossa nova: sixteen eighths, two bars of four. The kick's "heartbeat" (each beat and the eighth before the next),
- * closed hats on every eighth, and the bossa clave (3-2) as the fourth sound; the chords comp on the clave, as the
- * guitar is commonly taught.
+ * closed hats on every eighth, and the bossa clave (3-2) on the rim; the chords comp on the clave, as the guitar is
+ * commonly taught.
+ * Samba: in two, on sixteenths. The kick's heartbeat at twice the bossa's pace, hats in sixteenths with the first
+ * and last of each beat accented, a tamborim's line on the rim, a high and a low tom as the surdo's answer.
+ * Beguine: the beguine's figure (1, 2, the "and" of 2, 3, 4) on the rim and in the chords, hats in eighths, the
+ * kick on 1 and 3.
+ * Tango: four marked beats and a push into the next bar on the snare and in the chords, the kick on 1 and 3.
+ * Latin swing: a shuffled Latin beat (the name is the home keyboards'). A cowbell on the beats, a clave folded onto
+ * triplets on the rim, two toms as congas, the hat shuffling.
  * Waltz: three beats, two steps a beat. Chords on 2 and 3 ("pah-pah"), the kick on 1, a light snare on 2 and 3.
  * Swing: four beats of triplets (twelve steps). The ride pattern on the hat (1, 2, the last triplet of 2, 3, 4, the
  * last triplet of 4), a snare ghost on 2 and 4, a light kick on every beat (feathered); chords on the last triplet
  * of 1 and on 3, short.
- * Dance: four on the floor, as house and disco have it. The kick on every beat, the snare (a clap's place) on 2 and
- * 4, the hat on the off-beat eighths; short chords on the off-beats with the hat. */
+ * Dance: four on the floor, as house has it. The kick on every beat, a clap on 2 and 4, the open hat on the
+ * off-beat eighths with a closed one before it; short chords on the off-beats. */
 const acc_style_t ACC_STYLES[] = {
-    {"ROCK", 16, 4, &ROCK_B, "2000001000000000", 0,
-     {"2000000020200000", "0000200000002000", "1010101010101010", 0}, ACC_CHROMA_OFF},
-    {"BOSSA NOVA", 16, 2, &BOSSA_B, "1001001000100100", 2,
-     {"2001100120011001", 0, "1111111111111111", "1001001000100100"}, ACC_CHROMA_OFF},
-    {"WALTZ", 6, 2, &WALTZ_B, "001010", 1,
-     {"200000", "001010", 0, 0}, ACC_CHROMA_OFF},
-    {"SWING", 12, 3, &SWING_B, "001000100000", 2,
-     {"100100100100", "000100000100", "200201200201", 0}, ACC_CHROMA_LIGHT},
-    {"DANCE", 16, 4, &DANCE_B, "0010001000100010", 1,
-     {"2000200020002000", "0000200000002000", "0010001000100010", 0}, ACC_CHROMA_OFF},
+    {"ROCK", 16, 4, &ROCK_B, "2000001000000000", 0, ACC_CHROMA_OFF,
+     {KICK("2000000020200000"), SNARE("0000200000002000"), HAT("1010101010101010")}, {FILL_TOMS, FILL_ROLL}},
+    {"BOSSA NOVA", 16, 2, &BOSSA_B, "1001001000100100", 2, ACC_CHROMA_OFF,
+     {KICK("2001100120011001"), HAT("1111111111111111"), RIM("1001001000100100")}, {FILL_BOSSA}},
+    {"WALTZ", 6, 2, &WALTZ_B, "001010", 1, ACC_CHROMA_OFF,
+     {KICK("200000"), SNARE("001010"), HAT("101010")}, {FILL_WALTZ}},
+    {"SWING", 12, 3, &SWING_B, "001000100000", 2, ACC_CHROMA_LIGHT,
+     {KICK("100100100100"), SNARE("000100000100"), HAT("200201200201")}, {FILL_TRIP_ROLL, FILL_TRIP_TOMS}},
+    {"DANCE", 16, 4, &DANCE_B, "0010001000100010", 1, ACC_CHROMA_OFF,
+     {KICK("2000200020002000"), CLAP("0000200000002000"), HAT("1000100010001000"), OPEN("0010001000100010")},
+     {FILL_CLAPS, FILL_ROLL}},
+    {"POPS", 16, 4, &POPS_B, "2000000010000000", 0, ACC_CHROMA_OFF,
+     {KICK("2000001020000000"), SNARE("0000200000002000"), HAT("1010101010101000"), OPEN("0000000000000010")},
+     {FILL_TOMS, FILL_ROLL}},
+    {"DISCO", 16, 4, &DISCO_B, "0010101000101010", 1, ACC_CHROMA_OFF,
+     {KICK("2000200020002000"), SNARE("0000200000002000"), CLAP("0000100000001000"), HAT("1000100010001000"),
+      OPEN("0010001000100010")}, {FILL_CLAPS, FILL_TOMS}},
+    {"16 BEAT", 16, 4, &B16_B, "1001000000100000", 0, ACC_CHROMA_OFF,
+     {KICK("2001000010100000"), SNARE("0000200000002000"), HAT("2121212121212121")}, {FILL_ROLL, FILL_TOMS}},
+    {"SLOW ROCK", 12, 3, &SLOW_B, "211211211211", 1, ACC_CHROMA_OFF,
+     {KICK("200001200000"), SNARE("000200000200"), HAT("211211211211")}, {FILL_TRIP_TOMS, FILL_TRIP_ROLL}},
+    {"SAMBA", 16, 4, &SAMBA_B, "1001001010010010", 1, ACC_CHROMA_OFF,
+     {KICK("2001100120011001"), HAT("2112211221122112"), RIM("1010110101011010"), TOM_HI("0000100000000000"),
+      TOM_LO("0000000000001000")}, {FILL_LATIN, FILL_ROLL}},
+    {"TANGO", 16, 4, &TANGO_B, "2000100010001010", 2, ACC_CHROMA_OFF,
+     {KICK("2000000010000000"), SNARE("2000100010001011")}, {FILL_ROLL, FILL_TOMS}},
+    {"BEGUINE", 16, 4, &BEGUINE_B, "2000101010001000", 2, ACC_CHROMA_OFF,
+     {KICK("2000000010000000"), RIM("2000101010001000"), HAT("1010101010101010"), TOM_LO("0000000000000010")},
+     {FILL_LATIN, FILL_TOMS}},
+    {"LATIN SWING", 12, 3, &LSWING_B, "200002000200", 1, ACC_CHROMA_OFF,
+     {KICK("200000100000"), BELL("200100200100"), RIM("200002000200"), TOM_HI("000000000201"), TOM_LO("000002000000"),
+      HAT("101101101101")}, {FILL_TRIP_TOMS, FILL_TRIP_ROLL}},
 };
 const unsigned ACC_NSTYLES = sizeof ACC_STYLES / sizeof ACC_STYLES[0];
 

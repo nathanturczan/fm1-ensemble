@@ -3,6 +3,8 @@
  * cc -std=c99 -Wall -Wextra -Werror -pedantic accomp.c styles.c test_accomp.c && ./a.out */
 #include <stdio.h>
 #include "accomp.h"
+#include "../clock.h"
+#include <string.h>
 
 extern const acc_style_t ACC_STYLES[];
 extern const unsigned ACC_NSTYLES;
@@ -19,16 +21,17 @@ static int fails;
 /* the scaffold's example: an eight-step bar, two steps a beat */
 static const acc_role_t BASIC_ROLES[4] = {{ACC_CHORD, 0, 0}, {ACC_CHORD, 2, 0}, {ACC_CHORD, 1, 0}, {ACC_APPROACH, -1, 0}};
 static const acc_bass_t BASIC_BASS = {"BASIC", 2, "20101010", BASIC_ROLES, 4, 0, 0, 0};
-static const acc_style_t BASIC = {"BASIC", 8, 2, &BASIC_BASS, "00100010", 1, {"10001000", "00100010", "11111111", 0},
-                                  ACC_CHROMA_OFF};
-static const acc_style_t HELD = {"HELD", 8, 2, &BASIC_BASS, "10000000", 0, {0, 0, 0, 0}, ACC_CHROMA_OFF};
+static const acc_style_t BASIC = {"BASIC", 8, 2, &BASIC_BASS, "00100010", 1, ACC_CHROMA_OFF,
+                                  {{0, "10001000"}, {1, "00100010"}, {2, "11111111"}},
+                                  {{{7, "22220000"}, {8, "00001111"}}, {{9, "10101010"}}}};
+static const acc_style_t HELD = {"HELD", 8, 2, &BASIC_BASS, "10000000", 0, ACC_CHROMA_OFF, {{0, 0}}, {{{0, 0}}}};
 /* a bar of four beats in sixteenths, a bass of four hits a bar against five roles; one in triplets */
 static const acc_role_t FIVE[5] = {{ACC_CHORD, 0, 0}, {ACC_CHORD, 1, 0}, {ACC_CHORD, 2, 0}, {ACC_CHORD, 1, 0}, {ACC_SCALE, 1, 0}};
 static const acc_bass_t FIVE_BASS = {"FIVE", 1, "1111", FIVE, 5, 0, 0, 0};
 static const acc_bass_t ROOTS = {"ROOTS", 4, "2000100010001000", BASIC_ROLES, 1, 0, 0, 0};
-static const acc_style_t SIXTEEN = {"SIXTEEN", 16, 4, &ROOTS, "1000000000000000", 0, {"100", 0, 0, 0}, ACC_CHROMA_OFF};
+static const acc_style_t SIXTEEN = {"SIXTEEN", 16, 4, &ROOTS, "1000000000000000", 0, ACC_CHROMA_OFF, {{0, "100"}}, {{{0, 0}}}};
 static const acc_bass_t TRIP_ROOTS = {"TRIP", 3, "200100100100", BASIC_ROLES, 1, 0, 0, 0};
-static const acc_style_t TRIPLETS = {"TRIPLETS", 12, 3, &TRIP_ROOTS, "100000000000", 0, {0, 0, 0, 0}, ACC_CHROMA_OFF};
+static const acc_style_t TRIPLETS = {"TRIPLETS", 12, 3, &TRIP_ROOTS, "100000000000", 0, ACC_CHROMA_OFF, {{0, 0}}, {{{0, 0}}}};
 static const acc_bass_t WALK = {"WALK", 0, 0, 0, 0, 0, 1, 0};
 static const acc_pat_t PAT8 = {"8", 2, "10000000"}, PAT16 = {"16", 4, "1001001000101000"}, PAT3 = {"3", 3, "100"},
                        PATB = {"B", 1, "01"};
@@ -532,7 +535,7 @@ int main(void)
         CHECK("four bars: 3", bass_on_at(2), 43);
         CHECK("four bars: 4", bass_on_at(3), 48);
         CHECK("four bars: 5", bass_on_at(4), 43);
-        CHECK("four bars: the style went round four times", a.step, 0);
+        CHECK("four bars: the style went round four times", a.pos[0], 0);
         acc_step(&a);
         CHECK("four bars: round again from the bottom note", bass_on_at(5), 36);
         /* stopped in the middle and started: from the first note */
@@ -601,6 +604,167 @@ int main(void)
                 }
         }
         CHECK("the DROP lines", ncont, 20);
+    }
+
+    /* the layers apart: each keeps its own place, and all of them together is acc_step */
+    {
+        int drums = 0, basses = 0;
+        nlog = 0;
+        acc_init(&a, &BASIC, emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        for (i = 0; i < 40; i++) {       /* five bars of the drums in the time of four of the rest */
+            acc_step_layers(&a, ACC_L_DRUM);
+            if (i < 32)
+                acc_step_layers(&a, ACC_L_BASS | ACC_L_CHORD);
+        }
+        for (i = 0; i < nlog; i++) {
+            drums += log_[i].part == ACC_PART_DRUM && log_[i].on && log_[i].note == 0;
+            basses += log_[i].part == ACC_PART_BASS && log_[i].on;
+        }
+        CHECK("drums: five bars of kicks", drums, 10);
+        CHECK("drums: back at the bar's first step", a.pos[2], 0);
+        CHECK("bass: four bars", a.cnt[0], 32);
+        CHECK("bass: its own notes", basses > 0, 1);
+        CHECK("chords: four bars", a.cnt[1], 32);
+        acc_stop(&a);
+        CHECK("stop: every layer at the start", a.cnt[0] + a.cnt[1] + a.cnt[2] + a.pos[2], 0);
+    }
+
+    /* a fill-in: the rest of this bar; in the bar's last beat, the whole of the next; the two fills in turn */
+    {
+        int f7 = 0, f8 = 0, own = 0, f9 = 0, bass = 0;
+        nlog = 0;
+        acc_init(&a, &BASIC, emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        acc_step(&a);
+        acc_step(&a);                    /* two steps of the bar are played */
+        acc_fill(&a);
+        nlog = 0;
+        for (i = 2; i < 8; i++)
+            acc_step(&a);
+        for (i = 0; i < nlog; i++) {
+            f7 += log_[i].part == ACC_PART_DRUM && log_[i].on && log_[i].note == 7;
+            f8 += log_[i].part == ACC_PART_DRUM && log_[i].on && log_[i].note == 8;
+            own += log_[i].part == ACC_PART_DRUM && log_[i].on && log_[i].note < 3;
+            bass += log_[i].part == ACC_PART_BASS && log_[i].on;
+        }
+        CHECK("fill: the rest of its first row", f7, 2);
+        CHECK("fill: its second row", f8, 4);
+        CHECK("fill: the style's own drums wait", own, 0);
+        CHECK("fill: the bass plays on", bass > 0, 1);
+        nlog = 0;
+        acc_step(&a);                    /* the next bar's first step: the drums' own again */
+        CHECK("fill: over at the bar line", on_at(ACC_PART_DRUM, 0), 0);
+        CHECK("fill: none now", a.fill, 0);
+        for (i = 1; i < 7; i++)
+            acc_step(&a);
+        acc_fill(&a);                    /* in the last beat (step 6 of 8, two steps a beat) */
+        nlog = 0;
+        acc_step(&a);
+        for (i = 0; i < nlog; i++)
+            f9 += log_[i].part == ACC_PART_DRUM && log_[i].on && log_[i].note >= 7;
+        CHECK("fill in the last beat: this bar ends as it was", f9, 0);
+        nlog = 0;
+        for (i = 0; i < 8; i++)
+            acc_step(&a);
+        for (f9 = own = i = 0; i < nlog; i++) {
+            f9 += log_[i].part == ACC_PART_DRUM && log_[i].on && log_[i].note == 9;
+            own += log_[i].part == ACC_PART_DRUM && log_[i].on && log_[i].note < 9;
+        }
+        CHECK("fill in the last beat: the whole next bar, the second fill", f9, 4);
+        CHECK("fill in the last beat: nothing else", own, 0);
+        nlog = 0;
+        acc_step(&a);
+        CHECK("then the drums' own", on_at(ACC_PART_DRUM, 0), 0);
+        acc_stop(&a);
+        nlog = 0;
+        acc_init(&a, &HELD, emit, 0);    /* a style with no fill: nothing happens */
+        acc_fill(&a);
+        CHECK("no fill to play", a.fill, 0);
+    }
+
+    /* every style: its fills are a bar long on its grid, and every drum row is as long as the bar divides */
+    for (k = 0; k < ACC_NSTYLES; k++) {
+        const acc_style_t *s = &ACC_STYLES[k];
+        int r, f, ok = 1, rows = 0;
+        for (f = 0; f < ACC_FILLS; f++)
+            for (r = 0; r < ACC_DRUMS; r++)
+                if (s->fill[f][r].rhythm) {
+                    ok &= strlen(s->fill[f][r].rhythm) == s->steps;
+                    rows++;
+                }
+        for (r = 0; r < ACC_DRUMS; r++)
+            if (s->drum[r].rhythm)
+                ok &= s->steps % strlen(s->drum[r].rhythm) == 0;
+        CHECK(s->name, ok && rows > 0 && s->fill[0][0].rhythm != 0, 1);
+    }
+
+    /* the clock at a ratio: fed the same frames, the second count has n beats to the clock's m, and their bars'
+     * first ticks fall in the same block, however long it runs and whatever the tempo and the block */
+    {
+        static const uint8_t RATIO[][2] = {{1, 2}, {2, 3}, {3, 4}, {4, 5}, {7, 8}, {1, 1}, {8, 7}, {5, 4}, {4, 3},
+                                           {3, 2}, {5, 3}, {7, 4}, {2, 1}};
+        static const uint16_t BPM[] = {600, 1200, 1337, 2999};
+        static const uint16_t BLOCK[] = {256, 64, 97};
+        unsigned q, bi, ki;
+        for (q = 0; q < sizeof RATIO / sizeof RATIO[0]; q++)
+            for (bi = 0; bi < 4; bi++)
+                for (ki = 0; ki < 3; ki++) {
+                    clk_t c;
+                    clk_rate_t r;
+                    uint32_t n = RATIO[q][0], m = RATIO[q][1], t, tp, meets = 0, apart = 0;
+                    clk_start(&c);
+                    clk_rate_start(&r, n, m);
+                    while (c.tick < 24u * m * 40u + 1u) {
+                        uint32_t fb = BLOCK[ki], fp = BLOCK[ki];
+                        int base = -1, poly = -1;
+                        while (clk_advance(&c, fb, BPM[bi], &t)) {
+                            fb = 0;
+                            if (t % (24u * m) == 0)
+                                base = (int)(t / (24u * m));
+                        }
+                        while (clk_rate_advance(&r, fp, BPM[bi], &tp)) {
+                            fp = 0;
+                            if (tp % (24u * n) == 0)
+                                poly = (int)(tp / (24u * n));
+                        }
+                        meets += base >= 0 && base == poly;
+                        apart += base != poly;
+                    }
+                    CHECK("ratio: they meet every m beats", meets, 41);
+                    CHECK("ratio: and never apart", apart, 0);
+                }
+        {   /* set together in the middle of a run: the same from there */
+            clk_t c;
+            clk_rate_t r;
+            uint32_t t, tp, fb, fp, apart = 0, meets = 0;
+            clk_start(&c);
+            clk_rate_start(&r, 1, 1);
+            for (i = 0; i < 20000; i++) {
+                int base = -1, poly = -1;
+                fb = fp = 256;
+                while (clk_advance(&c, fb, 1234, &t)) {
+                    fb = 0;
+                    if (t == 96) {
+                        clk_rate_sync(&r, &c, 5, 4);
+                        fp = 0;
+                    }
+                    if (t >= 96 && (t - 96) % 96 == 0)
+                        base = (int)((t - 96) / 96);
+                }
+                while (clk_rate_advance(&r, fp, 1234, &tp)) {
+                    fp = 0;
+                    if (c.tick > 96 && tp % 120 == 0)
+                        poly = (int)(tp / 120);
+                }
+                if (c.tick > 96) {
+                    meets += base >= 0 && base == poly;
+                    apart += base != poly;
+                }
+            }
+            CHECK("ratio set in the middle: they meet", meets > 20, 1);
+            CHECK("ratio set in the middle: never apart", apart, 0);
+        }
     }
 
     printf(fails ? "accomp: %d check(s) failed\n" : "accomp: all checks passed\n", fails);

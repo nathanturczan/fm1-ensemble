@@ -9,6 +9,7 @@
 #include "sa/sa_synth.h"
 #include "accomp/accomp.h"
 #include "clock.h"
+#include "drums.h"
 
 /* ------------------------------------------------------- harmonic state --- */
 /* Control changes on MIDI channel 16 (docs/PROTOCOL.md): eight values, then a commit carrying their checksum.
@@ -189,7 +190,7 @@ enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_N };
 static const char *const SRC_NAME[SRC_N] = {"SCALE", "CHORD"};
 static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "STACK WHITE"};
 
-#define SET_MAGIC 0x454E5335u            /* "ENS5" */
+#define SET_MAGIC 0x454E5336u            /* "ENS6" */
 typedef struct {
     uint32_t magic;
     int8_t octave;                       /* -2 .. +2 */
@@ -211,6 +212,9 @@ typedef struct {
     uint8_t acc_bsound, acc_csound;      /* the bass's and the chords' sound: 0 the style's own, else a sound + 1 */
     uint8_t acc_boct;                    /* the bass's octave, 0..3 (PLAY held, K2): ACC_BASS_LO */
     uint8_t acc_move;                    /* a contour bass's steps: ACC_MOVE_* (SEQ's page, ALGO) */
+    uint8_t acc_dlevel;                  /* the drums' level beside the rest of the accompaniment, 0..125, 100 as made */
+    uint8_t acc_ratio;                   /* the polyrhythm: POLY[] (PLAY held, K3); POLY_ONE: none */
+    uint8_t acc_ptgt;                    /* .. and what it is over: PT_* (PLAY held, K4) */
 } settings_t;
 static settings_t set;
 static uint8_t set_dirty;
@@ -598,6 +602,26 @@ static void ev_push(int32_t note, uint32_t vel)   /* main loop */
 /* One clock (clock.h) for everything that keeps time: the accompaniment, the arp, PLAY's light (beat_run, below). */
 static clk_t clk;
 static volatile uint32_t clk_beat_at;    /* plat_ms() at the last beat: PLAY's light */
+/* A polyrhythm: some of what keeps time goes at a ratio of the beat, n of its beats in the time of m of the
+ * host's (clock.h, clk_rate_t: whole numbers, so the two meet again exactly every m beats). Slower to faster. What
+ * goes at the ratio: the drums; the drums and the chords; the bass; or the whole accompaniment and the arp, against
+ * the host's tempo. A change of either waits for the next bar of the host's beat, and every layer starts its
+ * pattern again there, together. */
+static const uint8_t POLY[][2] = {{1, 2}, {2, 3}, {3, 4}, {4, 5}, {7, 8}, {1, 1}, {8, 7}, {5, 4}, {4, 3}, {3, 2},
+                                  {5, 3}, {7, 4}, {2, 1}};
+#define NPOLY (sizeof POLY / sizeof POLY[0])
+#define POLY_ONE 5u                      /* 1/1 */
+enum { PT_DRUMS, PT_DRUMS_CHORDS, PT_BASS, PT_ALL, PT_N };
+static clk_rate_t poly;
+static volatile uint8_t poly_want = POLY_ONE, ptgt_want;   /* main loop: set.acc_ratio, set.acc_ptgt */
+static uint8_t poly_now = POLY_ONE, ptgt_now;              /* in effect */
+static uint32_t poly_from;               /* the clock's tick the count at the ratio was set at (the tests) */
+
+static uint32_t poly_layers(void)        /* the accompaniment's layers that go at the ratio */
+{
+    static const uint8_t L[PT_N] = {ACC_L_DRUM, ACC_L_DRUM | ACC_L_CHORD, ACC_L_BASS, ACC_L_ALL};
+    return poly_now == POLY_ONE ? 0u : L[ptgt_now % PT_N];
+}
 static uint32_t arp_on_step, arp_off_step;   /* (the tests) */
 static uint8_t acc_running;              /* the accompaniment sounds (below) */
 
@@ -686,14 +710,15 @@ extern const acc_pat_t ACC_CHORD_PATS[];
 extern const unsigned ACC_NCHORD_PATS;
 extern const acc_bass_t ACC_BASSES[];    /* [0] stands for the style's own */
 extern const unsigned ACC_NBASSES;
-/* a style's sounds: the bass and the chords of saadet's voices (sa_synth_rom_name), and the fourth drum */
-static const struct { uint8_t bass, chords, perc; } ACC_SOUND[] = {
-    {14, 6, SA_DRUM_TOM}, {2, 0, SA_DRUM_CLAVE}, {2, 10, SA_DRUM_TOM}, {2, 0, SA_DRUM_TOM},
-    {14, 5, SA_DRUM_TOM}};
-_Static_assert(sizeof ACC_SOUND / sizeof ACC_SOUND[0] == 5, "a row of ACC_SOUND for every style of ACC_STYLES");
+/* a style's sounds: the bass and the chords of saadet's voices (sa_synth_rom_name) */
+static const struct { uint8_t bass, chords; } ACC_SOUND[] = {
+    {14, 6}, {2, 0}, {2, 10}, {2, 0}, {14, 5},          /* ROCK, BOSSA NOVA, WALTZ, SWING, DANCE */
+    {2, 0}, {14, 5}, {2, 0}, {2, 0},                    /* POPS, DISCO, 16 BEAT, SLOW ROCK */
+    {2, 10}, {2, 7}, {2, 4}, {2, 0}};                   /* SAMBA, TANGO, BEGUINE, LATIN SWING */
+#define ACC_NSOUND (sizeof ACC_SOUND / sizeof ACC_SOUND[0])   /* (app_init checks it against ACC_NSTYLES) */
 /* The parts beside each other, % of the level set: the bass in front (the FM-1's small speaker gives little of it),
  * the chords under it, the drums under the kick. By reckoning, not yet by ear. */
-static const uint8_t ACC_TRIM[SA_PARTS] = {0, 125, 60, 105, 75, 40, 60};
+static const uint8_t ACC_TRIM[SA_PARTS] = {0, 125, 60};   /* (the drums' own levels: drums.c) */
 /* The bass's register, by the octave set (settings acc_boct, PLAY held with K2): its bottom note is the lowest of its
  * pitch class at or above this. saadet's two bass voices (SOLID BASS, SAW BASS) have their carriers at half the
  * note's frequency: they sound an octave under the note played (no voice here has a transpose; measured: note 48
@@ -709,15 +734,21 @@ static volatile uint8_t acc_bass_want, acc_chroma_want, acc_boct_want;   /* the 
 static volatile uint8_t acc_bottom_want, acc_bottom_seq;          /* the bottom note chosen: 0 none, else the note + 1 */
 static uint32_t acc_bass_ons;            /* bass notes sounded (the tests) */
 static int acc_rise[2], acc_bass_min = 128;   /* (the tests: accchordrise, accbassrise) */
-static uint8_t acc_style_now = 0xFF, acc_bottom_done, acc_drum[SA_NKIT];
+static uint8_t acc_style_now = 0xFF, acc_bottom_done;
+static volatile uint8_t acc_fill_seq;    /* main loop: REC asked for a fill-in */
+static uint8_t acc_fill_done;
+static uint32_t acc_lsteps[3];           /* each layer's steps (the tests) */
 static uint32_t acc_hs_seq, acc_steps;
 
 static void acc_emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_t on)
 {
-    uint32_t p = part == ACC_PART_BASS ? SA_BASS : part == ACC_PART_CHORD ? SA_CHORDS : SA_DRUMS + note % SA_NKIT;
+    uint32_t p = part == ACC_PART_BASS ? SA_BASS : SA_CHORDS;
     (void)user;
-    if (part == ACC_PART_DRUM)
-        note = (uint8_t)sa_synth_drum_note(acc_drum[note % SA_NKIT]);
+    if (part == ACC_PART_DRUM) {         /* the drums are the drum synth's (a style's row names its drum) */
+        if (on)
+            dr_hit(note, vel);
+        return;
+    }
     if (on && part == ACC_PART_BASS) {
         acc_bass_ons++;
         if (note < acc_bass_min)
@@ -744,15 +775,9 @@ static void part_sound(uint32_t part, uint32_t pick, uint32_t own)   /* main loo
 
 static void acc_sounds(uint32_t k)       /* main loop: style k's voices on the parts (the render takes them up) */
 {
-    uint32_t i;
-    acc_drum[0] = SA_DRUM_KICK;
-    acc_drum[1] = SA_DRUM_SNARE;
-    acc_drum[2] = SA_DRUM_HAT;
-    acc_drum[3] = ACC_SOUND[k].perc;
+    k %= ACC_NSOUND;
     part_sound(SA_BASS, set.acc_bsound, ACC_SOUND[k].bass);
     part_sound(SA_CHORDS, set.acc_csound, ACC_SOUND[k].chords);
-    for (i = 0; i < SA_NKIT; i++)
-        sa_synth_part_load_drum(SA_DRUMS + i, acc_drum[i]);
 }
 
 static void acc_levels(void)             /* main loop */
@@ -760,6 +785,7 @@ static void acc_levels(void)             /* main loop */
     uint32_t p;
     for (p = 1; p < SA_PARTS; p++)
         sa_synth_part_level(p, (uint32_t)set.acc_level * ACC_TRIM[p] / 100u);
+    dr_kit_level((uint32_t)set.acc_level * set.acc_dlevel / 100u);
 }
 
 static void acc_harmony(void)            /* audio interrupt: the ensemble's harmony as the engine takes it */
@@ -807,6 +833,7 @@ static int acc_ready(void)               /* audio interrupt */
             acc_stop(&acc);
             acc_running = 0;
         }
+        acc_fill_done = acc_fill_seq;
         return 0;
     }
     if (!acc_running) {                      /* PLAY: the bar starts now */
@@ -823,31 +850,69 @@ static int acc_ready(void)               /* audio interrupt */
         acc_bottom_done = acc_bottom_seq;
         acc_set_bottom(&acc, (int)acc_bottom_want - 1);
     }
+    if (acc_fill_done != acc_fill_seq) {
+        acc_fill_done = acc_fill_seq;
+        acc_fill(&acc);
+    }
     return (int)start;
 }
 
-static int acc_tick(uint32_t t)          /* audio interrupt, a tick of the beat clock: 1 when a step sounded */
+/* A tick of the beat clock, or of its count at the ratio, for the layers that go by it: 1 when a step sounded. */
+static int acc_tick(uint32_t t, uint32_t layers)   /* audio interrupt */
 {
-    if (!acc_running || t % (CLK_PPQ / acc.style->steps_per_beat))
+    if (!acc_running || !layers || t % (CLK_PPQ / acc.style->steps_per_beat))
         return 0;
-    acc_step(&acc);
-    acc_steps++;
+    acc_step_layers(&acc, layers);
+    if (layers & ACC_L_BASS)
+        acc_steps++;
+    acc_lsteps[0] += layers & ACC_L_BASS ? 1u : 0u;
+    acc_lsteps[1] += layers & ACC_L_CHORD ? 1u : 0u;
+    acc_lsteps[2] += layers & ACC_L_DRUM ? 1u : 0u;
     return 1;
 }
 
 /* The beat: the clock is advanced by a block of audio, and what steps from it is stepped. Tick 0 is a bar's first:
- * PLAY (or another style) starts the clock, and so does the arp when it starts with no accompaniment running. */
+ * PLAY (or another style) starts the clock, and so does the arp when it starts with no accompaniment running. The
+ * count at the ratio (above) is fed the same frames; what goes by it is stepped from its ticks. */
 static void beat_run(uint32_t n)         /* audio interrupt */
 {
-    uint32_t t;
+    uint32_t t, bpm = hs_bpm10 ? hs_bpm10 : 1200u, fb = n, fp = n, bar;
     int start = acc_ready(), arp = arp_ready();
-    if (start || (arp && !acc_running))
+    if (start || (arp && !acc_running)) {
         clk_start(&clk);
-    if (!clk_advance(&clk, n, hs_bpm10 ? hs_bpm10 : 1200u, &t))
-        return;
-    if (t % CLK_PPQ == 0)
-        clk_beat_at = plat_ms();
-    arp_tick(t, acc_tick(t));
+        poly_now = (uint8_t)(poly_want % NPOLY);
+        ptgt_now = (uint8_t)(ptgt_want % PT_N);
+        clk_rate_start(&poly, POLY[poly_now][0], POLY[poly_now][1]);
+        poly_from = 0;
+    }
+    bar = CLK_PPQ * acc.style->steps / acc.style->steps_per_beat;
+    while (clk_advance(&clk, fb, bpm, &t)) {
+        fb = 0;
+        if (t % CLK_PPQ == 0)
+            clk_beat_at = plat_ms();
+        if ((poly_now != poly_want % NPOLY || ptgt_now != ptgt_want % PT_N) && t % bar == 0) {
+            /* another ratio, or over something else: from this bar line, every layer from its first step */
+            poly_now = (uint8_t)(poly_want % NPOLY);
+            ptgt_now = (uint8_t)(ptgt_want % PT_N);
+            clk_rate_sync(&poly, &clk, POLY[poly_now][0], POLY[poly_now][1]);
+            fp = 0;
+            poly_from = t;
+            if (acc_running)
+                acc_stop(&acc);
+        }
+        {
+            int stepped = acc_tick(t, ACC_L_ALL & ~poly_layers());
+            if (poly_layers() != ACC_L_ALL)
+                arp_tick(t, stepped);
+        }
+    }
+    while (clk_rate_advance(&poly, fp, bpm, &t)) {
+        int stepped;
+        fp = 0;
+        stepped = acc_tick(t, poly_layers());
+        if (poly_layers() == ACC_L_ALL)
+            arp_tick(t, stepped);
+    }
 }
 
 static void midi_in(void)                /* audio interrupt */
@@ -868,8 +933,12 @@ static void midi_in(void)                /* audio interrupt */
             hs_rx_from = (uint8_t)plat_midi_in_from();
             hs_cc(d1, d2);
         }
+        else if ((st & 0xEFu) == 0x89u) {    /* channel 10: the drum synth, by General MIDI's notes */
+            if ((st & 0xF0u) == 0x90u && d2 && dr_of_gm(d1) >= 0)
+                dr_hit((uint32_t)dr_of_gm(d1), d2);
+        }
         else if ((st & 0x0Fu) >= 1u && (st & 0x0Fu) < SA_PARTS && ((st & 0xE0u) == 0x80u)) {
-            /* channels 2 to 7: the bass, the chords and the four drums, as sent (not mapped, not passed on) */
+            /* channels 2 and 3: the bass and the chords, as sent (not mapped, not passed on) */
             if ((st & 0xF0u) == 0x90u && d2)
                 sa_synth_part_note_on(st & 0x0Fu, d1, d2);
             else
@@ -902,6 +971,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     sa_synth_render_mono(snd_mono, n);
+    dr_render(snd_mono, n);
     for (i = 0; i < n; i++) {
         float y = (float)snd_mono[i] * g, a = y < 0.0f ? -y : y;
         if (a > 0.8f) {
@@ -941,19 +1011,24 @@ static void settings_defaults(void)
     set.acc_bsound = set.acc_csound = 0;
     set.acc_boct = 1;
     set.acc_move = ACC_MOVE_MIXED;
+    set.acc_dlevel = 100;
+    set.acc_ratio = POLY_ONE;
+    set.acc_ptgt = PT_DRUMS;
 }
 
 void app_init(void)
 {
     uint32_t i;
     sa_synth_init();
+    dr_init();
     for (i = 0; i < NACT; i++)
         act[i].orig = -1;
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || set.magic != SET_MAGIC
         || set.octave < -2 || set.octave > 2 || set.source >= SRC_N || set.fix >= FIX_N || set.interrupt > 1u
         || set.ble_off > 1u || set.chord_name > 1u || set.arp_rate > 3u || set.arp_oct < 1u || set.arp_oct > 3u || set.mono > 1u || set.glide > 99u
         || set.acc_style >= ACC_NSTYLES || set.acc_pat >= ACC_NCHORD_PATS || set.acc_level > 127u
-        || set.acc_bass >= ACC_NBASSES || set.acc_chroma > 3u || set.acc_boct >= ACC_NBOCT || set.acc_move > 2u)
+        || set.acc_bass >= ACC_NBASSES || set.acc_chroma > 3u || set.acc_boct >= ACC_NBOCT || set.acc_move > 2u
+        || set.acc_dlevel > 125u || set.acc_ratio >= NPOLY || set.acc_ptgt >= PT_N)
         settings_defaults();
     bank_have = plat_store_load(OBJ_BANK_A, bank, 2048) == 2048 && plat_store_load(OBJ_BANK_B, bank + 2048, 2048) == 2048;
     if (set.sound >= NSOUND)
@@ -965,12 +1040,15 @@ void app_init(void)
     if (set.acc_csound > NSOUND)
         set.acc_csound = 0;
     clk_start(&clk);
+    clk_rate_start(&poly, 1, 1);
     acc_style_want = set.acc_style;
     acc_pat_want = set.acc_pat;
     acc_bass_want = set.acc_bass;
     acc_chroma_want = set.acc_chroma;
     acc_boct_want = set.acc_boct;
     acc_move_want = set.acc_move;
+    poly_want = set.acc_ratio;
+    ptgt_want = set.acc_ptgt;
     acc_sounds(set.acc_style);
     acc_levels();
 }
@@ -1019,7 +1097,8 @@ static struct {
     uint8_t arp_latch;
     uint8_t arp_held, arp_used;          /* ARP is down; a knob was turned under it (so letting go changes nothing) */
     uint8_t play_held, play_used;        /* PLAY the same: K1 under it is the accompaniment's level */
-    uint8_t acc_part;                    /* SEQ's page: the part PRESET sets the sound of there, 0 the bass, 1 the chords */
+    uint8_t acc_part;                    /* SEQ's page: what PRESET sets there: 0 the bass's sound, 1 the chords', 2 the
+                                          * drums' level */
     int8_t bottom_key;                   /* the key that chose the bottom note, or -1 */
     uint32_t alive, alive_at;            /* hs_alive as last seen, and when it last moved */
     uint8_t lost;                        /* a host was there and has sent nothing for HOST_LOST_MS */
@@ -1412,6 +1491,10 @@ static void step_setting(uint8_t *v, int32_t e, uint32_t n, const char *what, co
 
 static const char *const ACC_CHROMA_NAME[4] = {"STYLE'S OWN", "OFF", "LIGHT", "FULL"};
 static const char *const ACC_MOVE_NAME[3] = {"MIXED", "CHORD", "SCALE"};
+static const char *const ACC_PART_NAME[3] = {"BASS SOUND", "CHORD SOUND", "DRUM LEVEL"};
+static const char *const POLY_NAME[NPOLY] = {"1/2", "2/3", "3/4", "4/5", "7/8", "1/1", "8/7", "5/4", "4/3", "3/2", "5/3",
+                                             "7/4", "2/1"};
+static const char *const PT_NAME[PT_N] = {"DRUMS", "DRUMS+CHORDS", "BASS", "ALL+ARP"};
 
 static int acc_bass_fits(uint32_t style)   /* the bass line chosen goes on that style (else the style's own plays) */
 {
@@ -1552,14 +1635,16 @@ static void input(void)
         } else if (k == B_PLAY) {            /* acts when let go: held, K1 sets the accompaniment's level */
             ui.play_held = 1;
             ui.play_used = 0;
-        } else if (k == B_SEQ) {             /* SEQ: the styles; SEQ again takes the one under the cursor */
+        } else if (k == B_SEQ) {             /* SEQ: the accompaniment's page (SELECT there is the style); again: back */
             if (ui.page != PG_STYLES) {
                 ui.page = PG_STYLES;
                 ui.pick = set.acc_style;
             } else {
-                style_take(ui.pick);
                 ui.page = 0;
             }
+        } else if (k == B_REC && acc_want) { /* REC with the accompaniment playing: a fill-in */
+            acc_fill_seq++;
+            app_say("FILL", ACC_STYLES[set.acc_style].name);
         } else if (k == B_REC && FM1B_BLE) {
             ui.rec_t = plat_ms();
         } else if (k == B_SEL) {             /* SEL: the ensembles; SEL again follows the one under the cursor */
@@ -1643,6 +1728,18 @@ static void input(void)
             acc_boct_want = set.acc_boct;
             changed();
             app_say("BASS OCTAVE", OCT[set.acc_boct]);
+        } else if (ui.play_held && k == EN_K3) {   /* PLAY held, K3: the polyrhythm, slower to faster */
+            ui.play_used = 1;
+            set.acc_ratio = (uint8_t)clamp((int32_t)set.acc_ratio + (e > 0 ? 1 : -1), 0, (int32_t)NPOLY - 1);
+            poly_want = set.acc_ratio;
+            changed();
+            app_say(PT_NAME[set.acc_ptgt % PT_N], POLY_NAME[set.acc_ratio]);
+        } else if (ui.play_held && k == EN_K4) {   /* PLAY held, K4: what it is over */
+            ui.play_used = 1;
+            set.acc_ptgt = (uint8_t)((set.acc_ptgt + (e > 0 ? 1u : PT_N - 1u)) % PT_N);
+            ptgt_want = set.acc_ptgt;
+            changed();
+            app_say("POLYRHYTHM OF", PT_NAME[set.acc_ptgt]);
         } else if (ui.page == PG_STYLES && k == EN_K1) {   /* the styles' page, K1: the chord pattern */
             set.acc_pat = (uint8_t)((set.acc_pat + (e > 0 ? 1u : ACC_NCHORD_PATS - 1u)) % ACC_NCHORD_PATS);
             acc_pat_want = set.acc_pat;
@@ -1669,10 +1766,17 @@ static void input(void)
             changed();
             app_say("BASS MOVES BY", ACC_MOVE_NAME[set.acc_move]);
         } else if (ui.page == PG_STYLES && k == EN_K4) {   /* K4: the part PRESET sets the sound of */
-            ui.acc_part = (uint8_t)!ui.acc_part;
+            ui.acc_part = (uint8_t)((ui.acc_part + (e > 0 ? 1u : 2u)) % 3u);
             ui.redraw = 1;
-            app_say("PRESET SETS", ui.acc_part ? "CHORD SOUND" : "BASS SOUND");
-        } else if (ui.page == PG_STYLES && k == EN_PRESET) {   /* PRESET there: that part's sound (the player's stays) */
+            app_say("PRESET SETS", ACC_PART_NAME[ui.acc_part]);
+        } else if (ui.page == PG_STYLES && k == EN_PRESET && ui.acc_part == 2u) {   /* PRESET there: the drums' level */
+            char t[8];
+            set.acc_dlevel = (uint8_t)clamp((int32_t)set.acc_dlevel + clamp(e, -4, 4) * 5, 0, 125);
+            acc_levels();
+            changed();
+            int_text(set.acc_dlevel, t);
+            app_say("DRUM LEVEL", t);
+        } else if (ui.page == PG_STYLES && k == EN_PRESET) {   /* .. or that part's sound (the player's stays) */
             uint8_t *v = ui.acc_part ? &set.acc_csound : &set.acc_bsound;
             char name[11];
             *v = (uint8_t)((*v + (e > 0 ? 1u : NSOUND)) % (NSOUND + 1u));
@@ -1708,8 +1812,10 @@ static void input(void)
         } else if (k == EN_SELECT) {         /* SELECT: the cursor in the list of ensembles */
             if (ui.page == PG_ROOMS && rl_n)
                 ui.pick = (uint8_t)(((int32_t)(ui.pick + 8u * rl_n) + clamp(e, -8, 8)) % (int32_t)rl_n);
-            else if (ui.page == PG_STYLES)
+            else if (ui.page == PG_STYLES) {     /* the style, at once (it starts from its first bar) */
                 ui.pick = (uint8_t)(((int32_t)(ui.pick + 8u * ACC_NSTYLES) + clamp(e, -8, 8)) % (int32_t)ACC_NSTYLES);
+                style_take(ui.pick);
+            }
             ui.redraw = 1;
         } else if (k == EN_K1) {             /* K1: scale or chord */
             step_setting(&set.source, e, SRC_N, "SOURCE", SRC_NAME);
@@ -1764,8 +1870,11 @@ static void draw(void)
             int32_t x = cv_text(10, 6, &FONT_B, ui.page == PG_ROOMS ? "ENSEMBLES" : ui.page == PG_ENV ? "ENVELOPE"
                     : ui.page == PG_LFO ? "LFO" : ui.page == PG_EDIT ? "EDIT" : ui.page == PG_STYLES ? "STYLES"
                     : n ? room : APP_NAME, C_WHITE);
-            if (acc_want && ui.page != PG_STYLES && x <= 124)   /* PLAY running: the style, where the title leaves room */
-                cv_text(x + 8, 9, &FONT_XS, ACC_STYLES[set.acc_style].name, C_GRAY);
+            if (acc_want && ui.page != PG_STYLES && x <= 124) {   /* PLAY running: the style, where the title leaves room, */
+                x = cv_text(x + 8, 9, &FONT_XS, ACC_STYLES[set.acc_style].name, C_GRAY);   /* and a polyrhythm */
+                if (set.acc_ratio != POLY_ONE && x <= 160)
+                    cv_text(x + 6, 9, &FONT_XS, POLY_NAME[set.acc_ratio % NPOLY], C_GRAY);
+            }
         }
         cv_text(200, 3, &FONT_XS, !hs_alive ? "SOLO" : ui.lost ? "LOST" : hs_from & TO_USB ? "USB" : hs_from & TO_BLE ? "BLE" : "TRS",
                 hs_alive && !ui.lost ? C_WHITE : C_DIM);
@@ -1778,53 +1887,71 @@ static void draw(void)
     }
     cv_blit(0, 0);
     cv_begin(240, 132, C_BLACK);
-    if (ui.page == PG_STYLES) {          /* the accompaniment's styles: SELECT moves, SEQ takes, HOME leaves */
-        /* the style under SELECT in a bar across the top (its place in the list, and NOW on the one playing); then
-         * what K1 to K4 and PRESET set there, a line each; then the two sounds, the one PRESET sets marked */
+    if (ui.page == PG_STYLES) {          /* the accompaniment: SELECT is the style, at once; SEQ or HOME leaves */
+        /* the style in a bar across the top, with its place in the list; then a line for each control, named by
+         * the knob that sets it: K1 to K3 and ALGO, K4 (what PRESET sets) over the three things it chooses among,
+         * and what the knobs do with PLAY held */
         static const char *const OCT[ACC_NBOCT] = {"LOW", "MID", "HIGH", "TOP"};
-        char name[11], t[8];
+        char name[11], t[24];
         int fits = acc_bass_fits(ui.pick), pfits = acc_pat_fits(ui.pick);
         uint8_t ch = set.acc_chroma ? (uint8_t)(set.acc_chroma - 1u) : ACC_STYLES[ui.pick % ACC_NSTYLES].chroma;
         cv_rect(4, 1, 232, 20, C_WHITE);
         cv_text(10, 3, &FONT_B, ACC_STYLES[ui.pick % ACC_NSTYLES].name, C_BLACK);
-        t[0] = (char)('1' + ui.pick % 9u);
-        t[1] = '/';
-        t[2] = (char)('0' + ACC_NSTYLES % 10u);
-        t[3] = 0;
-        cv_text(ui.pick == set.acc_style ? 180 : 210, 6, &FONT_XS, t, C_BLACK);
-        if (ui.pick == set.acc_style)
-            cv_text(206, 6, &FONT_XS, "NOW", C_BLACK);
-        cv_text(10, 25, &FONT_XS, "K1", C_DIM);
-        cv_text(28, 25, &FONT_XS, "CHORDS", C_GRAY);
-        cv_text(84, 25, &FONT_XS, pfits ? ACC_CHORD_PATS[set.acc_pat].name : "(NO FIT) STYLE'S OWN", pfits ? C_WHITE : C_GRAY);
-        cv_text(10, 40, &FONT_XS, "K2", C_DIM);   /* the bass line large: the list is long */
-        cv_text(28, 40, &FONT_XS, "BASS", C_GRAY);
-        cv_text(84, 37, &FONT_B, fits ? ACC_BASSES[set.acc_bass].name : "(NO FIT) STYLE'S", fits ? C_WHITE : C_GRAY);
+        t[0] = 0;
+        text_cat(t, "SELECT ");
+        int_text((int32_t)ui.pick + 1, name);
+        text_cat(t, name);
+        text_cat(t, "/");
+        int_text((int32_t)ACC_NSTYLES, name);
+        text_cat(t, name);
+        cv_text(152, 6, &FONT_XS, t, C_BLACK);
+        cv_text(10, 24, &FONT_XS, "K1", C_DIM);
+        cv_text(28, 24, &FONT_XS, "CHORDS", C_GRAY);
+        cv_text(84, 24, &FONT_XS, pfits ? ACC_CHORD_PATS[set.acc_pat].name : "(NO FIT) STYLE'S OWN", pfits ? C_WHITE : C_GRAY);
+        cv_text(10, 36, &FONT_XS, "K2", C_DIM);
+        cv_text(28, 36, &FONT_XS, "BASS", C_GRAY);
+        cv_text(84, 36, &FONT_XS, fits ? ACC_BASSES[set.acc_bass].name : "(NO FIT) STYLE'S OWN", fits ? C_WHITE : C_GRAY);
         int_text((int32_t)set.acc_bass + 1, t);
-        cv_text(214, 40, &FONT_XS, t, C_DIM);
-        cv_text(10, 55, &FONT_XS, "K3", C_DIM);
-        cv_text(28, 55, &FONT_XS, "CHROMA", C_GRAY);
-        cv_text(84, 55, &FONT_XS, ACC_CHROMA_NAME[ch + 1u], C_WHITE);
-        if (!set.acc_chroma)
-            cv_text(124, 55, &FONT_XS, "(STYLE'S)", C_GRAY);
-        cv_text(10, 67, &FONT_XS, "K4", C_DIM);
-        cv_text(28, 67, &FONT_XS, "PRESET SETS THE", C_GRAY);
-        cv_text(138, 67, &FONT_XS, ui.acc_part ? "CHORD SOUND" : "BASS SOUND", C_WHITE);
+        cv_text(214, 36, &FONT_XS, t, C_DIM);
+        cv_text(10, 48, &FONT_XS, "K3", C_DIM);
+        cv_text(28, 48, &FONT_XS, "CHROMA", C_GRAY);
+        cv_text(84, 48, &FONT_XS, ACC_CHROMA_NAME[ch + 1u], set.acc_chroma ? C_WHITE : C_GRAY);   /* gray: the style's own */
+        cv_text(132, 48, &FONT_XS, "ALGO", C_DIM);   /* a contour bass (the DROP lines): what a step up or down is */
+        cv_text(164, 48, &FONT_XS, "DROP", C_GRAY);
+        cv_text(198, 48, &FONT_XS, ACC_MOVE_NAME[set.acc_move % 3u], C_WHITE);
+        cv_text(10, 60, &FONT_XS, "K4", C_DIM);
+        cv_text(28, 60, &FONT_XS, "PRESET SETS THE", C_GRAY);
+        cv_text(138, 60, &FONT_XS, ACC_PART_NAME[ui.acc_part % 3u], C_WHITE);
         acc_sound_name(0, name);
-        cv_text(10, 80, &FONT_XS, ui.acc_part ? " " : ">", C_WHITE);
-        cv_text(20, 80, &FONT_XS, "BASS", C_GRAY);
-        cv_text(64, 80, &FONT_XS, name, ui.acc_part ? C_GRAY : C_WHITE);
-        cv_text(138, 80, &FONT_XS, set.acc_bsound ? "" : "(STYLE'S)", C_GRAY);
-        cv_text(200, 80, &FONT_XS, OCT[set.acc_boct % ACC_NBOCT], C_GRAY);
+        cv_text(10, 72, &FONT_XS, ui.acc_part == 0u ? ">" : " ", C_WHITE);
+        cv_text(20, 72, &FONT_XS, "BASS", C_GRAY);
+        cv_text(64, 72, &FONT_XS, name, ui.acc_part == 0u ? C_WHITE : C_GRAY);
+        cv_text(138, 72, &FONT_XS, set.acc_bsound ? "" : "(STYLE'S)", C_GRAY);
         acc_sound_name(1, name);
-        cv_text(10, 92, &FONT_XS, ui.acc_part ? ">" : " ", C_WHITE);
-        cv_text(20, 92, &FONT_XS, "CHORD", C_GRAY);
-        cv_text(64, 92, &FONT_XS, name, ui.acc_part ? C_WHITE : C_GRAY);
-        cv_text(138, 92, &FONT_XS, set.acc_csound ? "" : "(STYLE'S)", C_GRAY);
-        cv_text(10, 105, &FONT_XS, "ALGO", C_DIM);   /* a contour bass (the DROP lines): what a step up or down is */
-        cv_text(44, 105, &FONT_XS, "DROP BASS MOVES BY", C_GRAY);
-        cv_text(168, 105, &FONT_XS, ACC_MOVE_NAME[set.acc_move % 3u], C_WHITE);
-        cv_text(10, 118, &FONT_XS, "PLAY+K1 level +K2 octave  SEQ take", C_GRAY);
+        cv_text(10, 84, &FONT_XS, ui.acc_part == 1u ? ">" : " ", C_WHITE);
+        cv_text(20, 84, &FONT_XS, "CHORD", C_GRAY);
+        cv_text(64, 84, &FONT_XS, name, ui.acc_part == 1u ? C_WHITE : C_GRAY);
+        cv_text(138, 84, &FONT_XS, set.acc_csound ? "" : "(STYLE'S)", C_GRAY);
+        cv_text(10, 96, &FONT_XS, ui.acc_part == 2u ? ">" : " ", C_WHITE);
+        cv_text(20, 96, &FONT_XS, "DRUMS", C_GRAY);
+        int_text(set.acc_dlevel, t);
+        cv_text(64, 96, &FONT_XS, t, ui.acc_part == 2u ? C_WHITE : C_GRAY);
+        cv_text(138, 96, &FONT_XS, "REC", C_DIM);
+        cv_text(164, 96, &FONT_XS, "FILL-IN", C_GRAY);
+        cv_text(10, 108, &FONT_XS, "PLAY+", C_DIM);   /* PLAY held: K1 the level, K2 the bass's octave */
+        cv_text(48, 108, &FONT_XS, "K1", C_DIM);
+        cv_text(66, 108, &FONT_XS, "LEVEL", C_GRAY);
+        int_text(set.acc_level, t);
+        cv_text(106, 108, &FONT_XS, t, C_WHITE);
+        cv_text(138, 108, &FONT_XS, "K2", C_DIM);
+        cv_text(156, 108, &FONT_XS, "BASS", C_GRAY);
+        cv_text(190, 108, &FONT_XS, OCT[set.acc_boct % ACC_NBOCT], C_WHITE);
+        cv_text(10, 120, &FONT_XS, "PLAY+", C_DIM);   /* .. K3 the polyrhythm, K4 what it is over */
+        cv_text(48, 120, &FONT_XS, "K3", C_DIM);
+        cv_text(66, 120, &FONT_XS, "POLY", C_GRAY);
+        cv_text(106, 120, &FONT_XS, POLY_NAME[set.acc_ratio % NPOLY], set.acc_ratio == POLY_ONE ? C_GRAY : C_WHITE);
+        cv_text(138, 120, &FONT_XS, "K4", C_DIM);
+        cv_text(156, 120, &FONT_XS, PT_NAME[set.acc_ptgt % PT_N], set.acc_ratio == POLY_ONE ? C_GRAY : C_WHITE);
     } else if (ui.page >= PG_ENV) {      /* a page of the voice: K1 to K4 over their four values */
         uint32_t j;
         char name[11];
@@ -2237,6 +2364,44 @@ int app_expect(const char *what, int *got)
         *got = ui.page;
     else if (!strcmp(what, "pick"))
         *got = ui.pick;
+    else if (!strcmp(what, "styles"))
+        *got = (int)ACC_NSTYLES;
+    else if (!strcmp(what, "stylesounds"))
+        *got = (int)ACC_NSOUND;          /* a row of ACC_SOUND for every style */
+    else if (!strcmp(what, "ratio"))
+        *got = set.acc_ratio;
+    else if (!strcmp(what, "rationow"))
+        *got = poly_now;                 /* the ratio in effect */
+    else if (!strcmp(what, "polytarget"))
+        *got = set.acc_ptgt;
+    else if (!strcmp(what, "polymeet")) {   /* the count at the ratio is where the clock's says it should be: 1 */
+        int32_t d = (int32_t)(poly.tick * POLY[poly_now][1]) - (int32_t)((clk.tick - poly_from) * POLY[poly_now][0]);
+        *got = d <= 16 && d >= -16;
+    }
+    else if (!strcmp(what, "basssteps"))
+        *got = (int)acc_lsteps[0];
+    else if (!strcmp(what, "chordsteps"))
+        *got = (int)acc_lsteps[1];
+    else if (!strcmp(what, "drumsteps"))
+        *got = (int)acc_lsteps[2];
+    else if (!strcmp(what, "stepsdiff"))
+        *got = (int)acc_lsteps[2] - (int)acc_lsteps[0];   /* the drums' steps less the bass's */
+    else if (!strcmp(what, "polyok")) {  /* the drums have had n steps to the bass's m, to within a step or two */
+        int32_t d = (int32_t)(acc_lsteps[2] * POLY[poly_now][1]) - (int32_t)(acc_lsteps[0] * POLY[poly_now][0]);
+        *got = acc_lsteps[0] > 16u && d <= 16 && d >= -16;
+    }
+    else if (!strcmp(what, "stepsreset"))
+        *got = (int)(acc_lsteps[0] = acc_lsteps[1] = acc_lsteps[2] = 0);
+    else if (!strcmp(what, "fill"))
+        *got = acc.fill;
+    else if (!strcmp(what, "fills"))
+        *got = acc.fill_i;               /* fill-ins played */
+    else if (!strcmp(what, "drumlevel"))
+        *got = set.acc_dlevel;
+    else if (!strcmp(what, "drums"))
+        *got = (int)dr_sounding();
+    else if (!strncmp(what, "hits", 4) && what[4] >= '0' && what[4] <= '9')
+        *got = (int)dr_hits((uint32_t)(what[4] - '0') * (what[5] ? 10u : 1u) + (what[5] ? (uint32_t)(what[5] - '0') : 0u));
     else if (!strcmp(what, "ensembles"))
         *got = rl_n;
     else if (!strcmp(what, "from"))

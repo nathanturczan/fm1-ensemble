@@ -217,7 +217,7 @@ static void drums_off(acc_t *a)
     uint8_t r;
     for (r = 0; r < ACC_DRUMS; r++)
         if (a->drum_on >> r & 1u)
-            a->emit(a->user, ACC_PART_DRUM, r, 0, 0);
+            a->emit(a->user, ACC_PART_DRUM, a->drum_note[r], 0, 0);
     a->drum_on = 0;
 }
 
@@ -319,8 +319,9 @@ void acc_stop(acc_t *a)
     bass_off(a);
     chord_off(a);
     drums_off(a);
-    a->step = 0;
-    a->tick = 0;
+    a->pos[0] = a->pos[1] = a->pos[2] = 0;
+    a->cnt[0] = a->cnt[1] = a->cnt[2] = 0;
+    a->fill = 0;
     a->bass_hits = 0;
     a->contour_i = 0;
     a->last_bass = a->walk_next = -1;
@@ -537,7 +538,17 @@ static void walk_plan(acc_t *a, unsigned from, const acc_harmony_t *now, const a
     }
 }
 
-void acc_step(acc_t *a)
+void acc_step(acc_t *a) { acc_step_layers(a, ACC_L_ALL); }
+
+void acc_fill(acc_t *a)
+{
+    const acc_style_t *s = a->style;
+    if (!s->fill[0][0].rhythm)
+        return;
+    a->fill = (uint8_t)(a->pos[2] == 0 || a->pos[2] + s->steps_per_beat >= s->steps ? 2 : 1);
+}
+
+void acc_step_layers(acc_t *a, unsigned layers)
 {
     const acc_style_t *s = a->style;
     const acc_bass_t *b = a->bass && (a->bass->walk || acc_fit(s, a->bass->steps_per_beat)) ? a->bass : s->bass;
@@ -547,8 +558,13 @@ void acc_step(acc_t *a)
     const acc_harmony_t *target = 0;
     uint8_t i;
     int h, f, note = -1;
-    if (a->has_pending && (a->change == ACC_CHANGE_NOW || a->step == 0 ||
-                           (a->change == ACC_CHANGE_BEAT && a->step % s->steps_per_beat == 0))) {
+    const unsigned lead = layers & ACC_L_BASS ? 0 : layers & ACC_L_CHORD ? 1 : 2;
+    const uint8_t step = a->pos[0];          /* the bass's place: its steps and its rows */
+    const uint32_t tick = a->cnt[0];
+    if (!(layers & ACC_L_ALL))
+        return;
+    if (a->has_pending && (a->change == ACC_CHANGE_NOW || a->pos[lead] == 0 ||
+                           (a->change == ACC_CHANGE_BEAT && a->pos[lead] % s->steps_per_beat == 0))) {
         a->now = a->pending;
         a->has_pending = 0;
         harmony_took(a);
@@ -560,29 +576,30 @@ void acc_step(acc_t *a)
         target = &tgt;
     }
 
-    drums_off(a);
+    if (!(layers & ACC_L_BASS))
+        goto chords;
     if (a->bass_left && --a->bass_left == 0)
         bass_off(a);
     if (b && b->walk) {
-        if (a->step == 0 || a->walk_dirty) {
-            walk_plan(a, a->step, &now, target);
+        if (step == 0 || a->walk_dirty) {
+            walk_plan(a, step, &now, target);
             a->walk_dirty = 0;
         }
-        h = walk_hit(a, a->step);
+        h = walk_hit(a, step);
         f = 1;
-        if (h && a->walk[a->step] != 0xFF)
-            note = a->walk[a->step];
+        if (h && a->walk[step] != 0xFF)
+            note = a->walk[step];
         else
             h = 0;
     } else if (b) {
         f = b == s->bass ? 1 : acc_fit(s, b->steps_per_beat);
-        h = row_hit(b->rhythm, a->tick, f);
-        if (b->contour && f > 0 && a->tick % ((uint32_t)f * pat_len(b->rhythm)) == 0)
+        h = row_hit(b->rhythm, tick, f);
+        if (b->contour && f > 0 && tick % ((uint32_t)f * pat_len(b->rhythm)) == 0)
             a->contour_i = 0;            /* the rhythm's round begins: so does the contour's */
         if (h && b->contour) {
             unsigned n = pat_len(b->contour), k = n ? a->contour_i % n : 0;
             note = acc_contour_note(&now, b->contour[k], k ? a->last_bass : -1, bass_base(a, &now), a->move,
-                                    a->step % s->steps_per_beat == 0);
+                                    step % s->steps_per_beat == 0);
             a->contour_i = (uint16_t)(k + 1u);
         } else if (h && b->nroles) {
             const acc_role_t *r = &b->roles[a->bass_hits++ % b->nroles];
@@ -604,9 +621,15 @@ void acc_step(acc_t *a)
         a->emit(a->user, ACC_PART_BASS, (uint8_t)note, h > 1 ? 108 : 90, 1);
     }
 
+    a->pos[0] = (uint8_t)((a->pos[0] + 1u) % s->steps);
+    a->cnt[0]++;
+
+chords:
+    if (!(layers & ACC_L_CHORD))
+        goto drums;
     if (a->chord_left && --a->chord_left == 0)
         chord_off(a);
-    h = cpat ? row_hit(cpat->rhythm, a->tick, acc_fit(s, cpat->steps_per_beat)) : row_hit(s->chord, a->tick, 1);
+    h = cpat ? row_hit(cpat->rhythm, a->cnt[1], acc_fit(s, cpat->steps_per_beat)) : row_hit(s->chord, a->cnt[1], 1);
     if (h) {
         uint8_t v[ACC_MAX_CHORD];
         int n, max = a->chord_voices > ACC_MAX_CHORD ? ACC_MAX_CHORD : a->chord_voices;
@@ -626,12 +649,29 @@ void acc_step(acc_t *a)
         }
     }
 
-    for (i = 0; i < ACC_DRUMS; i++)
-        if ((h = row_hit(s->drum[i], a->tick, 1)) != 0) {
-            a->emit(a->user, ACC_PART_DRUM, i, h > 1 ? 120 : 90, 1);
-            a->drum_on |= (uint8_t)(1u << i);
-        }
+    a->pos[1] = (uint8_t)((a->pos[1] + 1u) % s->steps);
+    a->cnt[1]++;
 
-    a->step = (uint8_t)((a->step + 1u) % s->steps);
-    a->tick++;
+drums:
+    if (!(layers & ACC_L_DRUM))
+        return;
+    drums_off(a);
+    if (a->pos[2] == 0 && a->fill) {     /* a bar begins: the fill waiting starts, the one playing is over */
+        if (a->fill == 1)
+            a->fill_i++;
+        a->fill = (uint8_t)(a->fill == 2 ? 1 : 0);
+    }
+    {
+        const acc_drum_t *rows = s->drum;
+        if (a->fill == 1)
+            rows = s->fill[a->fill_i % ACC_FILLS][0].rhythm ? s->fill[a->fill_i % ACC_FILLS] : s->fill[0];
+        for (i = 0; i < ACC_DRUMS; i++)
+            if ((h = row_hit(rows[i].rhythm, a->fill == 1 ? a->pos[2] : a->cnt[2], 1)) != 0) {
+                a->emit(a->user, ACC_PART_DRUM, rows[i].sound, h > 1 ? 120 : 90, 1);
+                a->drum_on |= (uint8_t)(1u << i);
+                a->drum_note[i] = rows[i].sound;
+            }
+    }
+    a->pos[2] = (uint8_t)((a->pos[2] + 1u) % s->steps);
+    a->cnt[2]++;
 }

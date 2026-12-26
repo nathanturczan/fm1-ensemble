@@ -17,7 +17,8 @@
 
 #define ACC_NO_BASS 0xFFu                /* acc_harmony_t.bass_pc: the bass takes the chord's root */
 #define ACC_MAX_CHORD 6                  /* the most chord voices sounded at once */
-#define ACC_DRUMS 4                      /* drum rows in a style */
+#define ACC_DRUMS 6                      /* drum rows in a style */
+#define ACC_FILLS 2                      /* fill-ins a style may have */
 #define ACC_MAX_STEPS 32
 
 typedef struct {
@@ -31,7 +32,8 @@ typedef struct {
 enum { ACC_REST, ACC_CHORD, ACC_SCALE, ACC_APPROACH, ACC_TARGET };   /* a note's role */
 enum { ACC_CHROMA_OFF, ACC_CHROMA_LIGHT, ACC_CHROMA_FULL };     /* how chromatic approach notes may be */
 enum { ACC_CHANGE_NOW, ACC_CHANGE_BEAT, ACC_CHANGE_BAR };       /* when a new harmony takes effect */
-enum { ACC_PART_BASS, ACC_PART_CHORD, ACC_PART_DRUM };          /* (a drum's note is its row, 0..ACC_DRUMS-1) */
+enum { ACC_PART_BASS, ACC_PART_CHORD, ACC_PART_DRUM };          /* (a drum's note is the sound its row names) */
+enum { ACC_L_BASS = 1, ACC_L_CHORD = 2, ACC_L_DRUM = 4, ACC_L_ALL = 7 };   /* the layers (acc_step_layers) */
 enum { ACC_MOVE_MIXED, ACC_MOVE_CHORD, ACC_MOVE_SCALE };          /* what a contour's step up or down is (below) */
 enum { ACC_BOTTOM_NONE, ACC_BOTTOM_TONE, ACC_BOTTOM_PC };       /* the chosen bottom note: none; the n-th chord tone
                                                                  * above the root; a pitch class outside the chord */
@@ -86,8 +88,15 @@ typedef struct {                         /* a chord pattern: a rhythm on a grid 
     const char *rhythm;
 } acc_pat_t;
 
+/* A drum row: a sound (a number the caller gives meaning: it comes back as the note of ACC_PART_DRUM) and its
+ * rhythm. */
+typedef struct {
+    uint8_t sound;
+    const char *rhythm;                  /* or null: no row */
+} acc_drum_t;
+
 /* A style: a bar of `steps` steps, steps_per_beat to a beat; its rows are rhythms on that grid, each going round at
- * its own length. */
+ * its own length. A fill-in is drum rows for one bar, read by the step of the bar (fill[1] may be empty). */
 typedef struct {
     const char *name;
     uint8_t steps;                       /* steps in the bar, at most ACC_MAX_STEPS */
@@ -95,8 +104,9 @@ typedef struct {
     const acc_bass_t *bass;              /* the style's own bass (on the style's grid) */
     const char *chord;
     uint8_t chord_len;                   /* steps a chord lasts; 0: until the next hit */
-    const char *drum[ACC_DRUMS];         /* or null */
     uint8_t chroma;                      /* ACC_CHROMA_*: what the style's approach notes are written for */
+    acc_drum_t drum[ACC_DRUMS];
+    acc_drum_t fill[ACC_FILLS][ACC_DRUMS];
 } acc_style_t;
 
 /* How many of the style's steps one step of a pattern written on `steps_per_beat` takes; 0: the pattern does not
@@ -127,8 +137,10 @@ typedef struct {
     int16_t bottom_note;                     /* where the bottom note sounds in the chord */
     int16_t bottom_ref;                      /* the note that chose it: a new chord's bottom note is placed near it */
     int8_t bottom_bass;                      /* semitones from there to the bass's bottom note (-12: an octave under) */
-    uint8_t step;                            /* in the bar */
-    uint32_t tick;                           /* steps since the start: the rows' own lengths count from it */
+    uint8_t pos[3];                          /* each layer's step in the bar (bass, chords, drums) */
+    uint32_t cnt[3];                         /* .. and its steps since the start: the rows' own lengths count from it */
+    uint8_t fill;                            /* a fill-in: 0 none, 1 playing, 2 waiting for the next bar */
+    uint8_t fill_i;                          /* which of the style's fills is next */
     uint32_t bass_hits;                      /* bass notes since the start: the roles' list counts from it */
     uint32_t rng;                            /* acc_seed */
     uint8_t walk[ACC_MAX_STEPS];             /* the walking line planned for this bar, a note a step; 0xFF none */
@@ -140,6 +152,7 @@ typedef struct {
     uint8_t chord_notes[ACC_MAX_CHORD], chord_n, chord_left;   /* the last voicing (the next leads from it) */
     uint8_t chord_on;                        /* bit i: chord_notes[i] is sounding */
     uint8_t drum_on;                         /* bit r: drum r was struck on the last step (let go on this one) */
+    uint8_t drum_note[ACC_DRUMS];            /* .. and as what */
 } acc_t;
 
 void acc_init(acc_t *a, const acc_style_t *style, acc_emit_fn emit, void *user);
@@ -157,7 +170,15 @@ void acc_set_harmony(acc_t *a, const acc_harmony_t *h, const acc_harmony_t *next
 void acc_set_bottom(acc_t *a, int note);
 void acc_seed(acc_t *a, uint32_t seed);  /* the walking bass's choices follow from it */
 int acc_bottom_pc(const acc_t *a, const acc_harmony_t *h);   /* the bottom note in h, 0..11 */
-void acc_step(acc_t *a);                 /* sound one step and advance */
+void acc_step(acc_t *a);                 /* sound one step and advance: every layer */
+/* The same for some layers only (ACC_L_*): each layer keeps its own place, so the caller may step them at different
+ * rates (a polyrhythm: the drums five steps in the time of the bass's four). A layer stepped at another rate keeps
+ * its own pattern. A harmony waiting takes effect on a beat (or a bar: a->change) of the first layer stepped. */
+void acc_step_layers(acc_t *a, unsigned layers);
+/* A fill-in: the style's fill takes the drums' place for the rest of this bar, and the drums' own rows come back on
+ * the next bar's first step. Asked for in a bar's last beat (or before its first step), it takes the whole of the
+ * next bar. A style with two fills gives them in turn. The bass and the chords play on. */
+void acc_fill(acc_t *a);
 void acc_stop(acc_t *a);                 /* silence everything and return to the first step */
 
 /* The pieces, usable alone (and by the tests). */

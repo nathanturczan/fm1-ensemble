@@ -21,7 +21,7 @@ int memcmp(const void *a, const void *b, unsigned n);
 
 #define CTL 32                           /* saadet's block (SA_CTL) */
 #define FS FM6_FS
-#define NTRK SA_PARTS                     /* the parts (ensemble firmware: the player's, bass, chords, drums) */
+#define NTRK SA_PARTS                     /* the parts (ensemble firmware: the player's, bass, chords) */
 #define NVOICE SA_POLY
 #define MELODEE_DUAL_CORE 1              /* FM6's kernel with the caller's scratch (fm6_run_into): a voice's job may run
                                           * on either core. Saadet's own pairing (audio_worker) stays off, below */

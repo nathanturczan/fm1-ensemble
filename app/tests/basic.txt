@@ -558,7 +558,7 @@ expect arprate 3
 expect sound 1
 expect interrupt 1
 expect fix 0
-# the parts: channels 2 to 7 play the bass, the chords and the four drums, each a voice of its own beside the player's
+# the parts: channels 2 and 3 play the bass and the chords, each a voice of its own beside the player's
 midi 91 24 64
 wait 30
 expect part1 1
@@ -602,30 +602,45 @@ wait 30
 tap EDIT
 wait 30
 expect mono 0
-# eight voices in all: past that the drums give way first (the last of them first), then the chords
-midi 93 24 64
-midi 94 37 64
-midi 95 60 64
+# the drums are a synth of their own (channel 10, General MIDI's notes: kick, snare, closed hat): they take none of
+# the eight FM voices, and ring out by themselves
+expect drums 0
+midi 99 24 64
+midi 99 26 64
+midi 99 2A 64
 wait 30
-expect part3 1
-expect part4 1
-expect part5 1
-expect sounding 8
+expect hits0 1
+expect hits1 1
+expect hits2 1
+expect drums 3
+expect sounding 5
+expect part1 1
+expect part2 4
+# a note that is no drum's is nothing
+midi 99 01 64
+wait 30
+expect drums 3
+# eight FM voices in all: past that the chords give way
 key 14 down
+key 16 down
+key 18 down
 wait 30
-expect part0 1
-expect part5 0
-expect part4 1
+expect part0 3
+expect sounding 8
+key 19 down
+wait 30
+expect part0 4
+expect part2 3
 expect sounding 8
 key 14 up
+key 16 up
+key 18 up
+key 19 up
 midi 81 26 00
 midi 82 3C 00
 midi 82 40 00
 midi 82 43 00
 midi 82 47 00
-midi 83 24 00
-midi 84 37 00
-midi 85 60 00
 wait 30
 midi 81 24 00
 wait 3000
@@ -655,7 +670,7 @@ expect acc 1
 expect accrun 1
 expect accbass 60
 expect part1 1
-expect part3 1
+expect hits0 2
 expect accchord 60
 expect accheld 4
 shot play.ppm
@@ -814,7 +829,7 @@ expect sound 1
 shot seq.ppm
 turn PRESET -1
 turn PRESET -1
-turn K4 1
+turn K4 -1
 turn PRESET -1
 wait 30
 expect chordsound 0
@@ -1062,3 +1077,118 @@ tap SEQ
 wait 60
 expect style 3
 expect bassfits 1
+# thirteen styles, and a bass and a chord sound for each
+expect styles 13
+expect stylesounds 13
+# SELECT on SEQ's page is the style, at once; SEQ again only leaves the page
+tap SEQ
+wait 60
+turn SELECT 1
+wait 60
+expect style 4
+turn SELECT 1
+wait 60
+expect style 5
+turn K2 -8
+turn K2 -8
+turn K2 -8
+turn K2 -8
+turn K2 -8
+wait 60
+expect bassline 0
+# K4 there: PRESET sets the bass's sound, the chords', or the drums' level
+turn K4 1
+turn K4 1
+wait 60
+expect accpart 2
+turn PRESET -1
+wait 60
+expect drumlevel 95
+turn PRESET 1
+wait 60
+expect drumlevel 100
+turn K4 1
+wait 60
+expect accpart 0
+tap SEQ
+wait 60
+expect page 0
+expect style 5
+# REC while it plays: a fill-in for the rest of the bar (POPS at 120: a bar is two seconds), the drums' own again at
+# the bar line; in a bar's last beat, the whole of the next bar
+tap PLAY
+wait 400
+expect accrun 1
+expect fill 0
+tap REC
+wait 100
+expect fill 1
+wait 1700
+expect fill 0
+expect fills 1
+wait 1450
+tap REC
+wait 60
+expect fill 2
+wait 600
+expect fill 1
+wait 2000
+expect fill 0
+expect fills 2
+# PLAY held, K3: a polyrhythm, from the next bar: 5/4 of the drums is five of their beats to the bass's four, and
+# the count at the ratio keeps its place against the clock
+press PLAY
+wait 30
+turn K3 1
+turn K3 1
+wait 30
+release PLAY
+wait 30
+expect acc 1
+expect ratio 7
+expect polytarget 0
+wait 2100
+expect rationow 7
+expect stepsreset 0
+wait 6000
+expect polyok 1
+expect polymeet 1
+shot poly.ppm
+# K4 with PLAY held: what it is over. The whole accompaniment: the bass and the drums step together again, at 5/4
+press PLAY
+wait 30
+turn K4 -1
+wait 30
+release PLAY
+wait 30
+expect polytarget 3
+expect acc 1
+wait 2100
+expect stepsreset 0
+wait 3000
+expect stepsdiff 0
+expect polymeet 1
+tap SEQ
+wait 60
+shot seq_poly.ppm
+tap SEQ
+wait 60
+# back to 1/1, over the drums
+press PLAY
+wait 30
+turn K3 -1
+turn K3 -1
+turn K4 1
+wait 30
+release PLAY
+wait 30
+expect ratio 5
+expect polytarget 0
+wait 2100
+expect rationow 5
+expect stepsreset 0
+wait 1000
+expect stepsdiff 0
+tap PLAY
+wait 60
+expect acc 0

@@ -22,12 +22,10 @@
 #ifndef SA_POLY
 #define SA_POLY 8                        /* voices (sa_config.h: 16 in the bench build) */
 #endif
-#define SA_PARTS 7u                      /* parts: each a voice (a sound) of its own. The calls without a part are part 0's */
-/* the player's; the accompaniment's bass and chords; four drums, a part each (a part holds one sound, and a drum
- * is one note of one sound) */
-enum { SA_LEAD, SA_BASS, SA_CHORDS, SA_DRUMS, SA_DRUM2, SA_DRUM3, SA_DRUM4 };
-#define SA_NKIT 4u
-#define SA_PART_VOICES {SA_POLY, 1, 4, 1, 1, 1, 1}   /* the most notes a part sounds at once */
+#define SA_PARTS 3u                      /* parts: each a voice (a sound) of its own. The calls without a part are part 0's */
+/* the player's; the accompaniment's bass and chords (its drums are not FM: app/drums.c) */
+enum { SA_LEAD, SA_BASS, SA_CHORDS };
+#define SA_PART_VOICES {SA_POLY, 1, 4}   /* the most notes a part sounds at once */
 #define SA_TOTAL SA_POLY                 /* .. and all the parts together: past it a voice is given up (sa_synth.c) */
 #define SA_CTL 32u                       /* frames a block */
 #define SA_FS 44100u
@@ -75,10 +73,6 @@ void sa_synth_part_note_off(uint32_t part, uint32_t note);
 void sa_synth_part_all_notes_off(uint32_t part);
 void sa_synth_part_load_rom(uint32_t part, uint32_t k);
 void sa_synth_part_load_vced(uint32_t part, const uint8_t *v);
-enum { SA_DRUM_KICK, SA_DRUM_SNARE, SA_DRUM_HAT, SA_DRUM_CLAVE, SA_DRUM_TOM, SA_NDRUM };
-uint32_t sa_synth_drum_count(void);                    /* the firmware's own drum voices (sa_drums.h) */
-void sa_synth_part_load_drum(uint32_t part, uint32_t k);   /* drum k as the part's sound */
-uint32_t sa_synth_drum_note(uint32_t k);               /* .. and the note it is played at */
 void sa_synth_part_level(uint32_t part, uint32_t level);   /* 100: as rendered (the default); 0..127. Part 0 has none */
 uint32_t sa_synth_part_voices(uint32_t part);          /* its voices sounding */
 
