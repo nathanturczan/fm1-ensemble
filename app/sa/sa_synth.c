@@ -3,7 +3,8 @@
 /* Changed for the ensemble firmware, 2026: on the FM-1 the engine's RAM sections go to fm1-base's .app_ram; the
  * pool's section is named apart from them; saadet's own sixteen voices (eng_fm6_rom.h) are built in, with
  * sa_synth_rom_count, sa_synth_rom_name, and sa_synth_load_rom; saadet's macros and an algorithm's carriers are
- * reachable (sa_synth_macro, sa_synth_carriers). */
+ * reachable (sa_synth_macro, sa_synth_carriers); MONO (sa_synth_mono): one voice, the last key held, overlapping notes
+ * joined without a new attack (FM6's fm6_legato). */
 /* The standalone instrument's DX7 (sa_synth.h): saadet's FM6, unchanged in its maths, on a small instrument of its
  * own. FM6 is eng_fm6.c (with fm6_core.c, fm6_msfa_ops.h, fm6_voice_policy.h: firmware/third_party/saadet-fm6),
  * compiled here against fm6_shim.h, the part of saadet's instrument it reads. This file is the rest of that
@@ -81,6 +82,13 @@ static struct {
 } sa;
 
 #define T (&trk[0])
+
+/* MONO: the keys held, the last one sounding on the first voice */
+static struct {
+    uint8_t on, n;
+    uint8_t note[16], vel[16];
+} sa_mn;
+
 
 /* the render's split (sa_synth_cores): 1, every voice at once on this core (FM6's serial path); 2, FM6's batch: the
  * voices queued as jobs, about half of them handed to the second core through the worker (sa_synth_worker), the rest
@@ -245,6 +253,7 @@ void sa_synth_init(void)
     memset(&sa_part, 0, sizeof sa_part);
     memset(fm6_eff, 0, sizeof fm6_eff);
     memset(&sa, 0, sizeof sa);
+    memset(&sa_mn, 0, sizeof sa_mn);
     fm6_init();                          /* Dexed's function settings; the INIT VOICE */
     T->p[P_VOICE] = V_POLY;
 }
@@ -270,6 +279,28 @@ const uint8_t *sa_synth_init_vmem(void) { return FM6_INIT; }
 void sa_synth_voice(uint8_t *v) { memcpy(v, fm6_patch[0], FP_SIZE); }
 void sa_synth_function(uint32_t fn, int32_t value) { fm6_fn_set(0, fn, value); }
 
+static void sa_mn_drop(uint32_t note)
+{
+    uint32_t i, k = 0;
+    for (i = 0; i < sa_mn.n; i++)
+        if (sa_mn.note[i] != note) {
+            sa_mn.note[k] = sa_mn.note[i];
+            sa_mn.vel[k++] = sa_mn.vel[i];
+        }
+    sa_mn.n = (uint8_t)k;
+}
+
+void sa_synth_mono(uint32_t on)          /* (the render's context, as the notes) */
+{
+    on = on != 0u;
+    if (on == sa_mn.on)
+        return;
+    sa_synth_all_notes_off();
+    sa_mn.n = 0;
+    sa_mn.on = (uint8_t)on;
+    T->p[P_VOICE] = on ? V_MONO : V_POLY;
+}
+
 void sa_synth_note_on(uint32_t note, uint32_t vel)
 {
     if (!vel) {
@@ -278,12 +309,45 @@ void sa_synth_note_on(uint32_t note, uint32_t vel)
     }
     if (note > 127u)
         return;
+    if (sa_mn.on) {
+        voice_t *v = &T->v[0];
+        sa_mn_drop(note);
+        if (sa_mn.n == sizeof sa_mn.note) {
+            memmove(sa_mn.note, sa_mn.note + 1, sizeof sa_mn.note - 1u);
+            memmove(sa_mn.vel, sa_mn.vel + 1, sizeof sa_mn.vel - 1u);
+            sa_mn.n--;
+        }
+        sa_mn.note[sa_mn.n] = (uint8_t)note;
+        sa_mn.vel[sa_mn.n++] = (uint8_t)(vel > 127u ? 127u : vel);
+        if (v->gate) {                   /* a key over a held one: the pitch moves, the envelopes go on */
+            v->note = (uint8_t)note;
+            fm6_legato(T, v);
+        } else {
+            sa_start(v, note, vel > 127u ? 127u : vel);
+        }
+        return;
+    }
     sa_start(sa_alloc(note), note, vel > 127u ? 127u : vel);
 }
 
 void sa_synth_note_off(uint32_t note)
 {
     uint32_t i;
+    if (sa_mn.on) {
+        voice_t *v = &T->v[0];
+        sa_mn_drop(note);
+        if (!v->gate || v->note != note)
+            return;
+        if (sa_mn.n) {                   /* back to the key still held */
+            v->note = sa_mn.note[sa_mn.n - 1u];
+            fm6_legato(T, v);
+        } else if (sa.pedal) {
+            v->sus = 1;
+        } else {
+            sa_release(v);
+        }
+        return;
+    }
     for (i = 0; i < NVOICE; i++) {
         voice_t *v = &T->v[i];
         if (v->gate && v->note == note) {
@@ -333,6 +397,7 @@ void sa_synth_all_notes_off(void)
 {
     uint32_t i;
     sa.pedal = 0;
+    sa_mn.n = 0;
     for (i = 0; i < NVOICE; i++)
         if (T->v[i].gate)
             sa_release(&T->v[i]);
@@ -342,6 +407,7 @@ void sa_synth_all_sound_off(void)
 {
     uint32_t i;
     sa.pedal = 0;
+    sa_mn.n = 0;
     for (i = 0; i < NVOICE; i++)
         if (T->v[i].active) {
             T->v[i].gate = T->v[i].sus = 0;

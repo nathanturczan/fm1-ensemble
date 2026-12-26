@@ -58,7 +58,7 @@ arriving over MIDI, which are sounded and passed on to USB and Bluetooth.
 | SEL | The ensembles to choose from: SELECT moves, SEL follows, HOME leaves |
 | ENV | A page for the loaded sound's loudness over time: K1 attack, K2 decay, K3 sustain, K4 release (0 is the sound as made) |
 | LFO | K1 speed, K2 delay, K3 vibrato depth, K4 tremolo depth |
-| EDIT | Tone: K1 brightness, K2 feedback, K3 the modulators' ratio, K4 detune between the carriers |
+| EDIT | As the panel prints it over the black keys, which then choose and do not sound: OP1 to OP6 (K1 level, K2 ratio, K3 fine, K4 detune; SELECT turns to the operator's envelope, then its velocity, key rate, LFO reach, and fixed pitch), PIT (K1 transpose, K2 glide), GLO (K1 brightness, K2 feedback, K3 the modulators' ratio, K4 detune between the carriers), MONO (one voice, the last key, overlapping notes joined), POLY (eight voices) |
 | HOME | Back to the instrument (or the page's button again). PRESET starts the shaping afresh: a shaped sound is not kept yet |
 | ARP | The held keys one at a time at the host's tempo. Again: LATCH (the notes go on with the keys let go, and follow the harmony; a key with none held starts a new set). Again: off. Held: K1 the rate (1/4 to 1/32), K2 the range (1 to 3 octaves) |
 | OCT- / OCT+ | The octave |

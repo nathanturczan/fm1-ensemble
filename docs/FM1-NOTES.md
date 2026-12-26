@@ -14,6 +14,19 @@ From fm1-base at the pinned commit (`base/README.md`, `base/include/plat.h`) and
 - MIDI in: USB, Bluetooth, TRS jack. MIDI out: USB and Bluetooth only.
 - Audio is 44.1 kHz; the app renders blocks of stereo frames in the audio interrupt.
 
+## What the panel prints
+
+The firmware follows the printed labels (Nathan, 2026-12-26: they cannot be changed, so go with them).
+
+- Over the black keys, left to right: OP1, OP2, OP3, OP4, OP5, OP6, PIT, GLO, MONO, POLY; the eleventh has no
+  label. They are keys 1, 3, 5, 8, 10, 13, 15, 17, 20, 22 of 0..26.
+- The white keys are numbered 01 to 16 (the sequencer's steps).
+- In M-VAVE's own open firmware the black keys' labels belong to EDIT: on its page they choose the operator, pitch,
+  global, mono, or poly, and do not sound.
+
+Sources, which agree: M-VAVE's FM1 Open (`sdk/Simulator.js`, `app/screen.c`) and fm1-emulator
+(`src/hw/pi32v2/fm1-panel.c`, drawn from the product photo). Not checked against a photo of this unit.
+
 ## Radio (what an ensemble can use)
 - Bluetooth MIDI as a peripheral: a computer, phone, or tablet connects to the FM-1.
 - Bluetooth MIDI as a central (`ble_central`): the FM-1 connects to one BLE MIDI device.

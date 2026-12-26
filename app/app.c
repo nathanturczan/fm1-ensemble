@@ -199,7 +199,9 @@ typedef struct {
     uint8_t chord_name;                  /* the chord's name large and its notes small, when the host sent a name */
     uint8_t arp_rate;                    /* ARP_RATE[]: quarters .. thirty-seconds */
     uint8_t arp_oct;                     /* the arp's range, 1..3 octaves */
-    uint8_t rsv[3];
+    uint8_t mono;                        /* one voice, the last key (EDIT with the keys MONO and POLY) */
+    uint8_t glide;                       /* 0..99: the pitch slides to a new note (EDIT, PIT) */
+    uint8_t rsv;
 } settings_t;
 static settings_t set;
 static uint8_t set_dirty;
@@ -331,10 +333,6 @@ static void sound_name(uint32_t k, char *name)   /* 11 bytes */
  * so 0 is the voice as it was made, and PRESET starts afresh. The envelope's four move the carriers' envelopes
  * together (the loudness); the LFO's are the voice's own values; the tone's are saadet's macros. */
 enum { TW_ATK, TW_DEC, TW_SUS, TW_REL, TW_LSPD, TW_LDLY, TW_LPIT, TW_LAMP, TW_BRI, TW_FB, TW_RATIO, TW_DET, TW_N };
-static const struct { const char *name; int16_t lo, hi, step; } TW[TW_N] = {
-    {"ATTACK", -60, 60, 3}, {"DECAY", -60, 60, 3}, {"SUSTAIN", -60, 60, 3}, {"RELEASE", -60, 60, 3},
-    {"SPEED", 0, 99, 3}, {"DELAY", 0, 99, 3}, {"PITCH", 0, 99, 3}, {"AMP", 0, 99, 3},
-    {"BRIGHT", -64, 63, 4}, {"FEEDBACK", -7, 7, 1}, {"RATIO", -8, 8, 1}, {"DETUNE", 0, 126, 6}};
 static int16_t tw[TW_N];
 static uint8_t snd_base[SA_VCED_LEN];    /* the voice as loaded */
 
@@ -467,6 +465,16 @@ static void sysex_take(void)             /* main loop */
         }
     }
     sx_ready = 0;
+}
+
+static volatile uint8_t mode_seq;        /* MONO or POLY changed: the render tells the engine (the notes' context) */
+static uint8_t mode_done;
+
+static void voice_mode(void)             /* main loop: MONO / POLY and the glide, as the settings have them */
+{
+    sa_synth_function(SA_FN_PTIME, set.glide * 127 / 99);
+    sa_synth_function(SA_FN_PMODE, set.glide > 0u);
+    mode_seq++;
 }
 
 static void voice_on(int32_t note, uint32_t vel)   /* audio interrupt */
@@ -664,6 +672,11 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
      * knee over 0.8 for what is left */
     const float g = 0.33f / 8388608.0f, mg = (float)master_q12 * (8388607.0f / 4096.0f);
     uint32_t i;
+    if (mode_done != mode_seq) {
+        mode_done = mode_seq;
+        sa_synth_mono(set.mono);
+        memset(snd_gate, 0, sizeof snd_gate);
+    }
     midi_in();
     arp_run(n);
     if (n > APP_BLOCK)
@@ -708,19 +721,45 @@ void app_init(void)
         act[i].orig = -1;
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || set.magic != SET_MAGIC
         || set.octave < -2 || set.octave > 2 || set.source >= SRC_N || set.fix >= FIX_N || set.interrupt > 1u
-        || set.ble_off > 1u || set.chord_name > 1u || set.arp_rate > 3u || set.arp_oct < 1u || set.arp_oct > 3u)
+        || set.ble_off > 1u || set.chord_name > 1u || set.arp_rate > 3u || set.arp_oct < 1u || set.arp_oct > 3u || set.mono > 1u || set.glide > 99u)
         settings_defaults();
     bank_have = plat_store_load(OBJ_BANK_A, bank, 2048) == 2048 && plat_store_load(OBJ_BANK_B, bank + 2048, 2048) == 2048;
     if (set.sound >= NSOUND)
         set.sound = 0;
     sound_load(set.sound);
+    voice_mode();
 }
 
 int ens_ble_off(void) { return set.ble_off; }
 
 /* --------------------------------------------------------------------- UI --- */
 #define HOST_LOST_MS 15000u
-enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_TONE };
+enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_EDIT };
+/* EDIT, as the panel prints it over the black keys: OP1 .. OP6, PIT, GLO choose what K1 to K4 edit; MONO and POLY
+ * switch the voices. SELECT moves through an operator's three rows. */
+enum { SC_OP1, SC_PIT = 6, SC_GLO, SC_N };
+static const uint8_t EDIT_KEY[10] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22};   /* the labelled black keys, left to right */
+enum { PK_NONE, PK_TW, PK_OP, PK_VOICE, PK_GLIDE };
+typedef struct {
+    const char *name;
+    uint8_t kind, at;                    /* PK_TW: tw[at]; PK_OP: byte `at` of the operator; PK_VOICE: of the voice */
+    int16_t lo, hi, bias, step;          /* shown as the value - bias */
+} par_t;
+static const par_t PAR_ENV[4] = {{"ATTACK", PK_TW, TW_ATK, -60, 60, 0, 3}, {"DECAY", PK_TW, TW_DEC, -60, 60, 0, 3},
+    {"SUSTAIN", PK_TW, TW_SUS, -60, 60, 0, 3}, {"RELEASE", PK_TW, TW_REL, -60, 60, 0, 3}};
+static const par_t PAR_LFO[4] = {{"SPEED", PK_TW, TW_LSPD, 0, 99, 0, 3}, {"DELAY", PK_TW, TW_LDLY, 0, 99, 0, 3},
+    {"PITCH", PK_TW, TW_LPIT, 0, 99, 0, 3}, {"AMP", PK_TW, TW_LAMP, 0, 99, 0, 3}};
+static const par_t PAR_GLO[4] = {{"BRIGHT", PK_TW, TW_BRI, -64, 63, 0, 4}, {"FEEDBACK", PK_TW, TW_FB, -7, 7, 0, 1},
+    {"RATIO", PK_TW, TW_RATIO, -8, 8, 0, 1}, {"DETUNE", PK_TW, TW_DET, 0, 126, 0, 6}};
+static const par_t PAR_PIT[4] = {{"TRANSPOSE", PK_VOICE, 144, 0, 48, 24, 1}, {"GLIDE", PK_GLIDE, 0, 0, 99, 0, 3},
+    {0, PK_NONE, 0, 0, 0, 0, 0}, {0, PK_NONE, 0, 0, 0, 0, 0}};
+static const par_t PAR_OP[3][4] = {      /* an operator's: its level and pitch; its envelope (99 fastest); the rest */
+    {{"LEVEL", PK_OP, 16, 0, 99, 0, 3}, {"RATIO", PK_OP, 18, 0, 31, 0, 1}, {"FINE", PK_OP, 19, 0, 99, 0, 3},
+     {"DETUNE", PK_OP, 20, 0, 14, 7, 1}},
+    {{"ATK RATE", PK_OP, 0, 0, 99, 0, 3}, {"DEC RATE", PK_OP, 1, 0, 99, 0, 3}, {"SUS LEVEL", PK_OP, 6, 0, 99, 0, 3},
+     {"REL RATE", PK_OP, 3, 0, 99, 0, 3}},
+    {{"VELOCITY", PK_OP, 15, 0, 7, 0, 1}, {"KEY RATE", PK_OP, 13, 0, 7, 0, 1}, {"LFO AMP", PK_OP, 14, 0, 3, 0, 1},
+     {"FIXED HZ", PK_OP, 17, 0, 1, 0, 1}}};
 static struct {
     char msg[2][24];
     uint32_t msg_until;
@@ -736,9 +775,52 @@ static struct {
     uint8_t lost;                        /* a host was there and has sent nothing for HOST_LOST_MS */
     uint8_t page;                        /* PG_*: the instrument; the ensembles (SEL); the voice's ENV, LFO, EDIT */
     uint8_t pick;                        /* the list's cursor */
+    uint8_t sect, row;                   /* EDIT: SC_*, and the operator's row */
     uint32_t pick_seq, pick_at;          /* rl_seq when the list was asked for, and when */
     uint8_t redraw;
 } ui;
+
+static const par_t *par_at(uint32_t j)   /* what K(j + 1) edits on the page shown */
+{
+    return ui.page == PG_ENV ? &PAR_ENV[j] : ui.page == PG_LFO ? &PAR_LFO[j] : ui.sect == SC_GLO ? &PAR_GLO[j]
+        : ui.sect == SC_PIT ? &PAR_PIT[j] : &PAR_OP[ui.row % 3u][j];
+}
+
+static uint8_t *par_byte(const par_t *p)  /* the voice's byte (the operators are stored the sixth first) */
+{
+    return &snd_base[p->kind == PK_OP ? (5u - ui.sect) * 21u + p->at : p->at];
+}
+
+static int32_t par_get(const par_t *p)
+{
+    return p->kind == PK_TW ? tw[p->at] : p->kind == PK_GLIDE ? set.glide : *par_byte(p);
+}
+
+static void changed(void);
+static void par_set(const par_t *p, int32_t v)
+{
+    v = clamp(v, p->lo, p->hi);
+    if (p->kind == PK_TW) {
+        tw[p->at] = (int16_t)v;
+    } else if (p->kind == PK_GLIDE) {
+        set.glide = (uint8_t)v;
+        voice_mode();
+        changed();
+        return;
+    } else {
+        *par_byte(p) = (uint8_t)v;
+    }
+    sound_apply();
+}
+
+static void par_text(const par_t *p, char *t)   /* its value as shown: signed where the range has a middle */
+{
+    int32_t v = par_get(p) - p->bias;
+    t[0] = 0;
+    if ((p->lo - p->bias) < 0 && v > 0)
+        text_cat(t, "+");
+    int_text(v, t + (t[0] != 0));
+}
 
 static void text_cat(char *d, const char *s)
 {
@@ -1029,7 +1111,7 @@ static void lights(uint32_t btn, uint32_t keys)
 {
     uint32_t k, dim = 0, mid = 0, lit = btn | (set_dirty ? 1u << B_SAVE : 0u) | (arp_on ? 1u << B_ARP : 0u)
         | (ui.page == PG_ROOMS ? 1u << B_SEL : 0u) | (ui.page == PG_ENV ? 1u << B_ENV : 0u)
-        | (ui.page == PG_LFO ? 1u << B_LFO : 0u) | (ui.page == PG_TONE ? 1u << B_EDIT : 0u);
+        | (ui.page == PG_LFO ? 1u << B_LFO : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u);
     uint32_t beat_ms = 600000u / (hs_bpm10 ? hs_bpm10 : 1200u);
     uint32_t stack = set.fix == FIX_STACK || set.fix == FIX_STACK_WHITE;
     uint32_t root = set.source == SRC_CHORD && hs_chord ? hs_croot : hs_sroot;
@@ -1048,6 +1130,14 @@ static void lights(uint32_t btn, uint32_t keys)
                 mid |= 1u << k;
         }
     }
+    if (ui.page == PG_EDIT)                  /* EDIT: the labelled keys glow, the section and MONO or POLY brighter */
+        for (k = 0; k < 10u; k++) {
+            dim |= 1u << EDIT_KEY[k];
+            if (k == ui.sect || k == (set.mono ? 8u : 9u))
+                mid |= 1u << EDIT_KEY[k];
+            else
+                mid &= ~(1u << EDIT_KEY[k]);
+        }
     if (plat_ms() % beat_ms < 60u)           /* PLAY's green light at the tempo (free-running: no sync yet) */
         lit |= LED_PLAY_GREEN;
     plat_lights(lit, keys, 0, dim, 2);       /* the higher glow: the scale's keys read beside the chord's */
@@ -1070,6 +1160,28 @@ static void input(void)
     keys = touch_keys();
     for (k = 0; k < NKEYS; k++) {
         uint32_t bit = 1u << k;
+        uint32_t ek = 10;
+        if (ui.page == PG_EDIT)
+            for (ek = 0; ek < 10u && EDIT_KEY[ek] != k; ek++)
+                ;
+        if (ek < 10u) {                      /* EDIT: a labelled black key chooses, and does not sound */
+            static const char *const SECT[SC_N] = {"OP1", "OP2", "OP3", "OP4", "OP5", "OP6", "PITCH", "GLOBAL"};
+            if (!(keys & bit) || (ui.keys & bit))
+                continue;
+            if (ek < SC_N) {
+                ui.sect = (uint8_t)ek;
+                if (ek >= SC_PIT)
+                    ui.row = 0;
+                app_say("EDIT", SECT[ek]);
+            } else if (set.mono != (ek == 8u)) {
+                set.mono = (uint8_t)(ek == 8u);
+                voice_mode();
+                changed();
+                app_say("VOICES", set.mono ? "MONO" : "POLY");
+            }
+            ui.redraw = 1;
+            continue;
+        }
         if ((keys & bit) && !(ui.keys & bit)) {
             uint32_t v = touch_vel(k);
             ui.key_orig[k] = (int8_t)clamp(key_in(k), 0, 127);
@@ -1143,7 +1255,7 @@ static void input(void)
                 ui.page = 0;
             }
         } else if (k == B_ENV || k == B_LFO || k == B_EDIT) {   /* the voice's pages; again: back */
-            uint8_t pg = k == B_ENV ? PG_ENV : k == B_LFO ? PG_LFO : PG_TONE;
+            uint8_t pg = k == B_ENV ? PG_ENV : k == B_LFO ? PG_LFO : PG_EDIT;
             ui.page = ui.page == pg ? PG_HOME : pg;
         } else if (k == B_HOME) {
             ui.page = 0;
@@ -1196,14 +1308,17 @@ static void input(void)
             }
             changed();
         } else if (ui.page >= PG_ENV && k >= EN_K1 && k <= EN_K4) {   /* a page of the voice: its four */
-            uint32_t i = (ui.page - PG_ENV) * 4u + (k - EN_K1);
-            char t[8] = "";
-            tw[i] = (int16_t)clamp(tw[i] + clamp(e, -4, 4) * TW[i].step, TW[i].lo, TW[i].hi);
-            sound_apply();
-            if (TW[i].lo < 0 && tw[i] > 0)
-                text_cat(t, "+");
-            int_text(tw[i], t + (t[0] != 0));
-            app_say(TW[i].name, t);
+            const par_t *p = par_at(k - EN_K1);
+            char t[8];
+            if (p->kind == PK_NONE)
+                continue;
+            par_set(p, par_get(p) + clamp(e, -4, 4) * p->step);
+            par_text(p, t);
+            app_say(p->name, t);
+        } else if (k == EN_SELECT && ui.page == PG_EDIT) {   /* SELECT: an operator's rows */
+            if (ui.sect < SC_PIT)
+                ui.row = (uint8_t)((ui.row + (e > 0 ? 1u : 2u)) % 3u);
+            ui.redraw = 1;
         } else if (k == EN_SELECT) {         /* SELECT: the cursor in the list of ensembles */
             if (ui.page == PG_ROOMS && rl_n)
                 ui.pick = (uint8_t)(((int32_t)(ui.pick + 8u * rl_n) + clamp(e, -8, 8)) % (int32_t)rl_n);
@@ -1258,7 +1373,7 @@ static void draw(void)
         /* at the right: how the harmony arrives (USB, BLE, the TRS jack), LOST once the host has gone quiet, SOLO
          * before any host; under it ARP, or BT while something is connected over Bluetooth */
         cv_text(10, 6, &FONT_B, ui.page == PG_ROOMS ? "ENSEMBLES" : ui.page == PG_ENV ? "ENVELOPE" : ui.page == PG_LFO ? "LFO"
-                : ui.page == PG_TONE ? "TONE" : n ? room : APP_NAME, C_WHITE);
+                : ui.page == PG_EDIT ? "EDIT" : n ? room : APP_NAME, C_WHITE);
         cv_text(200, 3, &FONT_XS, !hs_alive ? "SOLO" : ui.lost ? "LOST" : hs_from & TO_USB ? "USB" : hs_from & TO_BLE ? "BLE" : "TRS",
                 hs_alive && !ui.lost ? C_WHITE : C_DIM);
         if (arp_on)
@@ -1269,21 +1384,31 @@ static void draw(void)
     cv_blit(0, 0);
     cv_begin(240, 132, C_BLACK);
     if (ui.page >= PG_ENV) {             /* a page of the voice: K1 to K4 over their four values */
-        uint32_t j, base = (ui.page - PG_ENV) * 4u;
+        uint32_t j;
         char name[11];
         sound_name(set.sound, name);
         cv_text(10, 2, &FONT_XS, name, C_GRAY);
+        cv_text(180, 2, &FONT_XS, set.mono ? "MONO" : "POLY 8", C_GRAY);
+        if (ui.page == PG_EDIT) {            /* the section, as the black key that chose it is labelled */
+            static const char *const SECT[SC_N] = {"OP1", "OP2", "OP3", "OP4", "OP5", "OP6", "PIT", "GLO"};
+            int32_t x = cv_text(84, 2, &FONT_XS, SECT[ui.sect], C_WHITE);
+            if (ui.sect < SC_PIT) {
+                static const char *const ROW[3] = {"1/3", "2/3", "3/3"};
+                x = cv_text(x + 6, 2, &FONT_XS, sa_synth_carriers(snd_alg) >> (5u - ui.sect) & 1u ? "carrier" : "modulator", C_GRAY);
+                cv_text(x + 6, 2, &FONT_XS, ROW[ui.row % 3u], C_DIM);
+            }
+        }
         for (j = 0; j < 4u; j++) {
             static const char *const KN[4] = {"K1", "K2", "K3", "K4"};
-            uint32_t i = base + j;
-            int32_t x = 8 + (int32_t)j * 58, span = TW[i].hi - TW[i].lo, w = 50, zero = TW[i].lo < 0 ? w / 2 : 0;
-            int32_t at = (tw[i] - TW[i].lo) * w / span;
+            const par_t *p = par_at(j);
+            int32_t x = 8 + (int32_t)j * 58, w = 50, zero, at;
             cv_text(x, 20, &FONT_XS, KN[j], C_DIM);
-            cv_text(x, 34, &FONT_XS, TW[i].name, C_GRAY);
-            t[0] = 0;
-            if (TW[i].lo < 0 && tw[i] > 0)
-                text_cat(t, "+");
-            int_text(tw[i], t + (t[0] != 0));
+            if (p->kind == PK_NONE)
+                continue;
+            zero = p->lo - p->bias < 0 ? (0 - (p->lo - p->bias)) * w / (p->hi - p->lo) : 0;
+            at = (par_get(p) - p->lo) * w / (p->hi - p->lo);
+            cv_text(x, 34, &FONT_XS, p->name, C_GRAY);
+            par_text(p, t);
             cv_text(x, 50, &FONT_B, t, C_WHITE);
             cv_rect(x, 74, w, 3, C_DIM);         /* the value along its range, from 0 where the range has one */
             if (at >= zero)
@@ -1292,7 +1417,9 @@ static void draw(void)
                 cv_rect(x + at, 72, zero - at + 2, 7, C_WHITE);
         }
         cv_text(10, 96, &FONT_XS, ui.page == PG_ENV ? "loudness over time: 0 is the sound as made"
-                : ui.page == PG_LFO ? "vibrato (PITCH) and tremolo (AMP)" : "0 is the sound as made", C_GRAY);
+                : ui.page == PG_LFO ? "vibrato (PITCH) and tremolo (AMP)"
+                : ui.sect < SC_PIT ? "black keys choose   SELECT: more of this operator"
+                : "black keys choose, as printed above them", C_GRAY);
         cv_text(10, 118, &FONT_XS, "PRESET starts afresh   HOME back", C_GRAY);
     } else if (ui.page) {                /* the ensembles the bridge can follow: SELECT moves, SEL follows, HOME leaves */
         if (rl_seq == ui.pick_seq) {
@@ -1585,7 +1712,20 @@ int app_expect(const char *what, int *got)
         *got = set.interrupt;
     else if (!strcmp(what, "sound"))
         *got = set.sound;
-    else if (!strncmp(what, "tw", 2) && what[2] >= 'a' && what[2] < 'a' + (int)TW_N && !what[3])
+    else if (!strcmp(what, "sect"))
+        *got = ui.sect;
+    else if (!strcmp(what, "row"))
+        *got = ui.row;
+    else if (!strcmp(what, "mono"))
+        *got = set.mono;
+    else if (!strcmp(what, "glide"))
+        *got = set.glide;
+    else if (!strncmp(what, "vc", 2) && what[2] >= '0' && what[2] <= '9') {   /* vcN: byte N of the voice as edited */
+        uint32_t n = 0;
+        for (i = 2; what[i] >= '0' && what[i] <= '9'; i++)
+            n = n * 10u + (uint32_t)(what[i] - '0');
+        *got = n < SA_VCED_LEN ? snd_base[n] : -1;
+    } else if (!strncmp(what, "tw", 2) && what[2] >= 'a' && what[2] < 'a' + (int)TW_N && !what[3])
         *got = tw[what[2] - 'a'];        /* twa .. twl: the shaping's values, in TW's order */
     else if (!strcmp(what, "page"))
         *got = ui.page;
