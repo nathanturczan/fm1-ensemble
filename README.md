@@ -1,9 +1,15 @@
 # Scale Navigator Ensemble: firmware for the M-VAVE FM-1
 
 Made for the LA Laptop Orchestra. An FM-1 that follows a Scale Navigator ensemble: a host sends the scale, chord, and tempo, and the 27 keys map onto
-them. Built on [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a submodule).
+them. Underneath is a six-operator FM synth with an arpeggiator, and an accompaniment (a bass, chords, and drums) that
+plays in the ensemble's harmony at its tempo. Built on [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a submodule).
 
-- `app/` the firmware (`app.c`, `app.h`, `fm1.toml`), its simulator checks in `app/tests/`
+The accompaniment is on the branch `parts` and is not in a release yet: the latest release (v0.3.0) has the synth,
+the arp, and the ensemble following without it. To try the branch, take `ensemble-fwsc` from one of its
+[builds](https://github.com/nathanturczan/fm1-ensemble/actions) in place of the release's file.
+
+- `app/` the firmware (`app.c`, `app.h`, `fm1.toml`), its simulator checks in `app/tests/`; `app/accomp/` the
+  accompaniment's engine, styles, and checks; `app/drums.c` its drum synth; `app/clock.h` the beat
 - `tools/snstate.py` sends a state from a computer (or prints it for the simulator); `tools/room_bridge.py`
   follows a Scale Navigator room and passes its state on
 - `docs/PROTOCOL.md` the message; `docs/FM1-NOTES.md` what is known about the device; `docs/RESEARCH.md` sources
@@ -61,13 +67,63 @@ arriving over MIDI, which are sounded and passed on to USB and Bluetooth.
 | EDIT | As the panel prints it over the black keys, which then choose and do not sound: OP1 to OP6 (K1 level, K2 ratio, K3 fine, K4 detune; SELECT turns to the operator's envelope, then its velocity, key rate, LFO reach, and fixed pitch), PIT (K1 transpose, K2 glide), GLO (K1 brightness, K2 feedback, K3 the modulators' ratio, K4 detune between the carriers), MONO (one voice, the last key, overlapping notes joined), POLY (eight voices) |
 | HOME | Back to the instrument (or the page's button again). PRESET starts the shaping afresh: a shaped sound is not kept yet |
 | ARP | The held keys one at a time at the host's tempo. Again: LATCH (the notes go on with the keys let go, and follow the harmony; a key with none held starts a new set). Again: off. Held: K1 the rate (1/4 to 1/32), K2 the range (1 to 3 octaves) |
-| PLAY | The accompaniment starts and stops: a bass, chords, and drums in the ensemble's chord and scale, at its tempo, with sounds of their own. While it runs, a key of the lowest octave does not sound: it chooses the chord's bottom note (the inversion) where the key is, so a higher key gives a higher chord, and the bass stands on it; the same key again gives the root back. PLAY held + K1: its level beside your playing; PLAY held + K2: the bass's octave. The arp, the accompaniment, and PLAY's light keep one beat |
-| SEQ | The accompaniment's page. SELECT moves through the styles (ROCK, BOSSA NOVA, WALTZ, SWING, DANCE) and SEQ takes one. K1: the chords' rhythm. K2: the bass line, chosen apart from the style: the style's own, WALK (a walking bass worked out as it goes), or one of a bank (ROOT, ROOT FIFTH, EIGHTHS, TUMBAO, ONE DROP, BOOGIE, and more, then twenty four-bar DROP lines, each a rhythm and a shape whose notes the harmony decides); a quick turn moves three at a time, and the list stops at its ends; one written for another grid does not fit, and the page says the style's own is playing. K3: how chromatic the bass may be (the style's own, OFF, LIGHT, FULL). K4: whether PRESET, on this page, sets the bass's sound or the chords', from all the sounds PRESET has; your own sound stays. ALGO, on this page: what a DROP line's step up or down is (MIXED: a chord tone on a beat and a scale step between beats; CHORD; SCALE) |
+| PLAY | The accompaniment starts and stops ([below](#the-accompaniment)). Held: K1 its level, K2 the bass's octave, K3 a polyrhythm, K4 what the polyrhythm is over |
+| SEQ | The accompaniment's page: the style and everything else about it. SEQ again, or HOME, leaves |
+| REC | While the accompaniment plays: a fill-in. (REC will be the recorder's button when there is one, and the fill-in will move) |
 | OCT- / OCT+ | The octave |
 | SAVE | Keeps the settings now (they also keep themselves three seconds after the last change) |
-| REC, held a second | Bluetooth off or on |
+| REC, held a second | Bluetooth off or on (while the accompaniment is stopped) |
 
-The sound is a DX7-compatible six-operator FM voice, eight notes at once: saadet's FM6 (Kerem Kilic, Ellic
+## The accompaniment
+
+PLAY starts a bass, chords, and drums in the ensemble's chord and scale, at its tempo, and PLAY again stops them. The
+bass and the chords have FM sounds of their own; your own sound stays as it is. Nothing here is a recording: every
+note is worked out from the harmony of the moment, so it follows the ensemble wherever it goes.
+
+**The bottom note.** While it plays, the lowest octave of keys does not sound. A key there chooses the chord's
+bottom note (the inversion) where the key is, so a higher key gives a higher chord, and the bass stands on it. The
+same key again gives the root back.
+
+**SEQ opens its page**, where each line is named by the knob that sets it:
+
+| On SEQ's page | What it sets |
+|---|---|
+| SELECT | The style, at once, from its first bar: ROCK, BOSSA NOVA, WALTZ, SWING, DANCE, POPS, DISCO, 16 BEAT, SLOW ROCK (12/8), SAMBA, TANGO, BEGUINE, LATIN SWING |
+| K1 | The chords' rhythm: the style's own, or one of a few written on a grid (SON CLAVE, EVERY BEAT, BEATS 2 AND 4, and others) |
+| K2 | The bass line, chosen apart from the style. The style's own; WALK, a walking bass worked out afresh every bar; a bank (ROOT, ROOT FIFTH, EIGHTHS, TUMBAO, ONE DROP, BOOGIE, and more); then twenty four-bar DROP lines, each a rhythm and a shape (same note, up, down) whose notes the harmony decides. A quick turn moves three at a time, and the list stops at its ends. A line written for another grid does not fit the style, and the page says the style's own is playing |
+| K3 | How chromatic the bass may be: the style's own, OFF, LIGHT, FULL |
+| ALGO | What a DROP line's step up or down is: MIXED (a chord tone on a beat, a scale step between beats), CHORD, SCALE |
+| K4 | What PRESET sets on this page: the bass's sound, the chords' sound, or the drums' level |
+| PRESET | That: a sound from all the sounds PRESET has, or the drums' level beside the bass and chords |
+
+**With PLAY held**, on any page: K1 is the accompaniment's level beside your playing, and K2 the bass's octave.
+K3 is a polyrhythm, and K4 what it is over. A polyrhythm is a ratio of the ensemble's beat, slower to faster: 1/2,
+2/3, 3/4, 4/5, 7/8, 1/1 (none), 8/7, 5/4, 4/3, 3/2, 5/3, 7/4, 2/1. At 5/4 over the DRUMS, the drums play five of
+their beats in the time of four of the bass's, their own pattern at their own pace, and the two meet again every
+four beats. It can be over the DRUMS, the DRUMS and CHORDS, the BASS, or ALL (the whole accompaniment and the arp
+against the ensemble's tempo, which PLAY's light keeps showing). A change waits for the next bar, where everything
+starts its pattern again together.
+
+**REC plays a fill-in** on the drums for the rest of the bar, and the style's own drums come back on the next
+downbeat. Pressed in a bar's last beat, the fill takes the whole next bar. A style has one or two, in turn.
+
+The drums are a small synth of their own beside the FM voices: a sine with a falling pitch and a click for the kick
+and toms, two tones and filtered noise for the snare, six square waves and noise for the hats, bursts of noise for
+the clap, and a rim, a clave, and a cowbell (docs/RESEARCH.md, "Drum synthesis").
+
+The arp, the accompaniment, and PLAY's light step from one clock, so they keep one beat.
+
+Not there yet:
+
+- FM-1s do not share a downbeat: each starts its bar when its own PLAY is pressed ([#5](https://github.com/nathanturczan/fm1-ensemble/issues/5)).
+- The accompaniment does not know the next chord before it arrives, so the bass cannot lead into a change ([#31](https://github.com/nathanturczan/fm1-ensemble/issues/31)).
+- No pattern editors, no drum page, no sequencer ([#33](https://github.com/nathanturczan/fm1-ensemble/issues/33)); the home screen and what each printed button opens are still being decided ([#35](https://github.com/nathanturczan/fm1-ensemble/issues/35)).
+- No effects, and a sound shaped with ENV, LFO, or EDIT is not kept ([#30](https://github.com/nathanturczan/fm1-ensemble/issues/30)).
+
+## The sound
+
+The sound is a DX7-compatible six-operator FM voice, eight notes at once (shared by your playing, the bass, and
+the chords, when the accompaniment runs): saadet's FM6 (Kerem Kilic, Ellic
 Studio; MSFA's synthesis by Google, Pascal Gauthier, and Jean Pierre Cimalando), as RemoteFM1 packaged it for
 fm1-base. Sources, licences, and changes: `app/third_party/saadet-fm6/PROVENANCE.md`.
 

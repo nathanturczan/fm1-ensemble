@@ -342,3 +342,71 @@ Isorhythm means a rhythm cycle (the talea) and a pitch cycle (the color) of diff
 ### The open design question
 
 The agent flagged that the host's message carries no next chord, so the computed bass can't lead into a change. I'd make that a decision early rather than a later patch. Walking-bass generators aim approach notes at the next chord , and Friedland's "target first, then approach" rule depends on it. If the host can send even a one-chord lookahead, the computed mode gets much better. Without it, the line can only wander within the current chord.
+
+## Drum synthesis (2026-12-26)
+
+Read for the accompaniment's drum synth (`app/drums.c`, issue #32). What the sources agree on, and what was taken:
+
+- **A drum is its own small synth.** The classic machines give each drum a circuit of its own, and the FM drum
+  tutorials end in the same place: a pitch envelope, a short click, and a real noise source. FM by itself has no
+  noise (feedback driven hard is a buzz), which is what the first drums here were and why the snare was poor.
+- **Kick.** A sine that falls in pitch over its first moments, with a fast volume decay; the click is a second
+  operator modulating it for a few milliseconds ([FM8 kick tutorial](https://adsrsounds.com/fm8-tutorials/kick-synthesis-with-fm8),
+  [MusicRadar on drums by other methods](https://www.musicradar.com/how-to/how-to-make-electronic-drum-sounds-using-alternative-synthesis-methods)).
+  Taken: a sine at 52 Hz that starts about two octaves up and falls in 12 ms, and a modulator at five times the
+  pitch heard for 8 ms.
+- **Snare.** Roland's design is two decaying oscillators for the drum's two main modes, slightly out of a whole
+  ratio and one bent by a pitch envelope, plus noise that is low-passed, then high-passed and given its own
+  envelope, whose level is the "snappy" control ([Sound On Sound, Practical Snare Drum Synthesis](https://www.soundonsound.com/techniques/practical-snare-drum-synthesis);
+  a Waldorf manual's account of the TR-909 snare, as the search returned it). Taken: tones at 185 Hz and 1.78 times that with a short
+  fall, a body of 55 ms, and noise through a high-pass and a low-pass with a decay of 110 ms, louder than the tones.
+- **Hi-hats.** The TR-808's hats, cymbal, and cowbell share six square-wave oscillators at pitches with no common
+  harmonics, filtered and enveloped ([Werner, Abel, and Smith, a model of the TR-808 cymbal, ICMC 2014](https://speech.di.uoa.gr/ICMC-SMC-2014/images/VOL_2/1453.pdf);
+  [Wikipedia, TR-808](https://en.wikipedia.org/wiki/Roland_TR-808)). The six pitches usually quoted for the 808
+  (205.3, 304.4, 369.6, 522.7, 540, and 800 Hz) come from secondary sources and were not checked against the service
+  manual; the set 245, 306, 365, 415, 437, and 619 Hz often seen is the TR-606's. Taken: six squares in the 808's
+  reported proportions, some noise among them, two high-passes near 8 kHz, a decay of 40 ms closed and 300 ms open,
+  and the closed hat stopping the open one.
+- **Clap.** Band-passed white noise under an envelope that strikes several times about 10 ms apart, then rings
+  ([KVR, the 909 and 808 clap in detail](https://www.kvraudio.com/forum/viewtopic.php?p=8606994);
+  [iZotope, the electronic handclap](https://www.izotope.com/en/learn/music-technology-history-the-electronic-handclap)).
+  No source gave the 808's band-pass centre; 1.1 kHz here is a choice. Taken: three bursts 10 ms apart and a tail.
+- **Cowbell.** Two of the 808's squares (540 and 800 Hz in the usual account) through a band-pass, a sharp first
+  strike over a longer tail. **Toms** are kicks higher up with less of a fall. **Rim** and **clave** are short tones
+  (the rim's two, with a tick of noise).
+- **Code read.** `reference/saadet/firmware/src/eng_noise.c` (MPL-2.0): its xorshift noise and its state-variable
+  filter are the ordinary ones, and nothing was copied. `reference/fm1_open/third_party/synth/drum808.c` (MIT, from
+  DaisySP and Plaits, inside a GPL-3.0 application): read for technique only; it also uses six square oscillators
+  for the metal and resonant filters for the drums' bodies.
+
+Not done here: the bridged-T resonators of the real kick and toms (a sine with envelopes stands in), the 808's
+separate band-pass paths for the hats, a cymbal. Nothing has been judged by ear yet; every number above is a
+starting point, kept in one table (`dr_par` in `app/drums.c`: tune, decay, tone, snap, level) so a drum page can
+turn them (issue #33).
+
+## FM drums (research Nathan ran with Perplexity, 2026-12-26)
+
+Saved as pasted. Unchecked. Its "20 shared voices" is the stock firmware's count: this firmware has eight FM voices,
+and its drums take none of them.
+
+The best FM drums treat each drum as its own small synth: a pitch envelope, a short click, and a dedicated noise source. Plain FM patches rarely sound good for snares and hats. Most of the better FM-1 firmware also skips pure FM for hats and cymbals.
+
+### Per-drum recipes
+
+- **Kick.** Use one sine carrier at a low frequency with a fast volume decay and a pitch envelope with a very short decay and a large amount. Add a second operator as a modulator with its own very short envelope (5–20 ms). That modulator is the click, and low ratios thump while high ratios crack. A common starting point is a fixed frequency of 49–60 Hz and a pitch envelope of around +24 semitones over 35 ms. [edu.garnishmusicproduction](https://edu.garnishmusicproduction.com/ableton-advanced-fm-making-fm-drum-sounds/)
+- **Snare.** It needs a body and a noise part. Detune the modulator off a whole-number ratio so the harmonics become inharmonic and metallic, then put noise underneath with a fast decay. In most snares the noise should be louder than the tone. [edu.garnishmusicproduction](https://edu.garnishmusicproduction.com/ableton-advanced-fm-making-fm-drum-sounds/)
+- **Hi-hat.** It is mostly noise, so use a very short decay and a high-pass around 5 kHz, with decays of 35–90 ms. On a chip with feedback, max feedback on a modulator makes the noise. Closed hats are a short noise burst with filtering, open hats are the same with a longer decay. [theghostproduction](https://theghostproduction.com/fm-synthesis-operator-sound-thin/)
+- **Toms, cowbell and bells.** Toms are kicks at higher pitches with a shorter pitch drop. A cowbell uses two modulators at inharmonic ratios and no pitch envelope. [edu.garnishmusicproduction](https://edu.garnishmusicproduction.com/ableton-advanced-fm-making-fm-drum-sounds/)
+
+### Where pure FM falls short
+
+Feedback is the FM way to get noise. It morphs a sine into a saw, and past a point it becomes noise. That noise is usable but unfiltered, which is why even FM-focused designs add a noise source. The FM-1 firmwares reflect this. Melodee's 909 kick, snare, toms, rim and clap use circuit models, while its hats, crash and ride are metallic oscillator and noise approximations. ReplicantFM1 uses sampled hats. Its own FM kit is two-operator FM drums with noise. [cs.uwaterloo](https://cs.uwaterloo.ca/~plragde/flane/TM8C/Dub_techno_with_the_FM_Synth.html)
+
+### Recommendation for your engine
+
+1. Build each drum as a dedicated voice type: a kick (sine, pitch envelope, click), a noise-plus-tone snare, and a filtered-noise hat. Use FM only for the parts it does well, which are the kick click, tonal bodies, toms and bells.
+2. Give each drum a few exposed controls: tuning, decay, tone and snappy/attack. These match the controls in existing FM-1 firmware. [githot](https://githot.net/projects/keremimo/melodee)
+3. Add small variations per hit through velocity, to avoid the machine-gun effect. Tempo-synced modulation and A/B kit morphing are two ideas existing firmware uses. [github](https://github.com/andrewrasta/GammaWave-FM1)
+4. Reuse existing GPL code as a reference. Felucca has a DRUM engine, and 9W9 models the 909. The kick models KICK W and KICK P exist in other firmware. If your own firmware is MPL-2.0, check the license before copying anything, since these projects are GPL-3.0. [github](https://github.com/DanimanX/ReplicantFM1)
+
+My own caution is about your voice budget. Each drum voice costs from the FM-1's 20 shared voices , so a dedicated noise-based hat is cheaper than layering several FM operators.
