@@ -12,6 +12,7 @@ expect note -1
 key 1 down
 wait 50
 expect note 53
+shot corrected.png
 key 1 up
 wait 50
 # a host: A acoustic, D F A C over it, 96 beats a minute (tools/snstate.py sim a_acoustic 2,5,9,0 --bpm 96)
@@ -112,6 +113,7 @@ expect fix 1
 key 2 down
 wait 50
 expect note -1
+shot filtered.png
 key 2 up
 key 0 down
 wait 50
