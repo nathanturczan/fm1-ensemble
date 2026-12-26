@@ -9,6 +9,9 @@
 While it runs, SEL on an FM-1 lists the ensembles anyone may join (the ones Ensemble Jammer's lobby lists), and SEL
 again follows the one chosen: every FM-1 on this computer then follows it.
 
+  tools/room_bridge.py --ble                          without the cable: over Bluetooth MIDI to every FM-1 in range
+                                                      (needs bleak; the FM-1 must not be connected to another host)
+
 Joins as an anonymous guest, the way strudel-scalenav does, and only reads the room. This first version asks the
 room for its state every --every seconds (strudel-scalenav listens instead); a browser bridge is issue #1.
 Pitches between the keys are left out of what is sent (issue #2). Needs mido with python-rtmidi.
@@ -87,6 +90,72 @@ def listed():
     return out[:snstate.LIST_MAX]
 
 
+class Ble:
+    """Bluetooth MIDI to every FM-1 advertising nearby, through bleak, on a thread of its own. send() takes
+    (status, d1, d2) messages; pending() gives the control changes the FM-1s sent."""
+    SERVICE = "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
+    CHAR = "7772e5db-3868-4112-a1a9-f2669d106bf3"
+
+    def __init__(self, name):
+        import asyncio, threading
+        self.name, self.links, self.inbox, self.asyncio = name.lower(), {}, [], asyncio
+        self.loop = asyncio.new_event_loop()
+        threading.Thread(target=self.loop.run_forever, daemon=True).start()
+        asyncio.run_coroutine_threadsafe(self.watch(), self.loop)
+
+    async def watch(self):
+        from bleak import BleakClient, BleakScanner
+        while True:
+            try:
+                found = await BleakScanner.discover(timeout=4.0, service_uuids=[self.SERVICE])
+                for d in found:
+                    if d.address in self.links or self.name not in (d.name or "").lower():
+                        continue
+                    c = BleakClient(d, disconnected_callback=lambda c, a=d.address: self.links.pop(a, None))
+                    await c.connect()
+                    await c.start_notify(self.CHAR, self.heard)
+                    self.links[d.address] = (c, d.name)
+                    print(time.strftime("%H:%M:%S"), "Bluetooth:", d.name, "connected", flush=True)
+            except Exception as e:           # the radio off, a link dropped while connecting: look again
+                print("Bluetooth: %s" % e, file=sys.stderr, flush=True)
+            await self.asyncio.sleep(3.0)
+
+    def heard(self, _, data):
+        """A Bluetooth MIDI packet: a header, then timestamped messages. The three-byte ones are kept."""
+        i = 1
+        while i < len(data):
+            if data[i] & 0x80 and i + 1 < len(data) and data[i + 1] & 0x80:
+                i += 1                       # a timestamp before the status
+            if i + 2 < len(data) and data[i] & 0x80:
+                self.inbox.append(tuple(data[i:i + 3]))
+                i += 3
+            else:
+                i += 1
+
+    def pending(self):
+        got, self.inbox = self.inbox, []
+        return got
+
+    async def write(self, msgs):
+        for c, _ in list(self.links.values()):
+            room = max(20, c.mtu_size - 3)
+            pkt = bytearray([0x80])
+            for m in msgs:
+                if len(pkt) + 4 > room:
+                    await c.write_gatt_char(self.CHAR, bytes(pkt), response=False)
+                    pkt = bytearray([0x80])
+                pkt += bytes([0x80, *m])
+            if len(pkt) > 1:
+                await c.write_gatt_char(self.CHAR, bytes(pkt), response=False)
+
+    def send(self, msgs):
+        try:
+            self.asyncio.run_coroutine_threadsafe(self.write(msgs), self.loop).result(5)
+        except Exception as e:
+            print("Bluetooth: %s" % e, file=sys.stderr, flush=True)
+        return sorted(n for _, n in self.links.values())
+
+
 def on_grid(pcs):
     return [round(p) for p in pcs if isinstance(p, (int, float)) and abs(p - round(p)) < 0.01]
 
@@ -141,6 +210,7 @@ def main():
                          "every FM-1 knows the host is there (default 5)")
     ap.add_argument("--data", type=pathlib.Path, default=snstate.DATA)
     ap.add_argument("--once", action="store_true", help="send the room's state once and stop")
+    ap.add_argument("--ble", action="store_true", help="over Bluetooth MIDI and not the cable (needs bleak)")
     ap.add_argument("--list", action="store_true", help="print the ensembles an FM-1 is offered, and stop")
     a = ap.parse_args()
     if a.list:
@@ -162,11 +232,14 @@ def main():
     except (urllib.error.URLError, TimeoutError):
         pass
     ins, offered = {}, []                    # the FM-1s' inputs, open; the list they were last sent
+    ble = Ble(a.port) if a.ble else None
 
     def outs():
         return sorted({n for n in mido.get_output_names() if a.port.lower() in n.lower()})
 
     def send(msgs):
+        if ble:
+            return ble.send(msgs)
         names = outs()
         for n in names:
             with mido.open_output(n) as out:
@@ -202,7 +275,7 @@ def main():
                 last, sent_at = st[:6], now
             if a.once:
                 return
-            want = {n for n in mido.get_input_names() if a.port.lower() in n.lower()}
+            want = set() if ble else {n for n in mido.get_input_names() if a.port.lower() in n.lower()}
             for n in set(ins) - want:        # an FM-1 unplugged
                 ins.pop(n).close()
             for n in want - set(ins):
@@ -210,25 +283,26 @@ def main():
                     ins[n] = mido.open_input(n)
                 except (OSError, IOError):
                     pass
-        for port in list(ins.values()):      # what the FM-1s ask for (SEL)
-            for m in port.iter_pending():
-                if m.type != "control_change" or m.channel != 15 or m.control != snstate.CC_PICK:
-                    continue
-                try:
-                    if m.value == 0:
-                        offered = listed()
-                        ids = [r[0] for r in offered]
-                        send(snstate.encode_list([r[1] for r in offered], ids.index(rid) if rid in ids else None))
-                        print(time.strftime("%H:%M:%S"), "an FM-1 asked for the ensembles: %d sent" % len(offered),
-                              flush=True)
-                    elif m.value <= len(offered):
-                        rid = offered[m.value - 1][0]
-                        CHOICE.parent.mkdir(parents=True, exist_ok=True)
-                        CHOICE.write_text(rid + "\n")
-                        last, looked_at = None, 0.0      # its state at once
-                        print(time.strftime("%H:%M:%S"), "an FM-1 chose", offered[m.value - 1][1], flush=True)
-                except (urllib.error.URLError, TimeoutError) as e:
-                    print("no connection (%s): no list" % e, file=sys.stderr, flush=True)
+        asked = [m.value for port in list(ins.values()) for m in port.iter_pending()
+                 if m.type == "control_change" and m.channel == 15 and m.control == snstate.CC_PICK]
+        if ble:
+            asked += [m[2] for m in ble.pending() if m[0] == snstate.STATUS and m[1] == snstate.CC_PICK]
+        for value in asked:                  # what the FM-1s ask for (SEL)
+            try:
+                if value == 0:
+                    offered = listed()
+                    ids = [r[0] for r in offered]
+                    send(snstate.encode_list([r[1] for r in offered], ids.index(rid) if rid in ids else None))
+                    print(time.strftime("%H:%M:%S"), "an FM-1 asked for the ensembles: %d sent" % len(offered),
+                          flush=True)
+                elif value <= len(offered):
+                    rid = offered[value - 1][0]
+                    CHOICE.parent.mkdir(parents=True, exist_ok=True)
+                    CHOICE.write_text(rid + "\n")
+                    last, looked_at = None, 0.0      # its state at once
+                    print(time.strftime("%H:%M:%S"), "an FM-1 chose", offered[value - 1][1], flush=True)
+            except (urllib.error.URLError, TimeoutError) as e:
+                print("no connection (%s): no list" % e, file=sys.stderr, flush=True)
         time.sleep(0.03)
 
 

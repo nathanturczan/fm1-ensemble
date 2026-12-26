@@ -1006,7 +1006,7 @@ static void input(void)
             continue;
         if (k == EN_SELECT) {                /* SELECT: the cursor in the list of ensembles */
             if (ui.page && rl_n)
-                ui.pick = (uint8_t)((ui.pick + (e > 0 ? 1u : rl_n - 1u)) % rl_n);
+                ui.pick = (uint8_t)(((int32_t)(ui.pick + 8u * rl_n) + clamp(e, -8, 8)) % (int32_t)rl_n);
             ui.redraw = 1;
         } else if (k == EN_K1) {             /* K1: scale or chord */
             step_setting(&set.source, e, SRC_N, "SOURCE", SRC_NAME);
@@ -1254,6 +1254,7 @@ void app_frame(void)
         text_cat(t, SRC_NAME[set.source]);
         text_cat(t, " ");
         text_cat(t, FIX_NAME[set.fix]);
+        text_cat(t, !hs_alive ? ". SOLO" : ui.lost ? ". LOST" : hs_from & TO_USB ? ". VIA USB" : hs_from & TO_BLE ? ". VIA BLE" : ". VIA TRS");
         text_cat(t, ". CPU ");           /* the audio's load, % of its budget, and the voices sounding */
         int_text((int32_t)plat_cpu_pct(), s);
         text_cat(t, s);

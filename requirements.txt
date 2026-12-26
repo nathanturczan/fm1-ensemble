@@ -1,2 +1,3 @@
 mido
 python-rtmidi
+bleak            # only for tools/room_bridge.py --ble
