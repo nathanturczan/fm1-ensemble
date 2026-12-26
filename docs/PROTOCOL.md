@@ -39,6 +39,21 @@ Example: A acoustic, D F A C, 96 BPM is `tools/snstate.py sim a_acoustic 2,5,9,0
 - Quarter tones and other tunings: the 12-key rule's per-key offsets.
 - Beat phase: the tempo is a number, the FM-1's beat light is not in time with the host.
 
+## Choosing an ensemble
+
+An FM-1 cannot reach a room itself, so it asks the host that feeds it. All on channel 16, as above.
+
+| CC | Direction | Value |
+|---|---|---|
+| 113 | FM-1 to host | 0: send the list of ensembles; n: follow entry n of the list last sent |
+| 114 | host to FM-1 | a list begins: how many names follow (at most 12) |
+| 115 | host to FM-1 | repeated: one character of a name (ASCII 32–126, up to 20) |
+| 116 | host to FM-1 | the name ends; 1 if it is the ensemble followed now, else 0 |
+| 117 | host to FM-1 | the list ends: the XOR of every value since 114, low 7 bits |
+
+A list whose count or check is wrong is dropped. `tools/room_bridge.py` offers the rooms Ensemble Jammer's lobby
+lists (rehearsal rooms are left out), the house ensemble first, then the newest.
+
 ## Repeats
 
 A host sends its state again every few seconds though nothing changed (`tools/room_bridge.py --repeat`, 5 by

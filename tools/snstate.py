@@ -12,7 +12,8 @@ import argparse, json, pathlib, sys
 
 DATA = pathlib.Path(__file__).resolve().parents[2] / "Ensemble-Jammer" / "src" / "data"
 STATUS, CC_FIRST, CC_COMMIT, CC_NAME, CC_ROOM = 0xBF, 102, 110, 111, 112
-NAME_MAX = 20
+CC_PICK, CC_LIST, CC_LIST_CH, CC_LIST_NAME, CC_LIST_END = 113, 114, 115, 116, 117
+NAME_MAX, LIST_MAX = 20, 12
 ROOTS = {"a": "A", "b": "B", "c": "C", "d": "D", "e": "E", "f": "F", "g": "G",
          "as": "Bb", "bs": "C", "cs": "Db", "ds": "Eb", "es": "F", "fs": "F#", "gs": "Ab"}
 PC_NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
@@ -69,6 +70,20 @@ def encode(scale_mask, scale_root, chord_mask=0, chord_root=0, bpm=None, name=""
         check ^= v
     return ([(STATUS, CC_FIRST + i, v) for i, v in enumerate(vals)] + [(STATUS, CC_NAME, c) for c in chars]
             + [(STATUS, CC_ROOM, c) for c in rchars] + [(STATUS, CC_COMMIT, check)])
+
+
+
+def encode_list(names, current=None):
+    """The control changes of a list of ensembles to choose from (at most LIST_MAX), `current` the index of the one
+    followed now: begin with the count, each name's characters and its end, then the XOR of every value."""
+    names = [ascii_name(n) for n in names[:LIST_MAX]]
+    out = [(STATUS, CC_LIST, len(names))]
+    for i, n in enumerate(names):
+        out += [(STATUS, CC_LIST_CH, ord(c)) for c in n] + [(STATUS, CC_LIST_NAME, int(i == current))]
+    check = 0
+    for _, _, v in out:
+        check ^= v
+    return out + [(STATUS, CC_LIST_END, check & 0x7F)]
 
 
 def lookup(data, scale_id, chord):

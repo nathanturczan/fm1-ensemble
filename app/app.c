@@ -15,6 +15,13 @@
 #define HS_NAME_MAX 20u
 #define HS_CC_ROOM 112u                  /* a character of the ensemble's name, in order (optional) */
 #define HS_CC_COMMIT 110u
+/* the ensembles a host can follow, so the player picks one on the FM-1 (docs/PROTOCOL.md "Choosing an ensemble") */
+#define HS_CC_PICK 113u                  /* to the host: 0 = send the list; n = follow its entry n */
+#define HS_CC_LIST 114u                  /* from the host: a list begins, of this many names */
+#define HS_CC_LIST_CH 115u               /* a character of a name */
+#define HS_CC_LIST_NAME 116u             /* the name ends; 1: the ensemble followed now */
+#define HS_CC_LIST_END 117u              /* XOR of every value since the list began */
+#define RL_MAX 12u
 enum { HS_SCALE_LO, HS_SCALE_HI, HS_SCALE_ROOT, HS_CHORD_LO, HS_CHORD_HI, HS_CHORD_ROOT, HS_BPM_HI, HS_BPM_LO, HS_N };
 
 static volatile uint16_t hs_scale = 0xAB5u;   /* C diatonic until a host says otherwise */
@@ -30,6 +37,13 @@ static volatile char hs_cname[HS_NAME_MAX + 1u];   /* the chord's name as the ho
 static char hs_room_rx[HS_NAME_MAX + 1u];
 static uint32_t hs_room_n;
 static volatile char hs_room[HS_NAME_MAX + 1u];    /* the ensemble's name; empty: none sent */
+static uint8_t hs_rx_from;                         /* where the message being read came in (plat_midi_in_from) */
+static volatile uint8_t hs_from;                   /* where the last good state came in: TO_USB, TO_BLE's, 0 TRS */
+static char rl_rx[RL_MAX][HS_NAME_MAX + 1u];
+static uint8_t rl_rx_n, rl_rx_c, rl_rx_count, rl_rx_sum, rl_rx_cur, rl_rx_open;
+static volatile char rl_name[RL_MAX][HS_NAME_MAX + 1u];   /* the list as last received whole */
+static volatile uint8_t rl_n, rl_cur;              /* how many; the one followed (RL_MAX: none of them) */
+static volatile uint32_t rl_seq;                   /* lists received */
 
 /* The root a host names may not be the one the class's shape is written from (a hexatonic or octatonic scale has
  * several, and hosts differ): if the scale is not one of the seven classes on that root, the lowest root it is one on. */
@@ -66,6 +80,41 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
             hs_room_rx[hs_room_n++] = (char)v;
         return;
     }
+    if (cc == HS_CC_LIST) {
+        rl_rx_n = rl_rx_c = 0;
+        rl_rx_count = (uint8_t)v;
+        rl_rx_sum = (uint8_t)v;
+        rl_rx_cur = RL_MAX;
+        rl_rx_open = 1;
+        return;
+    }
+    if (cc == HS_CC_LIST_CH || cc == HS_CC_LIST_NAME) {
+        rl_rx_sum ^= (uint8_t)v;
+        if (cc == HS_CC_LIST_CH) {
+            if (rl_rx_n < RL_MAX && rl_rx_c < HS_NAME_MAX && v >= 32u)
+                rl_rx[rl_rx_n][rl_rx_c++] = (char)v;
+        } else if (rl_rx_n < RL_MAX) {
+            rl_rx[rl_rx_n][rl_rx_c] = 0;
+            if (v & 1u)
+                rl_rx_cur = rl_rx_n;
+            rl_rx_n++;
+            rl_rx_c = 0;
+        }
+        return;
+    }
+    if (cc == HS_CC_LIST_END) {
+        if (rl_rx_open && v == (rl_rx_sum & 0x7Fu) && rl_rx_n == rl_rx_count) {
+            uint32_t k;
+            for (k = 0; k < rl_rx_n; k++)
+                for (i = 0; i <= HS_NAME_MAX; i++)
+                    rl_name[k][i] = rl_rx[k][i];
+            rl_n = rl_rx_n;
+            rl_cur = rl_rx_cur;
+            rl_seq++;
+        }
+        rl_rx_open = 0;
+        return;
+    }
     if (cc != HS_CC_COMMIT)
         return;
     for (i = 0; i < HS_N; i++)
@@ -96,8 +145,9 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
             hs_cname[i] = i <= hs_name_n ? hs_name_rx[i] : 0;
             hs_room[i] = i <= hs_room_n ? hs_room_rx[i] : 0;
         }
-        if (diff || !hs_alive)
+        if (diff || !hs_alive || hs_from != hs_rx_from)
             hs_seq++;
+        hs_from = hs_rx_from;
         hs_alive++;
     } else {
         hs_bad++;
@@ -445,8 +495,10 @@ static void midi_in(void)                /* audio interrupt */
     }
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
-        if (st == HS_STATUS)
+        if (st == HS_STATUS) {
+            hs_rx_from = (uint8_t)plat_midi_in_from();
             hs_cc(d1, d2);
+        }
         else if ((st & 0xF0u) == 0x90u && d2)        /* a note from outside is mapped too, and passed on */
             in_on((int32_t)d1, d2, (TO_USB | TO_BLE) & ~plat_midi_in_from(), 1);
         else if ((st & 0xF0u) == 0x80u || (st & 0xF0u) == 0x90u)
@@ -525,6 +577,9 @@ static struct {
     uint32_t arp_seq, arp_map;           /* the harmony and mapping the arp's notes were taken in */
     uint32_t alive, alive_at;            /* hs_alive as last seen, and when it last moved */
     uint8_t lost;                        /* a host was there and has sent nothing for HOST_LOST_MS */
+    uint8_t page;                        /* 0 the instrument; 1 the ensembles to choose from (SEL) */
+    uint8_t pick;                        /* the list's cursor */
+    uint32_t pick_seq, pick_at;          /* rl_seq when the list was asked for, and when */
     uint8_t redraw;
 } ui;
 
@@ -813,7 +868,8 @@ static void keys_release(void)           /* before the octave changes or ARP swi
 
 static void lights(uint32_t btn, uint32_t keys)
 {
-    uint32_t k, dim = 0, mid = 0, lit = btn | (set_dirty ? 1u << B_SAVE : 0u) | (arp_on ? 1u << B_ARP : 0u);
+    uint32_t k, dim = 0, mid = 0, lit = btn | (set_dirty ? 1u << B_SAVE : 0u) | (arp_on ? 1u << B_ARP : 0u)
+        | (ui.page ? 1u << B_SEL : 0u);
     uint32_t beat_ms = 600000u / (hs_bpm10 ? hs_bpm10 : 1200u);
     uint32_t stack = set.fix == FIX_STACK || set.fix == FIX_STACK_WHITE;
     uint32_t root = set.source == SRC_CHORD && hs_chord ? hs_croot : hs_sroot;
@@ -906,6 +962,25 @@ static void input(void)
             app_say("ARP", ONOFF[arp_on]);
         } else if (k == B_REC && FM1B_BLE) {
             ui.rec_t = plat_ms();
+        } else if (k == B_SEL) {             /* SEL: the ensembles; SEL again follows the one under the cursor */
+            if (!ui.page) {
+                ui.page = 1;
+                ui.pick_seq = rl_seq;
+                ui.pick_at = plat_ms();
+                plat_midi_send(0x0Bu | HS_STATUS << 8 | HS_CC_PICK << 16, TO_USB | TO_BLE);
+            } else {
+                if (rl_seq != ui.pick_seq && ui.pick < rl_n) {
+                    char name[HS_NAME_MAX + 1u];
+                    uint32_t i;
+                    for (i = 0; i <= HS_NAME_MAX; i++)
+                        name[i] = rl_name[ui.pick][i];
+                    plat_midi_send(0x0Bu | HS_STATUS << 8 | HS_CC_PICK << 16 | (ui.pick + 1u) << 24, TO_USB | TO_BLE);
+                    app_say("JOIN", name);
+                }
+                ui.page = 0;
+            }
+        } else if (k == B_HOME) {
+            ui.page = 0;
         } else if (k == B_SAVE) {
             if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
                 set_dirty = 0;
@@ -929,7 +1004,11 @@ static void input(void)
     for (k = 0; k < NE; k++) {
         if ((e = plat_enc((int)k)) == 0)
             continue;
-        if (k == EN_K1) {                    /* K1: scale or chord */
+        if (k == EN_SELECT) {                /* SELECT: the cursor in the list of ensembles */
+            if (ui.page && rl_n)
+                ui.pick = (uint8_t)((ui.pick + (e > 0 ? 1u : rl_n - 1u)) % rl_n);
+            ui.redraw = 1;
+        } else if (k == EN_K1) {             /* K1: scale or chord */
             step_setting(&set.source, e, SRC_N, "SOURCE", SRC_NAME);
             map_seq++;
         } else if (k == EN_K2) {             /* K2: what is done with a note */
@@ -976,15 +1055,45 @@ static void draw(void)
         for (n = 0; n < HS_NAME_MAX && hs_room[n]; n++)
             room[n] = hs_room[n];
         room[n] = 0;
-        cv_text(10, 6, &FONT_B, n ? room : APP_NAME, C_WHITE);
-        cv_text(200, 3, &FONT_XS, !hs_alive ? "SOLO" : ui.lost ? "LOST" : "HOST", hs_alive && !ui.lost ? C_WHITE : C_DIM);
+        /* at the right: how the harmony arrives (USB, BLE, the TRS jack), LOST once the host has gone quiet, SOLO
+         * before any host; under it ARP, or BT while something is connected over Bluetooth */
+        cv_text(10, 6, &FONT_B, ui.page ? "ENSEMBLES" : n ? room : APP_NAME, C_WHITE);
+        cv_text(200, 3, &FONT_XS, !hs_alive ? "SOLO" : ui.lost ? "LOST" : hs_from & TO_USB ? "USB" : hs_from & TO_BLE ? "BLE" : "TRS",
+                hs_alive && !ui.lost ? C_WHITE : C_DIM);
         if (arp_on)
             cv_text(200, 17, &FONT_XS, "ARP", C_WHITE);
         else if (FM1B_BLE && plat_ble_connected())
-            cv_text(200, 17, &FONT_XS, "BLE", C_GRAY);
+            cv_text(200, 17, &FONT_XS, "BT", C_GRAY);
     }
     cv_blit(0, 0);
     cv_begin(240, 132, C_BLACK);
+    if (ui.page) {                       /* the ensembles the bridge can follow: SELECT moves, SEL follows, HOME leaves */
+        if (rl_seq == ui.pick_seq) {
+            uint32_t late = plat_ms() - ui.pick_at >= 2000u;
+            cv_text(10, 40, &FONT_B, late ? "NO ANSWER" : "ASKING...", C_WHITE);
+            if (late)
+                cv_text(10, 62, &FONT_XS, "needs tools/room_bridge.py on the computer", C_GRAY);
+        } else if (!rl_n) {
+            cv_text(10, 40, &FONT_B, "NO ENSEMBLES", C_WHITE);
+        } else {
+            uint32_t rows = 6, top = ui.pick < 3u || rl_n <= rows ? 0u : ui.pick - 2u, r;
+            if (rl_n > rows && top > rl_n - rows)
+                top = rl_n - rows;
+            for (r = 0; r < rows && top + r < rl_n; r++) {
+                uint32_t k = top + r, j;
+                int32_t y = 4 + (int32_t)r * 20;
+                char name[HS_NAME_MAX + 1u];
+                for (j = 0; j <= HS_NAME_MAX; j++)
+                    name[j] = rl_name[k][j];
+                if (k == ui.pick)
+                    cv_rect(4, y - 2, 232, 20, C_WHITE);
+                cv_text(10, y, &FONT_B, name, k == ui.pick ? C_BLACK : C_WHITE);
+                if (k == rl_cur)
+                    cv_text(206, y + 2, &FONT_XS, "NOW", k == ui.pick ? C_BLACK : C_GRAY);
+            }
+        }
+        cv_text(10, 118, &FONT_XS, "SELECT turn   SEL join   HOME back", C_GRAY);
+    } else {
     {                                    /* the scale: its polygon in its colour, the root and class inside */
         static const char *const CLS[8][2] = {{"diatonic", 0}, {"acoustic", 0}, {"harmonic", "minor"},
             {"harmonic", "major"}, {"octatonic", 0}, {"hex", 0}, {"whole", "tone"}, {"custom", 0}};
@@ -1044,6 +1153,7 @@ static void draw(void)
     t[2] = 0;
     cv_text(196, 84, &FONT_XS, "OCT", C_GRAY);
     cv_text(196, 98, &FONT_B, t, C_WHITE);
+    }
     cv_blit(0, 36);
     /* Tonalign's keyboard (its MappingVisualizer): one octave, C to B. A key of the scale or chord is in the
      * scale's colour, any other is white, and each key is labelled with the note it sounds. A grey arrow above marks
@@ -1132,7 +1242,7 @@ void app_frame(void)
     uint32_t now = plat_ms(), ble = (uint32_t)plat_ble_connected();
     input();
     if (ann_on() && ann_where()) {           /* a screen reader asks: the whole screen */
-        char t[112], s[40];
+        char t[144], s[40];
         t[0] = 0;
         text_cat(t, APP_NAME ". SCALE ");
         scale_text(s);
@@ -1144,6 +1254,12 @@ void app_frame(void)
         text_cat(t, SRC_NAME[set.source]);
         text_cat(t, " ");
         text_cat(t, FIX_NAME[set.fix]);
+        text_cat(t, ". CPU ");           /* the audio's load, % of its budget, and the voices sounding */
+        int_text((int32_t)plat_cpu_pct(), s);
+        text_cat(t, s);
+        text_cat(t, " VOICES ");
+        int_text((int32_t)sa_synth_voices(), s);
+        text_cat(t, s);
         ann_say(t, 0, ANN_NOW);
     }
     ann_tick(now);
@@ -1172,6 +1288,16 @@ void app_frame(void)
         last_keys = ui.keys;
         last_map = map_seq;
         ui.redraw = 1;
+    }
+    if (ui.page) {
+        static uint32_t last_rl, last_late;
+        uint32_t late = now - ui.pick_at >= 2000u;
+        if (rl_seq != last_rl && rl_seq != ui.pick_seq)
+            ui.pick = rl_cur < rl_n ? rl_cur : 0;
+        if (rl_seq != last_rl || late != last_late)
+            ui.redraw = 1;
+        last_rl = rl_seq;
+        last_late = late;
     }
     if (ble != last_ble || (ui.msg_until && now >= ui.msg_until)) {
         last_ble = ble;
@@ -1213,6 +1339,14 @@ int app_expect(const char *what, int *got)
         *got = set.interrupt;
     else if (!strcmp(what, "sound"))
         *got = set.sound;
+    else if (!strcmp(what, "page"))
+        *got = ui.page;
+    else if (!strcmp(what, "pick"))
+        *got = ui.pick;
+    else if (!strcmp(what, "ensembles"))
+        *got = rl_n;
+    else if (!strcmp(what, "from"))
+        *got = hs_from;
     else if (!strcmp(what, "algorithm"))
         *got = snd_alg + 1;
     else if (!strcmp(what, "sounding"))

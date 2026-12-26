@@ -316,6 +316,42 @@ midi BF 70 72
 midi BF 70 61
 midi BF 6E 5E
 wait 50
+# SEL: the ensembles a bridge offers ("AB", followed now, and "CD"); SELECT moves, SEL follows, HOME leaves
+tap SEL
+wait 30
+expect page 1
+expect ensembles 0
+midi BF 72 02
+midi BF 73 41
+midi BF 73 42
+midi BF 74 01
+midi BF 73 43
+midi BF 73 44
+midi BF 74 00
+midi BF 75 07
+wait 30
+expect ensembles 2
+expect pick 0
+turn SELECT 1
+wait 30
+expect pick 1
+shot ensembles.ppm
+tap SEL
+wait 30
+expect page 0
+tap SEL
+wait 30
+tap HOME
+wait 30
+expect page 0
+# a list with a wrong check is not taken
+midi BF 72 01
+midi BF 73 41
+midi BF 74 00
+midi BF 75 00
+wait 30
+expect ensembles 2
+expect from 1
 # the sounds (PRESET), and ALGO for the loaded voice's algorithm; three keys held are three voices
 turn PRESET 1
 wait 30

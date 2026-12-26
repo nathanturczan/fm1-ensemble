@@ -129,3 +129,28 @@ simulated second core that runs its share at once, after the first core's, never
 
 saadet and its FM6: Kerem Kilic (Ellic Studio). MSFA: Google Inc. (Raph Levien), Pascal Gauthier (Dexed), Jean Pierre
 Cimalando (portamento). Felucca: Leo Kuroshita (Hügelton Instruments). fm1-base's maths: Charles Vestal.
+
+## In the ensemble firmware (fm1-ensemble)
+
+Everything above is RemoteFM1's own record, kept as it is. This copy was taken on 2026-12-26 from RemoteFM1
+(<https://github.com/Quixotic7/RemoteFM1>) at `3c11686e7ec671e5f39c6c30eeddf458767f0705`:
+
+| Here | RemoteFM1's file | Licence | Changed |
+|---|---|---|---|
+| `app/third_party/saadet-fm6/` (all but `eng_fm6_rom.h`) | `firmware/third_party/saadet-fm6/` | as the table above | no |
+| `app/sa/fm6_shim.h`, `app/sa/performance_options.h` | `firmware/sa/` | MPL-2.0, RemoteFM1 contributors | no |
+| `app/sa/sa_synth.c`, `app/sa/sa_synth.h` | `firmware/sa/` | MPL-2.0, RemoteFM1 contributors | yes, below |
+| `app/tools/gen_fm6_tables.py` | `firmware/tools/gen_fm6_tables.py` | MPL-2.0, RemoteFM1 contributors | no |
+| `LICENSES/MPL-2.0.txt` | `LICENSES/MPL-2.0.txt` | the licence's text | no |
+
+`eng_fm6_rom.h` is saadet's own sixteen factory voices (MPL-2.0, Kerem Kilic), unchanged, from saadet at
+`68f34362e85e93014bda605afd0922bec4e75053` (`firmware/src/eng_fm6_rom.h`). saadet's other eight factory voices come
+from Felucca under GPL-3.0 and are not here, and neither are Yamaha's ROM voices.
+
+Changes in `sa_synth.c` and `sa_synth.h`, each noted at the top of the file:
+
+1. This firmware builds on fm1-base without RemoteFM1's patches, so the engine's RAM sections (`.dsp_text`,
+   `.audio_text`) go to fm1-base's own `.app_ram`, and `app/fm1.toml` names the two functions that call through
+   pointers (`ram_code_allow`).
+2. The pool's section attribute is spelled `__section__` so that the renaming in 1 leaves it alone.
+3. `eng_fm6_rom.h` is included, with `sa_synth_rom_count`, `sa_synth_rom_name`, and `sa_synth_load_rom`.

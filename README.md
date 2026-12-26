@@ -24,9 +24,11 @@ can be put back the same way (docs/RESEARCH.md has the recovery paths, and M-Fla
    `python3 tools/room_bridge.py "My Ensemble"`
 
 The bridge reads the ensemble as a guest and passes its scale, chord, tempo, and name to every FM-1 plugged into
-that computer, for as long as it runs. To follow a different ensemble, stop it (Ctrl-C) and start it with the other
-name. The FM-1's screen shows the ensemble's name at the top with HOST beside it; LOST means nothing has arrived
-for 15 seconds; SOLO, nothing since it was switched on (it plays in C diatonic).
+that computer, for as long as it runs. To follow a different ensemble, press SEL on the FM-1: it lists the
+ensembles anyone may join (the ones Ensemble Jammer's lobby lists), SELECT moves through them, and SEL again follows
+the one chosen. The bridge remembers it, so `python3 tools/room_bridge.py` alone follows it next time. The FM-1's
+screen shows the ensemble's name at the top, and beside it how the harmony arrives (USB, BLE, or TRS); LOST means
+nothing has arrived for 15 seconds; SOLO, nothing since it was switched on (it plays in C diatonic).
 
 ## Working on it
 
@@ -47,11 +49,17 @@ arriving over MIDI, which are sounded and passed on to USB and Bluetooth.
 | K2 | Mode: CORRECTIVE (a wrong note moves to the nearest right one), FILTER (wrong notes are silent), STACK (consecutive keys are consecutive notes of the set, from middle C), STACK WHITE (the white keys are the degrees, the black keys silent) |
 | K3 | Interrupt: held notes move when the harmony changes, or stay until released |
 | K4 | The chord shown as its notes, or as the host's name for it |
-| PRESET | The sound: E PIANO, BELL, ORGAN, BRASS, BASS, SINE |
+| PRESET | The sound: sixteen built-in voices (TINE EP, BRASS SECT, SOLID BASS, BELLS, ...) and the DX7's INIT VOICE |
+| ALGO | The loaded voice's algorithm, 1 to 32 (until the next PRESET) |
+| SEL | The ensembles to choose from: SELECT moves, SEL follows, HOME leaves |
 | ARP | The held keys one at a time, in sixteenths at the host's tempo |
 | OCT- / OCT+ | The octave |
 | SAVE | Keeps the settings now (they also keep themselves three seconds after the last change) |
 | REC, held a second | Bluetooth off or on |
+
+The sound is a DX7-compatible six-operator FM voice, eight notes at once: saadet's FM6 (Kerem Kilic, Ellic
+Studio; MSFA's synthesis by Google, Pascal Gauthier, and Jean Pierre Cimalando), as RemoteFM1 packaged it for
+fm1-base. Sources, licences, and changes: `app/third_party/saadet-fm6/PROVENANCE.md`.
 
 The other buttons and knobs do nothing yet. The screen is greys and white; the only colour is Scale Navigator's
 root colours: the scale is its polygon (the shape of its class, in its root's colour, the root and class inside)
