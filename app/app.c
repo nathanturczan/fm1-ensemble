@@ -187,7 +187,7 @@ enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_N };
 static const char *const SRC_NAME[SRC_N] = {"SCALE", "CHORD"};
 static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "STACK WHITE"};
 
-#define SET_MAGIC 0x454E5332u            /* "ENS2" */
+#define SET_MAGIC 0x454E5333u            /* "ENS3" */
 typedef struct {
     uint32_t magic;
     int8_t octave;                       /* -2 .. +2 */
@@ -197,7 +197,9 @@ typedef struct {
     uint8_t sound;                       /* the built-in voice (sound_load) */
     uint8_t ble_off;
     uint8_t chord_name;                  /* the chord's name large and its notes small, when the host sent a name */
-    uint8_t rsv;
+    uint8_t arp_rate;                    /* ARP_RATE[]: quarters .. thirty-seconds */
+    uint8_t arp_oct;                     /* the arp's range, 1..3 octaves */
+    uint8_t rsv[3];
 } settings_t;
 static settings_t set;
 static uint8_t set_dirty;
@@ -297,24 +299,41 @@ static int32_t map_note(int32_t note)
 /* A DX7-compatible six-operator voice: saadet's FM6 behind sa/sa_synth.h (third_party/saadet-fm6). PRESET picks one
  * of the built-in voices, ALGO changes the algorithm of the one loaded. Notes go to the engine from the audio
  * interrupt; a voice is loaded from the main loop (the engine takes it at its next block). */
-#define NSOUND (sa_synth_rom_count() + 1u)   /* saadet's voices, then the DX7's INIT VOICE */
+#define BANK_N 32u                       /* a DX7 bank: 32 packed voices of 128 bytes */
+static uint8_t bank[BANK_N * SA_VMEM_LEN] PLAT_POOL;   /* the player's own, sent as SysEx (tools/dx7_bank.py), kept */
+static uint8_t bank_have;
+/* saadet's voices, then the player's bank if there is one, then the DX7's INIT VOICE */
+#define NROM sa_synth_rom_count()
+#define NSOUND (NROM + (bank_have ? BANK_N : 0u) + 1u)
 static uint32_t snd_gate[4];             /* the notes held on the engine, a bit each */
 static int32_t snd_mono[APP_BLOCK];
 static uint8_t snd_alg;                  /* the algorithm now, 0..31 */
 
 static void sound_name(uint32_t k, char *name)   /* 11 bytes */
 {
-    if (k + 1u < NSOUND)
+    if (k < NROM) {
         sa_synth_rom_name(k, name);
-    else
+    } else if (k + 1u < NSOUND) {
+        const uint8_t *v = &bank[(k - NROM) * SA_VMEM_LEN + 118u];
+        uint32_t i, n = 0;
+        for (i = 0; i < 10u; i++) {
+            name[i] = v[i] >= 32u && v[i] < 127u ? (char)v[i] : ' ';
+            if (name[i] != ' ')
+                n = i + 1u;
+        }
+        name[n] = 0;
+    } else {
         memcpy(name, "INIT VOICE", 11);
+    }
 }
 
 static void sound_load(uint32_t k)       /* main loop */
 {
     uint8_t v[SA_VCED_LEN];
-    if (k + 1u < NSOUND)
+    if (k < NROM)
         sa_synth_load_rom(k);
+    else if (k + 1u < NSOUND)
+        sa_synth_load_vmem(&bank[(k - NROM) * SA_VMEM_LEN]);
     else
         sa_synth_load_vmem(sa_synth_init_vmem());
     sa_synth_voice(v);
@@ -328,6 +347,66 @@ static void sound_algorithm(int32_t step)   /* main loop: the loaded voice with 
     snd_alg = (uint8_t)((v[134] + 32 + step) % 32);
     v[134] = snd_alg;
     sa_synth_edit_vced(v);
+}
+
+/* A DX7's SysEx from the computer: a bank of 32 voices (43 0n 09 20 00, 4096 bytes, a checksum) is kept and joins
+ * PRESET's list; one voice (43 0n 00 01 1B, 155 bytes, a checksum) is loaded to play now. The USB interrupt collects
+ * the bytes between F0 and F7, the main loop takes a whole frame. */
+#define SX_BANK (5u + 4096u + 1u)
+#define SX_VOICE (5u + 155u + 1u)
+static uint8_t sx_buf[SX_BANK] PLAT_POOL;
+static volatile uint32_t sx_n;
+static volatile uint8_t sx_on, sx_ready;
+static void app_say_fwd(const char *a, const char *b);
+
+void app_sysex_byte(uint8_t b)
+{
+    if (b == 0xF0u) {
+        sx_on = (uint8_t)!sx_ready;
+        if (sx_on)
+            sx_n = 0;
+    } else if (!sx_on) {
+        return;
+    } else if (b == 0xF7u) {
+        sx_on = 0;
+        sx_ready = sx_n == SX_BANK || sx_n == SX_VOICE;
+    } else if (sx_n < SX_BANK) {
+        sx_buf[sx_n++] = b;
+    } else {
+        sx_on = 0;
+    }
+}
+
+static void sysex_take(void)             /* main loop */
+{
+    uint32_t i, n = sx_n, sum = 0, bulk = n == SX_BANK;
+    char name[11];
+    if (!sx_ready)
+        return;
+    for (i = 5; i < n; i++)
+        sum += sx_buf[i];
+    if (sx_buf[0] == 0x43u && (sx_buf[1] & 0x70u) == 0 && !(sum & 0x7Fu)
+        && (bulk ? sx_buf[2] == 9u && sx_buf[3] == 0x20u && sx_buf[4] == 0
+                 : sx_buf[2] == 0 && sx_buf[3] == 1u && sx_buf[4] == 0x1Bu)) {
+        if (bulk) {
+            memcpy(bank, sx_buf + 5, sizeof bank);
+            bank_have = 1;
+            if (plat_store_save(OBJ_BANK_A, bank, 2048) || plat_store_save(OBJ_BANK_B, bank + 2048, 2048))
+                app_say_fwd("BANK", "NOT KEPT");
+            else
+                app_say_fwd("BANK", "LOADED");
+        } else {
+            uint8_t v[SA_VCED_LEN];
+            sa_synth_load_vced(sx_buf + 5);
+            sa_synth_voice(v);
+            snd_alg = v[134];
+            for (i = 0; i < 10u; i++)
+                name[i] = v[145u + i] >= 32u && v[145u + i] < 127u ? (char)v[145u + i] : ' ';
+            name[10] = 0;
+            app_say_fwd("VOICE", name);
+        }
+    }
+    sx_ready = 0;
 }
 
 static void voice_on(int32_t note, uint32_t vel)   /* audio interrupt */
@@ -352,6 +431,7 @@ typedef struct {
 } act_t;
 static act_t act[NACT];
 static uint32_t act_hs_seq, act_map_seq;
+static volatile uint32_t act_in_seq;     /* notes from MIDI in started or ended: the screen's arrows */
 
 static int act_shared(int32_t mapped, const act_t *but)
 {
@@ -381,6 +461,7 @@ static void sound_off(const act_t *a)    /* unless another held note sounds the 
 static void in_off(int32_t orig, uint32_t src)
 {
     uint32_t i;
+    act_in_seq += src;
     for (i = 0; i < NACT; i++)
         if (act[i].orig == orig && act[i].src == src) {
             sound_off(&act[i]);
@@ -430,8 +511,10 @@ static void ev_push(int32_t note, uint32_t vel)   /* main loop */
 }
 
 /* ------------------------------------------------------------------ arp --- */
-/* ARP: the held keys' notes one at a time, upward, a sixteenth each at the host's tempo. The main loop keeps the
- * held notes (mapped) in one of two lists and points at the finished one; the audio interrupt counts frames. */
+/* ARP: the held keys' notes one at a time, upward, through one to three octaves, a quarter to a thirty-second each
+ * at the host's tempo (ARP held: K1 the rate, K2 the octaves). ARP again latches: the notes go on after the keys
+ * are let go, and the next key pressed with none held starts a new set. The main loop keeps the notes (mapped) in
+ * one of two lists and points at the finished one; the audio interrupt counts frames. */
 #define ARP_MAX NKEYS
 static uint8_t arp_list[2][ARP_MAX], arp_len[2];
 static volatile uint8_t arp_cur, arp_on;
@@ -459,8 +542,8 @@ static void arp_stop(void)
 
 static void arp_run(uint32_t n)
 {
-    uint32_t step = 44100u * 150u / (hs_bpm10 ? hs_bpm10 : 1200u);   /* frames a sixteenth */
-    uint32_t cur = arp_cur, len = arp_len[cur];
+    uint32_t step = (44100u * 600u / (hs_bpm10 ? hs_bpm10 : 1200u)) >> set.arp_rate;   /* frames a step */
+    uint32_t cur = arp_cur, len = arp_len[cur], total = len * set.arp_oct;
     if (!arp_on || !len) {
         arp_stop();
         arp_frames = step;
@@ -475,8 +558,11 @@ static void arp_run(uint32_t n)
         if (arp_frames >= step)
             arp_frames = 0;
         arp_stop();
-        arp_note = arp_list[cur][arp_idx % len];
-        arp_idx = (arp_idx + 1u) % len;
+        arp_idx %= total;
+        arp_note = arp_list[cur][arp_idx % len] + 12 * (int32_t)(arp_idx / len);
+        if (arp_note > 127)
+            arp_note = arp_list[cur][arp_idx % len];
+        arp_idx = (arp_idx + 1u) % total;
         arp_steps++;
         voice_on(arp_note, 100);
         plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)arp_note << 16 | 100u << 24, TO_USB | TO_BLE);
@@ -550,6 +636,8 @@ static void settings_defaults(void)
     set.sound = 0;
     set.ble_off = 0;
     set.chord_name = 0;
+    set.arp_rate = 2;
+    set.arp_oct = 1;
 }
 
 void app_init(void)
@@ -560,8 +648,11 @@ void app_init(void)
         act[i].orig = -1;
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || set.magic != SET_MAGIC
         || set.octave < -2 || set.octave > 2 || set.source >= SRC_N || set.fix >= FIX_N || set.interrupt > 1u
-        || set.sound >= NSOUND || set.ble_off > 1u || set.chord_name > 1u)
+        || set.ble_off > 1u || set.chord_name > 1u || set.arp_rate > 3u || set.arp_oct < 1u || set.arp_oct > 3u)
         settings_defaults();
+    bank_have = plat_store_load(OBJ_BANK_A, bank, 2048) == 2048 && plat_store_load(OBJ_BANK_B, bank + 2048, 2048) == 2048;
+    if (set.sound >= NSOUND)
+        set.sound = 0;
     sound_load(set.sound);
 }
 
@@ -577,6 +668,9 @@ static struct {
     uint32_t rec_t;
     uint32_t seq;                        /* the harmonic state drawn */
     uint32_t arp_seq, arp_map;           /* the harmony and mapping the arp's notes were taken in */
+    uint32_t arp_keys, arp_keys_set;     /* the keys in the arp (held, or latched), and the ones its list was made of */
+    uint8_t arp_latch;
+    uint8_t arp_held, arp_used;          /* ARP is down; a knob was turned under it (so letting go changes nothing) */
     uint32_t alive, alive_at;            /* hs_alive as last seen, and when it last moved */
     uint8_t lost;                        /* a host was there and has sent nothing for HOST_LOST_MS */
     uint8_t page;                        /* 0 the instrument; 1 the ensembles to choose from (SEL) */
@@ -608,6 +702,8 @@ static void int_text(int32_t v, char *b)
         *b++ = t[--n];
     *b = 0;
 }
+
+static void app_say_fwd(const char *a, const char *b) { app_say(a, b); }
 
 void app_say(const char *a, const char *b)
 {
@@ -923,11 +1019,15 @@ static void input(void)
             ui.key_orig[k] = -1;
         }
     }
-    if (arp_on && (keys != ui.keys || hs_seq != ui.arp_seq || map_seq != ui.arp_map)) {
+    if (!ui.arp_latch)
+        ui.arp_keys = keys;
+    else if (keys & ~ui.keys)                /* latched: a key with none held starts a new set, more keys join it */
+        ui.arp_keys = (ui.keys ? ui.arp_keys : 0u) | (keys & ~ui.keys);
+    if (arp_on && (ui.arp_keys != ui.arp_keys_set || hs_seq != ui.arp_seq || map_seq != ui.arp_map)) {
         uint8_t held[NKEYS];                 /* the held keys' notes, as the harmony has them now */
         uint32_t n = 0, j;
         for (k = 0; k < NKEYS; k++)
-            if (keys >> k & 1u) {
+            if (ui.arp_keys >> k & 1u) {
                 int32_t m = map_note(key_in(k));
                 if (m < 0)
                     continue;
@@ -937,6 +1037,7 @@ static void input(void)
                 n++;
             }
         arp_set(held, n);
+        ui.arp_keys_set = ui.arp_keys;
         ui.arp_seq = hs_seq;
         ui.arp_map = map_seq;
     }
@@ -957,11 +1058,9 @@ static void input(void)
                 t[2] = 0;
                 app_say("OCTAVE", t);
             }
-        } else if (k == B_ARP) {
-            keys_release();
-            arp_set(0, 0);
-            arp_on = (uint8_t)!arp_on;
-            app_say("ARP", ONOFF[arp_on]);
+        } else if (k == B_ARP) {             /* acts when let go: held, K1 and K2 set its rate and range */
+            ui.arp_held = 1;
+            ui.arp_used = 0;
         } else if (k == B_REC && FM1B_BLE) {
             ui.rec_t = plat_ms();
         } else if (k == B_SEL) {             /* SEL: the ensembles; SEL again follows the one under the cursor */
@@ -992,6 +1091,18 @@ static void input(void)
             }
         }
     }
+    if (ui.arp_held && !(btn >> B_ARP & 1u)) {   /* ARP let go: off, on, latched */
+        ui.arp_held = 0;
+        if (!ui.arp_used) {
+            uint32_t st = arp_on ? ui.arp_latch ? 0u : 2u : 1u;
+            keys_release();
+            arp_set(0, 0);
+            ui.arp_keys = ui.arp_keys_set = 0;
+            arp_on = (uint8_t)(st != 0u);
+            ui.arp_latch = (uint8_t)(st == 2u);
+            app_say("ARP", st == 2u ? "LATCH" : ONOFF[arp_on]);
+        }
+    }
     if (FM1B_BLE && ui.rec_t) {              /* REC held a second: Bluetooth off or on */
         if (!(btn >> B_REC & 1u)) {
             ui.rec_t = 0;
@@ -1006,7 +1117,20 @@ static void input(void)
     for (k = 0; k < NE; k++) {
         if ((e = plat_enc((int)k)) == 0)
             continue;
-        if (k == EN_SELECT) {                /* SELECT: the cursor in the list of ensembles */
+        if (ui.arp_held && (k == EN_K1 || k == EN_K2)) {
+            static const char *const RATE[4] = {"1/4", "1/8", "1/16", "1/32"};
+            ui.arp_used = 1;
+            if (k == EN_K1) {
+                set.arp_rate = (uint8_t)clamp((int32_t)set.arp_rate + (e > 0 ? 1 : -1), 0, 3);
+                app_say("ARP RATE", RATE[set.arp_rate]);
+            } else {
+                char t[4];
+                set.arp_oct = (uint8_t)clamp((int32_t)set.arp_oct + (e > 0 ? 1 : -1), 1, 3);
+                int_text(set.arp_oct, t);
+                app_say("ARP OCTAVES", t);
+            }
+            changed();
+        } else if (k == EN_SELECT) {         /* SELECT: the cursor in the list of ensembles */
             if (ui.page && rl_n)
                 ui.pick = (uint8_t)(((int32_t)(ui.pick + 8u * rl_n) + clamp(e, -8, 8)) % (int32_t)rl_n);
             ui.redraw = 1;
@@ -1063,7 +1187,7 @@ static void draw(void)
         cv_text(200, 3, &FONT_XS, !hs_alive ? "SOLO" : ui.lost ? "LOST" : hs_from & TO_USB ? "USB" : hs_from & TO_BLE ? "BLE" : "TRS",
                 hs_alive && !ui.lost ? C_WHITE : C_DIM);
         if (arp_on)
-            cv_text(200, 17, &FONT_XS, "ARP", C_WHITE);
+            cv_text(200, 17, &FONT_XS, ui.arp_latch ? "LATCH" : "ARP", C_WHITE);
         else if (FM1B_BLE && plat_ble_connected())
             cv_text(200, 17, &FONT_XS, "BT", C_GRAY);
     }
@@ -1202,6 +1326,17 @@ static void draw(void)
         }
         if (arp_on && arp_note >= 0)
             out_dots |= 1u << ((uint32_t)arp_note % 12u);
+        for (i = 0; i < NACT; i++) {         /* the notes held over MIDI in, as the keys' */
+            int32_t o = act[i].orig, m = act[i].mapped;
+            if (o < 0 || act[i].src != 1u)
+                continue;
+            if (m < 0) {
+                x_dots |= 1u << ((uint32_t)o % 12u);
+                continue;
+            }
+            in_dots |= 1u << ((uint32_t)o % 12u);
+            out_dots |= 1u << ((uint32_t)m % 12u);
+        }
         for (pc = 0; pc < 12u; pc++) {
             if (x_dots >> pc & 1u)
                 cv_text(cx[pc] - 3, -4, &FONT_XS, "x", C_GRAY);
@@ -1239,7 +1374,7 @@ void app_ui_init(void)
 
 void app_frame(void)
 {
-    static uint32_t last_ble, last_keys, last_map;
+    static uint32_t last_ble, last_keys, last_map, last_in;
     static int32_t last_arp;
     uint32_t now = plat_ms(), ble = (uint32_t)plat_ble_connected();
     input();
@@ -1285,7 +1420,9 @@ void app_frame(void)
             set_dirty_at = now;
         ui.redraw = 1;
     }
-    if (hs_seq != ui.seq || ui.keys != last_keys || map_seq != last_map || arp_note != last_arp) {
+    sysex_take();
+    if (hs_seq != ui.seq || ui.keys != last_keys || map_seq != last_map || arp_note != last_arp || act_in_seq != last_in) {
+        last_in = act_in_seq;
         last_arp = arp_note;
         ui.seq = hs_seq;
         last_keys = ui.keys;
@@ -1362,7 +1499,21 @@ int app_expect(const char *what, int *got)
         *got = set.octave;
     else if (!strcmp(what, "arp"))
         *got = arp_on;
-    else if (!strcmp(what, "arpsteps"))
+    else if (!strcmp(what, "arplen"))
+        *got = arp_len[arp_cur];
+    else if (!strcmp(what, "latch"))
+        *got = ui.arp_latch;
+    else if (!strcmp(what, "arprate"))
+        *got = set.arp_rate;
+    else if (!strcmp(what, "arpoct"))
+        *got = set.arp_oct;
+    else if (!strcmp(what, "sounds"))
+        *got = (int)NSOUND;
+    else if (!strcmp(what, "inheld")) {
+        *got = 0;
+        for (i = 0; i < NACT; i++)
+            *got += act[i].orig >= 0 && act[i].src == 1u;
+    } else if (!strcmp(what, "arpsteps"))
         *got = (int)arp_steps;
     else if (!strcmp(what, "arpnote"))
         *got = arp_note;

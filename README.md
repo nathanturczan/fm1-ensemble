@@ -53,10 +53,10 @@ arriving over MIDI, which are sounded and passed on to USB and Bluetooth.
 | K2 | Mode: CORRECTIVE (a wrong note moves to the nearest right one), FILTER (wrong notes are silent), STACK (consecutive keys are consecutive notes of the set, from middle C), STACK WHITE (the white keys are the degrees, the black keys silent) |
 | K3 | Interrupt: held notes move when the harmony changes, or stay until released |
 | K4 | The chord shown as its notes, or as the host's name for it |
-| PRESET | The sound: sixteen built-in voices (TINE EP, BRASS SECT, SOLID BASS, BELLS, ...) and the DX7's INIT VOICE |
+| PRESET | The sound: sixteen built-in voices (TINE EP, BRASS SECT, SOLID BASS, BELLS, ...), then your own DX7 bank if you sent one, then the DX7's INIT VOICE |
 | ALGO | The loaded voice's algorithm, 1 to 32 (until the next PRESET) |
 | SEL | The ensembles to choose from: SELECT moves, SEL follows, HOME leaves |
-| ARP | The held keys one at a time, in sixteenths at the host's tempo |
+| ARP | The held keys one at a time at the host's tempo. Again: LATCH (the notes go on with the keys let go, and follow the harmony; a key with none held starts a new set). Again: off. Held: K1 the rate (1/4 to 1/32), K2 the range (1 to 3 octaves) |
 | OCT- / OCT+ | The octave |
 | SAVE | Keeps the settings now (they also keep themselves three seconds after the last change) |
 | REC, held a second | Bluetooth off or on |
@@ -64,6 +64,10 @@ arriving over MIDI, which are sounded and passed on to USB and Bluetooth.
 The sound is a DX7-compatible six-operator FM voice, eight notes at once: saadet's FM6 (Kerem Kilic, Ellic
 Studio; MSFA's synthesis by Google, Pascal Gauthier, and Jean Pierre Cimalando), as RemoteFM1 packaged it for
 fm1-base. Sources, licences, and changes: `app/third_party/saadet-fm6/PROVENANCE.md`.
+
+Your own DX7 voices: `python3 tools/dx7_bank.py BANK.syx` sends a 32-voice bank over USB, which the FM-1 keeps
+(a new one replaces it); a single-voice file is loaded to play at once. No DX7 voices of Yamaha's are in this
+repository.
 
 The other buttons and knobs do nothing yet. The screen is greys and white; the only colour is Scale Navigator's
 root colours: the scale is its polygon (the shape of its class, in its root's colour, the root and class inside)
