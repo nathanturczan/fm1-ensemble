@@ -218,8 +218,12 @@ typedef struct {
     uint8_t acc_dlevel;                  /* the drums' level beside the rest of the accompaniment, 0..125, 100 as made */
     uint8_t acc_ratio;                   /* the polyrhythm: POLY[] (PLAY held, K3); POLY_ONE: none */
     uint8_t acc_ptgt;                    /* .. and what it is over: PT_* (PLAY held, K4) */
-    dr_par_t drum[DR_N];                 /* the drums as shaped on their page (last: ENS6 ends before it) */
+    dr_par_t drum[DR_N];                 /* the drums as shaped on their page (ENS6 ends before it) */
+    uint8_t acc_meter;                   /* the bar's length in beats, 2..9 (PLAY held, SELECT); 0: the style's own */
+    uint8_t acc_mtgt;                    /* .. and what has it: PT_* (PLAY held, ALGO) */
 } settings_t;
+#define METER_LO 2u
+#define METER_HI 9u
 static settings_t set;
 static uint8_t set_dirty;
 static uint32_t set_dirty_at;
@@ -647,11 +651,21 @@ static uint8_t rg_next;                  /* the bar's steps already sounded by t
 static uint32_t rg_late, rg_short, rg_down, rg_steps, rg_bars;   /* (the tests, below) */
 static uint32_t rg_frames, rg_bar_frames;
 
+static const uint8_t PT_LAYERS[PT_N] = {ACC_L_ALL, ACC_L_DRUM, ACC_L_DRUM | ACC_L_CHORD, ACC_L_BASS};
 static uint32_t poly_layers(void)        /* the accompaniment's layers that go on the new grid */
 {
-    static const uint8_t L[PT_N] = {ACC_L_ALL, ACC_L_DRUM, ACC_L_DRUM | ACC_L_CHORD, ACC_L_BASS};
-    return poly_now == POLY_ONE ? 0u : L[ptgt_now % PT_N];
+    return poly_now == POLY_ONE ? 0u : PT_LAYERS[ptgt_now % PT_N];
 }
+/* A bar of another length, in the style's beats (a metre: 7, 5). Over everything, the bar is simply that long: the
+ * clock's bar, the patterns, PLAY's light. Over some layers only (the drums, the drums and chords, the bass), those
+ * go round at that length against the rest at the style's own, and all meet again after the least common multiple
+ * of the two (a polymetre); the clock's bar, where changes take effect and a polyrhythm's grid is set again, is then
+ * the style's. A shorter bar leaves off the pattern's end, a longer one goes on from the bar's start (accomp.h,
+ * acc_set_bar). A change waits for the next bar line, and every layer starts there together. With a polyrhythm as
+ * well, the layers on the new grid are snapped to it step by step as before, their own bar lines among the rest. */
+static volatile uint8_t meter_want, mtgt_want;   /* main loop: set.acc_meter, set.acc_mtgt */
+static uint8_t meter_now, mtgt_now;              /* in effect */
+static volatile uint32_t clk_bar_at;     /* plat_ms() at the last bar line: PLAY's light stays on longer for beat 1 */
 static uint32_t arp_on_step, arp_off_step;   /* (the tests) */
 static uint8_t acc_running;              /* the accompaniment sounds (below) */
 
@@ -813,6 +827,20 @@ static void acc_levels(void)             /* main loop */
     dr_kit_level((uint32_t)set.acc_level * set.acc_dlevel / 100u);
 }
 
+static uint32_t bar_steps(void)          /* the clock's bar, in the style's steps */
+{
+    return meter_now && mtgt_now == PT_ALL ? (uint32_t)meter_now * acc.style->steps_per_beat : acc.style->steps;
+}
+
+static void meter_take(void)             /* audio interrupt: what was asked for is in effect from here (a bar line) */
+{
+    meter_now = meter_want;
+    mtgt_now = (uint8_t)(mtgt_want % PT_N);
+    acc_set_bar(&acc, ACC_L_ALL, 0);
+    if (meter_now)
+        acc_set_bar(&acc, PT_LAYERS[mtgt_now], (uint32_t)meter_now * acc.style->steps_per_beat);
+}
+
 static void acc_harmony(void)            /* audio interrupt: the ensemble's harmony as the engine takes it */
 {
     acc_harmony_t h;
@@ -900,7 +928,7 @@ static int acc_tick(uint32_t t, uint32_t layers)   /* audio interrupt */
  * layers that go on it. (The tests: a step sounded later than its place is counted, and there should be none.) */
 static void acc_regrid_step(uint32_t j)  /* audio interrupt */
 {
-    uint32_t steps = acc.style->steps, n = POLY[poly_now][0], m = POLY[poly_now][1], c = 0, layers = poly_layers();
+    uint32_t steps = bar_steps(), n = POLY[poly_now][0], m = POLY[poly_now][1], c = 0, layers = poly_layers();
     if (!acc_running || !layers)
         return;
     while (rg_next + c < steps && acc_regrid(rg_next + c, n, m) <= j) {
@@ -934,10 +962,11 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         poly_now = (uint8_t)(poly_want % NPOLY);
         ptgt_now = (uint8_t)(ptgt_want % PT_N);
         clk_rate_start(&poly, POLY[poly_now][0], POLY[poly_now][1]);
+        meter_take();
         rg_next = 0;
         rg_frames = 0;
     }
-    bar = CLK_PPQ * acc.style->steps / acc.style->steps_per_beat;
+    bar = CLK_PPQ * bar_steps() / acc.style->steps_per_beat;
     per = CLK_PPQ / acc.style->steps_per_beat;
     rg_frames += n;
     while (clk_advance(&clk, fb, bpm, &t)) {
@@ -945,7 +974,10 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         if (t % CLK_PPQ == 0 && poly_layers() != ACC_L_ALL)
             clk_beat_at = plat_ms();
         if (t % bar == 0) {
-            int change = poly_now != poly_want % NPOLY || ptgt_now != ptgt_want % PT_N;
+            int change = poly_now != poly_want % NPOLY || ptgt_now != ptgt_want % PT_N || meter_now != meter_want
+                         || mtgt_now != mtgt_want % PT_N;
+            if (acc_running)
+                clk_bar_at = plat_ms();
             rg_bar_frames = rg_frames;       /* (the tests: the bar's length, to a block) */
             rg_frames = 0;
             rg_bars++;
@@ -955,9 +987,13 @@ static void beat_run(uint32_t n)         /* audio interrupt */
                 ptgt_now = (uint8_t)(ptgt_want % PT_N);
                 if (acc_running)
                     acc_stop(&acc);
+                meter_take();
+                clk_phase(&clk, 1, clk.acc);     /* (this bar line is tick 0 of a bar that may be another length) */
+                t = 0;
+                bar = CLK_PPQ * bar_steps() / acc.style->steps_per_beat;
                 rg_next = 0;
             } else if (poly_layers() && acc_running && t) {   /* the bar's steps are all sounded by now */
-                rg_short += rg_next != acc.style->steps;
+                rg_short += rg_next != bar_steps();
                 acc_regrid_step(0xFFFFu);
             }
             if (change || poly_layers()) {   /* the new grid's first step is this bar line */
@@ -1130,6 +1166,8 @@ static void settings_defaults(void)
     set.acc_ptgt = PT_ALL;
     for (i = 0; i < DR_N; i++)
         set.drum[i] = *dr_made(i);
+    set.acc_meter = 0;
+    set.acc_mtgt = 0;
 }
 
 void app_init(void)
@@ -1153,6 +1191,15 @@ void app_init(void)
         n = (int)sizeof set;
         set_dirty = 1;
     }
+    /* the settings as kept before the bar's length was one of them (a record that ends after the drums): the rest
+     * is kept, and the bar is the style's own */
+    if (n >= (int)__builtin_offsetof(settings_t, acc_meter) && n < (int)sizeof set && set.magic == SET_MAGIC) {
+        n = (int)sizeof set;
+        set.acc_meter = set.acc_mtgt = 0;
+        set_dirty = 1;
+    }
+    if ((set.acc_meter && (set.acc_meter < METER_LO || set.acc_meter > METER_HI)) || set.acc_mtgt >= 4u)
+        set.acc_meter = set.acc_mtgt = 0;    /* (where the record was as long with nothing there) */
     for (i = 0; i < DR_N; i++)
         if (set.drum[i].tune < DRUM_TUNE_LO || set.drum[i].tune > DRUM_TUNE_HI || set.drum[i].decay < DRUM_DECAY_LO
             || set.drum[i].decay > DRUM_DECAY_HI || set.drum[i].tone > 127u || set.drum[i].snap > 127u || set.drum[i].level > 127u)
@@ -1185,6 +1232,8 @@ void app_init(void)
     acc_move_want = set.acc_move;
     poly_want = set.acc_ratio;
     ptgt_want = set.acc_ptgt;
+    meter_want = set.acc_meter;
+    mtgt_want = set.acc_mtgt;
     acc_sounds();
     acc_levels();
 }
@@ -1688,7 +1737,7 @@ static void lights(uint32_t btn, uint32_t keys)
                 mid &= ~(1u << k);
         }
     /* PLAY's green light at the tempo: the accompaniment's own beats while it runs, else free-running */
-    if (plat_ms() - clk_beat_at < 60u)
+    if (plat_ms() - clk_beat_at < 60u || plat_ms() - clk_bar_at < 150u)   /* (beat 1 of the bar: longer) */
         lit |= LED_PLAY_GREEN;
     plat_lights(lit, keys, 0, dim, 2);       /* the higher glow: the scale's keys read beside the chord's */
     plat_lights_mid(0, mid);
@@ -1708,20 +1757,50 @@ static const char *const POLY_NAME[NPOLY] = {"1/2", "2/3", "3/4", "4/5", "7/8", 
                                              "7/4", "2/1"};
 static const char *const PT_NAME[PT_N] = {"ALL+ARP", "DRUMS", "DRUMS+CHORDS", "BASS"};
 
-/* What the tempo is being played as, when not plainly: a polyrhythm ("x5/4"), and what it is over when that is not
- * everything. Empty when there is none. `brief`: as the harmony view has room for; else as it is said. */
+static const char *const MT_NAME[PT_N] = {"ALL", "DRUMS", "DRUMS+CHORDS", "BASS"};
+
+static void meter_text(char *t)          /* "7 BEATS", or the style's own */
+{
+    t[0] = 0;
+    if (!set.acc_meter) {
+        text_cat(t, "STYLE'S OWN");
+        return;
+    }
+    int_text(set.acc_meter, t);
+    text_cat(t, " BEATS");
+}
+
+/* What the tempo is being played as, when not plainly: a polyrhythm and a bar of another length, and what each is
+ * over when that is not everything. Empty when there is neither. `brief`: for beside the tempo's label ("x5/4",
+ * "7 BEATS", "x5/4 7B"); else in words, as it is said. */
 static void tempo_note(char *t, uint32_t brief)
 {
-    static const char *const OVER[PT_N] = {"", "DRUMS", "DR+CH", "BASS"};
+    char v[12];
     t[0] = 0;
     if (set.acc_ratio != POLY_ONE) {
         text_cat(t, brief ? "x" : "POLY ");
         text_cat(t, POLY_NAME[set.acc_ratio % NPOLY]);
-        if (set.acc_ptgt % PT_N != PT_ALL) {
-            text_cat(t, brief ? " " : " OF ");
-            text_cat(t, brief ? OVER[set.acc_ptgt % PT_N] : PT_NAME[set.acc_ptgt % PT_N]);
+        if (!brief && set.acc_ptgt % PT_N != PT_ALL) {
+            text_cat(t, " OF ");
+            text_cat(t, PT_NAME[set.acc_ptgt % PT_N]);
         }
     }
+    if (set.acc_meter) {
+        if (t[0])
+            text_cat(t, brief ? " " : "  ");
+        int_text(set.acc_meter, v);
+        text_cat(t, v);
+        text_cat(t, brief && set.acc_ratio != POLY_ONE ? "B" : " BEATS");
+        if (!brief && set.acc_mtgt % PT_N != PT_ALL) {
+            text_cat(t, " OF ");
+            text_cat(t, MT_NAME[set.acc_mtgt % PT_N]);
+        }
+    }
+}
+
+static uint32_t tempo_narrowed(void)     /* one of them is over less than everything */
+{
+    return (set.acc_ratio != POLY_ONE && set.acc_ptgt % PT_N != PT_ALL) || (set.acc_meter && set.acc_mtgt % PT_N != PT_ALL);
 }
 
 
@@ -2136,6 +2215,22 @@ static void input(void)
             ptgt_want = set.acc_ptgt;
             changed();
             app_say("POLYRHYTHM OF", PT_NAME[set.acc_ptgt]);
+        } else if (ui.play_held && k == EN_SELECT) {   /* PLAY held, SELECT: the bar's length in beats */
+            char t[12];
+            int32_t v = set.acc_meter ? set.acc_meter : (int32_t)METER_LO - 1;   /* (the style's own, then 2 .. 9) */
+            ui.play_used = 1;
+            v = clamp(v + (e > 0 ? 1 : -1), (int32_t)METER_LO - 1, (int32_t)METER_HI);
+            set.acc_meter = (uint8_t)(v < (int32_t)METER_LO ? 0 : v);
+            meter_want = set.acc_meter;
+            changed();
+            meter_text(t);
+            app_say("BAR", t);
+        } else if (ui.play_held && k == EN_ALGO) {   /* PLAY held, ALGO: what has that length */
+            ui.play_used = 1;
+            set.acc_mtgt = (uint8_t)((set.acc_mtgt + (e > 0 ? 1u : PT_N - 1u)) % PT_N);
+            mtgt_want = set.acc_mtgt;
+            changed();
+            app_say("BAR LENGTH OF", MT_NAME[set.acc_mtgt]);
         } else if (ui.page == PG_STYLES && k == EN_K1) {   /* the styles' page, K1: the chord pattern */
             set.acc_pat = (uint8_t)((set.acc_pat + (e > 0 ? 1u : ACC_NCHORD_PATS - 1u)) % ACC_NCHORD_PATS);
             acc_pat_want = set.acc_pat;
@@ -2533,37 +2628,49 @@ static void draw(void)
         cv_text(132, 48, &FONT_XS, "ALGO", C_DIM);   /* a contour bass (the DROP lines): what a step up or down is */
         cv_text(164, 48, &FONT_XS, "DROP", C_GRAY);
         cv_text(198, 48, &FONT_XS, ACC_MOVE_NAME[set.acc_move % 3u], C_WHITE);
-        cv_text(10, 60, &FONT_XS, "K4", C_DIM);
-        cv_text(28, 60, &FONT_XS, "PRESET SETS THE", C_GRAY);
-        cv_text(138, 60, &FONT_XS, ACC_PART_NAME[ui.acc_part % 3u], C_WHITE);
+        /* K4 chooses among the bass's sound, the chords' sound, and the drums' level; PRESET sets the one marked */
         acc_sound_name(0, name);
-        cv_text(10, 72, &FONT_XS, ui.acc_part == 0u ? ">" : " ", C_WHITE);
-        cv_text(20, 72, &FONT_XS, "BASS", C_GRAY);
-        cv_text(64, 72, &FONT_XS, name, ui.acc_part == 0u ? C_WHITE : C_GRAY);
+        cv_text(10, 60, &FONT_XS, ui.acc_part == 0u ? ">" : " ", C_WHITE);
+        cv_text(20, 60, &FONT_XS, "BASS", C_GRAY);
+        cv_text(64, 60, &FONT_XS, name, ui.acc_part == 0u ? C_WHITE : C_GRAY);
+        cv_text(138, 60, &FONT_XS, "K4", C_DIM);
+        cv_text(156, 60, &FONT_XS, "CHOOSES", C_GRAY);
         acc_sound_name(1, name);
-        cv_text(10, 84, &FONT_XS, ui.acc_part == 1u ? ">" : " ", C_WHITE);
-        cv_text(20, 84, &FONT_XS, "CHORD", C_GRAY);
-        cv_text(64, 84, &FONT_XS, name, ui.acc_part == 1u ? C_WHITE : C_GRAY);
-        cv_text(10, 96, &FONT_XS, ui.acc_part == 2u ? ">" : " ", C_WHITE);
-        cv_text(20, 96, &FONT_XS, "DRUMS", C_GRAY);
+        cv_text(10, 72, &FONT_XS, ui.acc_part == 1u ? ">" : " ", C_WHITE);
+        cv_text(20, 72, &FONT_XS, "CHORD", C_GRAY);
+        cv_text(64, 72, &FONT_XS, name, ui.acc_part == 1u ? C_WHITE : C_GRAY);
+        cv_text(138, 72, &FONT_XS, "PRESET", C_DIM);
+        cv_text(184, 72, &FONT_XS, "SETS", C_GRAY);
+        cv_text(10, 84, &FONT_XS, ui.acc_part == 2u ? ">" : " ", C_WHITE);
+        cv_text(20, 84, &FONT_XS, "DRUMS", C_GRAY);
         int_text(set.acc_dlevel, t);
-        cv_text(64, 96, &FONT_XS, t, ui.acc_part == 2u ? C_WHITE : C_GRAY);
-        cv_text(138, 96, &FONT_XS, "REC", C_DIM);
-        cv_text(164, 96, &FONT_XS, "FILL-IN", C_GRAY);
-        cv_text(10, 108, &FONT_XS, "PLAY+", C_DIM);   /* PLAY held: K1 the level, K2 the bass's octave */
-        cv_text(48, 108, &FONT_XS, "K1", C_DIM);
-        cv_text(66, 108, &FONT_XS, "LEVEL", C_GRAY);
+        cv_text(64, 84, &FONT_XS, t, ui.acc_part == 2u ? C_WHITE : C_GRAY);
+        cv_text(138, 84, &FONT_XS, "REC", C_DIM);
+        cv_text(164, 84, &FONT_XS, "FILL-IN", C_GRAY);
+        cv_text(10, 96, &FONT_XS, "PLAY+", C_DIM);    /* PLAY held: K1 the level, K2 the bass's octave */
+        cv_text(48, 96, &FONT_XS, "K1", C_DIM);
+        cv_text(66, 96, &FONT_XS, "LEVEL", C_GRAY);
         int_text(set.acc_level, t);
-        cv_text(106, 108, &FONT_XS, t, C_WHITE);
-        cv_text(138, 108, &FONT_XS, "K2", C_DIM);
-        cv_text(156, 108, &FONT_XS, "BASS", C_GRAY);
-        cv_text(190, 108, &FONT_XS, OCT[set.acc_boct % ACC_NBOCT], C_WHITE);
-        cv_text(10, 120, &FONT_XS, "PLAY+", C_DIM);   /* .. K3 the polyrhythm, K4 what it is over */
-        cv_text(48, 120, &FONT_XS, "K3", C_DIM);
-        cv_text(66, 120, &FONT_XS, "POLY", C_GRAY);
-        cv_text(106, 120, &FONT_XS, POLY_NAME[set.acc_ratio % NPOLY], set.acc_ratio == POLY_ONE ? C_GRAY : C_WHITE);
-        cv_text(138, 120, &FONT_XS, "K4", C_DIM);
-        cv_text(156, 120, &FONT_XS, PT_NAME[set.acc_ptgt % PT_N], set.acc_ratio == POLY_ONE ? C_GRAY : C_WHITE);
+        cv_text(106, 96, &FONT_XS, t, C_WHITE);
+        cv_text(138, 96, &FONT_XS, "K2", C_DIM);
+        cv_text(156, 96, &FONT_XS, "BASS", C_GRAY);
+        cv_text(190, 96, &FONT_XS, OCT[set.acc_boct % ACC_NBOCT], C_WHITE);
+        cv_text(10, 108, &FONT_XS, "PLAY+", C_DIM);   /* .. K3 the polyrhythm, K4 what it is over */
+        cv_text(48, 108, &FONT_XS, "K3", C_DIM);
+        cv_text(66, 108, &FONT_XS, "POLY", C_GRAY);
+        cv_text(106, 108, &FONT_XS, POLY_NAME[set.acc_ratio % NPOLY], set.acc_ratio == POLY_ONE ? C_GRAY : C_WHITE);
+        cv_text(138, 108, &FONT_XS, "K4", C_DIM);
+        cv_text(156, 108, &FONT_XS, PT_NAME[set.acc_ptgt % PT_N], set.acc_ratio == POLY_ONE ? C_GRAY : C_WHITE);
+        cv_text(10, 120, &FONT_XS, "PLAY+", C_DIM);   /* .. SELECT the bar's length in beats, ALGO what has it */
+        cv_text(48, 120, &FONT_XS, "SEL", C_DIM);
+        cv_text(72, 120, &FONT_XS, "BAR", C_GRAY);
+        if (set.acc_meter)
+            int_text(set.acc_meter, t);
+        else
+            memcpy(t, "OWN", 4);
+        cv_text(106, 120, &FONT_XS, t, set.acc_meter ? C_WHITE : C_GRAY);
+        cv_text(138, 120, &FONT_XS, "ALGO", C_DIM);
+        cv_text(170, 120, &FONT_XS, MT_NAME[set.acc_mtgt % PT_N], set.acc_meter ? C_WHITE : C_GRAY);
     } else if (PG_LIST(ui.page)) {       /* a list: the home screen's places, the sound design's pages, or the sounds */
         uint32_t menu = ui.page == PG_MENU, des = ui.page == PG_DESIGN;
         uint32_t n = menu ? (uint32_t)MENU_N : des ? 4u : NSOUND, at = menu ? ui.menu : des ? ui.design : set.sound;
@@ -2787,16 +2894,15 @@ static void draw(void)
                 x = note_draw(x, named ? 44 : 18, !named, pc, PC_COLOR[pc]) + (named ? 4 : 6);
         }
     }
-    {                                    /* the tempo, and beside its label a polyrhythm when there is one */
-        char pl[16];
+    {                                    /* the tempo; beside its label a polyrhythm and a bar of another length when
+                                          * there is one, and under it, in words, when one is not over everything */
+        char pl[56];
+        int32_t x = cv_text(10, 84, &FONT_XS, "BPM", C_GRAY);
         tempo_note(pl, 1);
-        if (!pl[0]) {
-            cv_text(10, 84, &FONT_XS, "BPM", C_GRAY);
-        } else {
-            int32_t x = 10;
-            if (10 + text_w(&FONT_XS, "BPM ") + text_w(&FONT_XS, pl) <= 86)
-                x = cv_text(10, 84, &FONT_XS, "BPM", C_GRAY) + 5;
-            cv_text(x, 84, &FONT_XS, pl, LOGO_CYAN);
+        cv_text(x + 5, 84, &FONT_XS, pl, LOGO_CYAN);
+        if (tempo_narrowed()) {
+            tempo_note(pl, 0);
+            cv_text(10, 117, &FONT_XS, pl, LOGO_CYAN);
         }
     }
     bpm_text(t);
@@ -2933,7 +3039,7 @@ void app_frame(void)
     }
     if (ann_on() && ann_where()) {           /* a screen reader asks: the whole screen (a page, and what its cursor is
                                               * on, before the harmony) */
-        char t[224], s[40];
+        char t[280], s[56];
         t[0] = 0;
         text_cat(t, APP_NAME);
         if (ui.title)
@@ -2988,7 +3094,7 @@ void app_frame(void)
         }
         tempo_note(s, 0);
         if (s[0]) {                      /* the tempo is given when it is played as something else */
-            char v[40];
+            char v[12];
             text_cat(t, ". BPM ");
             bpm_text(v);
             text_cat(t, v);
@@ -3147,6 +3253,19 @@ int app_expect(const char *what, int *got)
         *got = acc_running;
     else if (!strcmp(what, "accchord"))
         *got = acc.chord_n ? acc.chord_notes[0] : -1;   /* the lowest note of the last chord voiced */
+    else if (!strcmp(what, "meter"))     /* the bar's length asked for, in beats; 0: the style's own */
+        *got = set.acc_meter;
+    else if (!strcmp(what, "meternow"))  /* .. in effect */
+        *got = meter_now;
+    else if (!strcmp(what, "metertarget"))
+        *got = set.acc_mtgt;
+    else if (!strcmp(what, "barsteps"))  /* the clock's bar, in steps */
+        *got = (int)bar_steps();
+    else if (!strcmp(what, "bassbar") || !strcmp(what, "chordbar") || !strcmp(what, "drumbar")) {
+        uint32_t l = what[0] == 'b' ? 0u : what[0] == 'c' ? 1u : 2u;   /* a layer's bar, in steps */
+        *got = acc.bar[l] ? acc.bar[l] : acc.style->steps;
+    } else if (!strcmp(what, "basspos") || !strcmp(what, "chordpos") || !strcmp(what, "drumpos"))
+        *got = acc.pos[what[0] == 'b' ? 0 : what[0] == 'c' ? 1 : 2];   /* .. and its step in it */
     else if (!strcmp(what, "fltcut"))
         *got = tw[TW_FCUT];
     else if (!strcmp(what, "fltres"))
@@ -3245,7 +3364,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "bars"))      /* bar lines passed, since asked last */
         *got = (int)rg_bars, rg_bars = 0;
     else if (!strcmp(what, "barsame")) { /* the last bar was as long as the tempo makes it, to two blocks of audio */
-        long long ideal = (long long)(CLK_PPQ * acc.style->steps / acc.style->steps_per_beat) * CLK_FULL
+        long long ideal = (long long)(CLK_PPQ * bar_steps() / acc.style->steps_per_beat) * CLK_FULL
             / ((long long)(hs_bpm10 ? hs_bpm10 : 1200u) * CLK_PPQ), d = (long long)rg_bar_frames - ideal;
         *got = d <= 2 * (int)APP_BLOCK && d >= -2 * (int)APP_BLOCK;
     }

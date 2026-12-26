@@ -19,7 +19,7 @@
 #define ACC_MAX_CHORD 6                  /* the most chord voices sounded at once */
 #define ACC_DRUMS 6                      /* drum rows in a style */
 #define ACC_FILLS 2                      /* fill-ins a style may have */
-#define ACC_MAX_STEPS 32
+#define ACC_MAX_STEPS 36                 /* the longest bar: nine beats of four steps */
 
 typedef struct {
     uint16_t scale;                      /* pitch classes of the scale */
@@ -138,7 +138,9 @@ typedef struct {
     int16_t bottom_ref;                      /* the note that chose it: a new chord's bottom note is placed near it */
     int8_t bottom_bass;                      /* semitones from there to the bass's bottom note (-12: an octave under) */
     uint8_t pos[3];                          /* each layer's step in the bar (bass, chords, drums) */
-    uint32_t cnt[3];                         /* .. and its steps since the start: the rows' own lengths count from it */
+    uint32_t cnt[3];                         /* .. and the step its rows are read at: the rows' own lengths count from it */
+    uint8_t bar[3];                          /* each layer's bar in steps (acc_set_bar); 0: the style's */
+    uint32_t barno[3];                       /* .. and its bars since the start */
     uint8_t fill;                            /* a fill-in: 0 none, 1 playing, 2 waiting for the next bar */
     uint8_t fill_i;                          /* which of the style's fills is next */
     uint32_t bass_hits;                      /* bass notes since the start: the roles' list counts from it */
@@ -171,6 +173,13 @@ void acc_set_harmony(acc_t *a, const acc_harmony_t *h, const acc_harmony_t *next
  * off over many chords); any other note is
  * remembered as itself. note < 0: none (the root, in the bass's and the chords' own registers). */
 void acc_set_bottom(acc_t *a, int note);
+/* A bar of another length (a metre: seven beats, five) for some layers (ACC_L_*), in steps of the style's grid; 0:
+ * the style's own again. A shorter bar is the style's bar with its end left off; a longer one goes on from the
+ * bar's own start (4/4 at five beats: the bar and its first beat again), and so do the fill and each bar of a row
+ * written over several. Beat 1 always starts the pattern. Layers with bars of different lengths go round against
+ * each other (a polymetre) and meet again after the least common multiple of the lengths. Takes effect at once:
+ * call acc_stop first for every layer to start its bar together. A style change keeps the lengths (in steps). */
+void acc_set_bar(acc_t *a, unsigned layers, unsigned steps);
 void acc_seed(acc_t *a, uint32_t seed);  /* the walking bass's choices follow from it */
 int acc_bottom_pc(const acc_t *a, const acc_harmony_t *h);   /* the bottom note in h, 0..11 */
 void acc_step(acc_t *a);                 /* sound one step and advance: every layer */

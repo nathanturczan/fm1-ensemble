@@ -321,6 +321,7 @@ void acc_stop(acc_t *a)
     drums_off(a);
     a->pos[0] = a->pos[1] = a->pos[2] = 0;
     a->cnt[0] = a->cnt[1] = a->cnt[2] = 0;
+    a->barno[0] = a->barno[1] = a->barno[2] = 0;
     a->fill = 0;
     a->bass_hits = 0;
     a->contour_i = 0;
@@ -411,6 +412,35 @@ int acc_recipe_allowed(int recipe, int chroma, int target, const acc_harmony_t *
     }
 }
 
+/* A layer's bar in steps: the style's, or the length it was given (acc_set_bar) */
+static unsigned bar_of(const acc_t *a, unsigned layer)
+{
+    return a->bar[layer] ? a->bar[layer] : a->style->steps;
+}
+
+/* A layer's next step. Its count, which the rows are read by, is the step of the style's bar it stands for: bar
+ * after bar of the style's length as written, so a row longer than a bar (a clave over two, a line over four) takes
+ * a bar of it at a time. In a bar cut short the end of the style's bar is never reached; in a longer one the steps
+ * past the style's bar go round to the bar's own start (step % the style's steps), so beat 1 always starts it. */
+static void advance(acc_t *a, unsigned layer)
+{
+    const unsigned s = a->style->steps;
+    a->pos[layer] = (uint8_t)((a->pos[layer] + 1u) % bar_of(a, layer));
+    if (!a->pos[layer])
+        a->barno[layer]++;
+    a->cnt[layer] = a->barno[layer] * s + a->pos[layer] % s;
+}
+
+void acc_set_bar(acc_t *a, unsigned layers, unsigned steps)
+{
+    unsigned l;
+    steps = steps > ACC_MAX_STEPS ? ACC_MAX_STEPS : steps;
+    for (l = 0; l < 3u; l++)
+        if (layers >> l & 1u)
+            a->bar[l] = (uint8_t)steps;
+    a->walk_dirty = 1;
+}
+
 static int walk_hit(const acc_t *a, unsigned step)   /* the walk's rhythm on the bar's step: 0, 1, or 2 */
 {
     const acc_style_t *s = a->style;
@@ -420,7 +450,7 @@ static int walk_hit(const acc_t *a, unsigned step)   /* the walk's rhythm on the
         hits += hit(r, i % n) != 0;
     if (hits < (unsigned)(s->steps / s->steps_per_beat))     /* fewer than a note a beat: it walks in beats */
         return step % s->steps_per_beat ? 0 : step ? 1 : 2;
-    return hit(r, step % n);
+    return hit(r, step % s->steps % n);  /* (a bar longer than the style's goes on from the rhythm's start) */
 }
 
 static int fold(int n, int lo, int hi)
@@ -468,9 +498,10 @@ static void walk_plan(acc_t *a, unsigned from, const acc_harmony_t *now, const a
     int n = 0, i, i0, m = -1, k = 0, ap[2] = {0, 0}, entry = 1;
     int base = bass_base(a, now), lo = base - 5, hi = base + 16, pc0 = anchor_pc(now);
     int cur = a->last_bass >= 0 ? a->last_bass : base, t0, tm = -1, tend;
-    int beats = s->steps / s->steps_per_beat;
+    const unsigned bar = bar_of(a, 0);   /* (the bass's bar: the style's, or the length it was given) */
+    int beats = (int)bar / s->steps_per_beat;
     unsigned st;
-    for (st = 0; st < s->steps; st++) {
+    for (st = 0; st < bar; st++) {
         if (st >= from)
             a->walk[st] = 0xFF;
         if (walk_hit(a, st))
@@ -484,7 +515,7 @@ static void walk_plan(acc_t *a, unsigned from, const acc_harmony_t *now, const a
     if (beats >= 4 && beats % 2 == 0 && n >= 4) {            /* the strong beat in the middle: another chord tone */
         int8_t rel[12];
         int c = rel_above(now->chord ? now->chord : now->scale, pc0, rel), pick, ref = i0 == 0 ? t0 : cur;
-        for (m = 0; m < n && hs[m] < s->steps / 2u; m++)
+        for (m = 0; m < n && hs[m] < bar / 2u; m++)
             ;
         if (m >= n || m == 0 || c < 2)
             m = -1;
@@ -545,7 +576,7 @@ void acc_fill(acc_t *a)
     const acc_style_t *s = a->style;
     if (!s->fill[0][0].rhythm)
         return;
-    a->fill = (uint8_t)(a->pos[2] == 0 || a->pos[2] + s->steps_per_beat >= s->steps ? 2 : 1);
+    a->fill = (uint8_t)(a->pos[2] == 0 || a->pos[2] + s->steps_per_beat >= bar_of(a, 2) ? 2 : 1);
 }
 
 void acc_step_layers(acc_t *a, unsigned layers)
@@ -594,10 +625,13 @@ void acc_step_layers(acc_t *a, unsigned layers)
     } else if (b) {
         f = b == s->bass ? 1 : acc_fit(s, b->steps_per_beat);
         h = row_hit(b->rhythm, tick, f);
-        if (b->contour && f > 0 && tick % ((uint32_t)f * pat_len(b->rhythm)) == 0)
-            a->contour_i = 0;            /* the rhythm's round begins: so does the contour's */
         if (h && b->contour) {
-            unsigned n = pat_len(b->contour), k = n ? a->contour_i % n : 0;
+            /* its letter is the hit's own: the hits of the rhythm before this one, counted (so the shape stays on
+             * its rhythm when a bar is cut short, or goes round to its start) */
+            unsigned n = pat_len(b->contour), at = (unsigned)(tick / (uint32_t)f % pat_len(b->rhythm)), k = 0, q;
+            for (q = 0; q < at; q++)
+                k += hit(b->rhythm, q) != 0;
+            k = n ? k % n : 0;
             note = acc_contour_note(&now, b->contour[k], k ? a->last_bass : -1, bass_base(a, &now), a->move,
                                     step % s->steps_per_beat == 0);
             a->contour_i = (uint16_t)(k + 1u);
@@ -628,8 +662,7 @@ void acc_step_layers(acc_t *a, unsigned layers)
             a->emit(a->user, ACC_PART_BASS, (uint8_t)note, h > 1 ? 108 : 90, 1);
     }
 
-    a->pos[0] = (uint8_t)((a->pos[0] + 1u) % s->steps);
-    a->cnt[0]++;
+    advance(a, 0u);
 
 chords:
     if (!(layers & ACC_L_CHORD))
@@ -662,8 +695,7 @@ chords:
         }
     }
 
-    a->pos[1] = (uint8_t)((a->pos[1] + 1u) % s->steps);
-    a->cnt[1]++;
+    advance(a, 1u);
 
 drums:
     if (!(layers & ACC_L_DRUM))
@@ -688,8 +720,7 @@ drums:
                 a->drum_note[i] = rows[i].sound;
             }
     }
-    a->pos[2] = (uint8_t)((a->pos[2] + 1u) % s->steps);
-    a->cnt[2]++;
+    advance(a, 2u);
 }
 
 unsigned acc_regrid(unsigned i, unsigned n, unsigned m)

@@ -2125,3 +2125,166 @@ expect acc 0
 where
 wait 100
 unsaid . BPM
+# PLAY held, SELECT: the bar's length in beats, the style's own and then 2 to 9; PLAY held, ALGO: what has it. It is
+# shown beside the tempo, and said. POPS, sixteen steps a bar, at 120
+expect meter 0
+expect barsteps 16
+press PLAY
+wait 60
+turn SELECT 1
+wait 40
+expect meter 2
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+expect meter 7
+release PLAY
+wait 60
+expect acc 0
+shot harmony_meter.png
+where
+wait 100
+said BPM 120.0 7 BEATS
+# a change of style keeps it
+tap SEQ
+wait 60
+shot accomp_meter.png
+turn SELECT 1
+wait 60
+expect style 6
+expect meter 7
+turn SELECT -1
+wait 60
+expect style 5
+tap SEQ
+wait 60
+# PLAY: every layer's bar is seven beats, and the bar is as long as seven beats are
+tap PLAY
+wait 100
+expect acc 1
+expect meternow 7
+expect barsteps 28
+expect bassbar 28
+expect chordbar 28
+expect drumbar 28
+wait 7300
+expect barsame 1
+expect stepsdiff 0
+# over the drums alone: they go round in seven against the rest in four (from the next bar line)
+press PLAY
+wait 60
+turn ALGO 1
+wait 40
+release PLAY
+wait 60
+expect metertarget 1
+expect acc 1
+wait 3700
+expect barsteps 16
+expect drumbar 28
+expect bassbar 16
+expect chordbar 16
+wait 4100
+expect barsame 1
+expect stepsdiff 0
+where
+wait 100
+said 7 BEATS OF DRUMS
+shot harmony_meter_drums.png
+# with a polyrhythm as well (5/4 over everything): nothing late, nothing short, the bar as long as it was
+press PLAY
+wait 60
+turn K3 1
+wait 40
+turn K3 1
+wait 40
+release PLAY
+wait 60
+expect ratio 7
+wait 8200
+expect rationow 7
+expect rglate 0
+expect rgshort 0
+expect rgdown 0
+expect barsame 1
+expect stepsdiff 0
+expect drumbar 28
+where
+wait 100
+said POLY 5/4  7 BEATS OF DRUMS
+# the bar in seven for everything, with the polyrhythm: 28 steps on the new grid
+press PLAY
+wait 60
+turn ALGO -1
+wait 40
+release PLAY
+wait 60
+expect metertarget 0
+wait 8200
+expect barsteps 28
+expect rglate 0
+expect rgshort 0
+expect rgdown 0
+expect barsame 1
+expect stepsdiff 0
+# .. and at 7/8, where the bar does not hold a whole number of the new steps
+press PLAY
+wait 60
+turn K3 -1
+wait 40
+turn K3 -1
+wait 40
+turn K3 -1
+wait 40
+release PLAY
+wait 60
+expect ratio 4
+wait 8200
+expect rationow 4
+expect rglate 0
+expect rgshort 0
+expect rgdown 0
+expect barsame 1
+expect stepsdiff 0
+# back to the plain bar of the style
+press PLAY
+wait 60
+turn K3 1
+wait 40
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+release PLAY
+wait 60
+expect ratio 5
+expect meter 0
+wait 4100
+expect meternow 0
+expect barsteps 16
+expect bassbar 16
+wait 4100
+expect barsame 1
+tap PLAY
+wait 100
+expect acc 0
+where
+wait 100
+unsaid . BPM

@@ -904,6 +904,207 @@ int main(void)
             }
     }
 
+
+    /* A bar of another length (acc_set_bar): the style's bar cut short, or going on from its own start */
+    {
+        static const char FOUR_R[] = "2000100010001000" "2010000010100000" "2000001000001000" "2010101000000010";
+        static const char FOUR_C[] = "suudsudssududsuds";   /* a letter a hit: 4 + 4 + 3 + 5 + one over */
+        static const acc_bass_t FOUR = {"FOUR", 4, FOUR_R, 0, 0, 0, 0, FOUR_C};
+        const acc_style_t *sty[3] = {&SIXTEEN, &TRIPLETS, 0};
+        acc_t a;
+        unsigned si, len, i, k, bar;
+        for (i = 0; i < ACC_NSTYLES; i++)
+            if (!strcmp(ACC_STYLES[i].name, "WALTZ"))
+                sty[2] = &ACC_STYLES[i];
+        CHECK("there is a waltz, three beats to the bar", sty[2] && sty[2]->steps / sty[2]->steps_per_beat == 3, 1);
+        /* two to nine beats, on sixteenths, triplets, and the waltz: every layer's bar is that long, and the first
+         * drum row sounds what the style's bar has at that step, the steps past its end being its start again */
+        for (si = 0; si < 3u && sty[si]; si++)
+            for (len = 2; len <= 9u; len++) {
+                const acc_style_t *st = sty[si];
+                const char *row = st->drum[0].rhythm;
+                unsigned steps = len * st->steps_per_beat, n = 0, wrong = 0, wrap = 0;
+                while (row && row[n])
+                    n++;
+                acc_init(&a, st, emit, 0);
+                acc_set_harmony(&a, &C_MAJ, 0);
+                acc_set_bar(&a, ACC_L_ALL, steps);
+                for (bar = 0; bar < 5u; bar++)
+                    for (k = 0; k < steps; k++) {
+                        int want = 0, got = 0, j;
+                        wrap += (a.pos[0] == 0) != (k == 0) || a.pos[1] != a.pos[0] || a.pos[2] != a.pos[0];
+                        if (n) {
+                            char c = row[(bar * st->steps + k % st->steps) % n];
+                            want = c == '1' || c == '2' || c == 'x' || c == 'X';
+                        }
+                        nlog = 0;
+                        acc_step(&a);
+                        for (j = 0; j < nlog; j++)
+                            got |= log_[j].part == ACC_PART_DRUM && log_[j].on && log_[j].note == st->drum[0].sound;
+                        wrong += got != want;
+                    }
+                CHECK("bar length: every layer's bar is the length asked", (int)wrap, 0);
+                CHECK("bar length: the drums are the style's bar, cut short or gone round to its start", (int)wrong, 0);
+                CHECK("bar length: the bars end together", a.pos[0] == 0 && a.pos[1] == 0 && a.pos[2] == 0, 1);
+            }
+        /* what is in a shorter and a longer bar: BASIC's kick is on steps 0 and 4 of its eight. Three beats (six
+         * steps): 0 and 4 of every six. Five beats (ten steps): 0, 4, and 8, the bar's first step again */
+        for (len = 3; len <= 5u; len += 2) {
+            unsigned steps = len * 2u, bad = 0;
+            acc_init(&a, &BASIC, emit, 0);
+            acc_set_harmony(&a, &C_MAJ, 0);
+            acc_set_bar(&a, ACC_L_ALL, steps);
+            for (k = 0; k < steps * 3u; k++) {
+                unsigned at = k % steps, want = at == 0u || at == 4u || at == 8u;
+                int got = 0, j, bass = 0;
+                nlog = 0;
+                acc_step(&a);
+                for (j = 0; j < nlog; j++) {
+                    got |= log_[j].part == ACC_PART_DRUM && log_[j].on && log_[j].note == 0;
+                    bass |= log_[j].part == ACC_PART_BASS && log_[j].on;
+                }
+                bad += (unsigned)got != want;
+                bad += (unsigned)bass != (at % 2u == 0u);        /* the bass's "20101010", gone round the same way */
+            }
+            CHECK("bar length: three beats leave off the end, five take the first beat again", (int)bad, 0);
+        }
+        /* a polymetre: the drums in seven against the rest in four meet again after twenty-eight beats and not
+         * before, and the second round is the first again */
+        {
+            unsigned early = 0, first = 0;
+            acc_init(&a, &SIXTEEN, emit, 0);
+            acc_set_harmony(&a, &C_MAJ, 0);
+            acc_set_bar(&a, ACC_L_DRUM, 28);
+            nlog = 0;
+            for (k = 0; k < 112u; k++) {
+                early += k && a.pos[0] == 0 && a.pos[2] == 0;
+                acc_step(&a);
+            }
+            CHECK("polymetre: 7 against 4 do not meet inside 28 beats", (int)early, 0);
+            CHECK("polymetre: and meet at 28", a.pos[0] == 0 && a.pos[1] == 0 && a.pos[2] == 0, 1);
+            CHECK("polymetre: the rest kept its own bar", a.bar[0] == 0 && a.bar[2] == 28, 1);
+            {
+                unsigned char hit1[56];
+                int j;
+                acc_init(&a, &BASIC, emit, 0);
+                acc_set_harmony(&a, &C_MAJ, 0);
+                acc_set_bar(&a, ACC_L_DRUM, 14);
+                for (first = 0, k = 0; k < 112u; k++) {      /* two rounds: where the drums strike, step by step */
+                    unsigned char h = 0;
+                    nlog = 0;
+                    acc_step(&a);
+                    for (j = 0; j < nlog; j++)
+                        h |= log_[j].part == ACC_PART_DRUM && log_[j].on;
+                    if (k < 56u)
+                        hit1[k] = h;
+                    else
+                        first += hit1[k - 56u] != h;
+                }
+                CHECK("polymetre: the second round's drums are the first round's", (int)first, 0);
+            }
+        }
+        /* with a polyrhythm: a bar of seven beats on another grid ends where the plain one does, with no step late;
+         * and the drums in seven, on another grid a style's bar at a time, still meet the rest at 28 beats */
+        {
+            static const unsigned char R[4][2] = {{3, 2}, {5, 4}, {7, 8}, {1, 2}};
+            unsigned r, j, next, late;
+            for (r = 0; r < 4u; r++) {
+                unsigned n = R[r][0], m = R[r][1], cyc;
+                acc_init(&a, &SIXTEEN, emit, 0);
+                acc_set_harmony(&a, &C_MAJ, 0);
+                acc_set_bar(&a, ACC_L_ALL, 28);
+                late = 0;
+                for (bar = 0; bar < 6u; bar++) {
+                    for (next = 0, j = 0; j * m < 28u * n; j++) {
+                        unsigned c = 0;
+                        while (next + c < 28u && acc_regrid(next + c, n, m) <= j) {
+                            late += acc_regrid(next + c, n, m) < j;
+                            c++;
+                        }
+                        acc_step_group(&a, ACC_L_ALL, c);
+                        next += c;
+                    }
+                    if (next < 28u)                          /* (the bar line takes what a cut last step left) */
+                        acc_step_group(&a, ACC_L_ALL, 28u - next);
+                    late += a.pos[0] != 0 || a.pos[1] != 0 || a.pos[2] != 0;
+                }
+                CHECK("bar length with a polyrhythm: no step late, the bars whole", (int)late, 0);
+                acc_init(&a, &SIXTEEN, emit, 0);
+                acc_set_harmony(&a, &C_MAJ, 0);
+                acc_set_bar(&a, ACC_L_DRUM, 28);
+                late = 0;
+                for (cyc = 0; cyc < 7u; cyc++) {             /* seven of the style's bars: the drums on the new grid */
+                    late += cyc && a.pos[0] == 0 && a.pos[2] == 0;
+                    for (k = 0; k < 16u; k++)
+                        acc_step_layers(&a, ACC_L_BASS | ACC_L_CHORD);
+                    for (next = 0, j = 0; j * m < 16u * n; j++) {
+                        unsigned c = 0;
+                        while (next + c < 16u && acc_regrid(next + c, n, m) <= j)
+                            c++;
+                        acc_step_group(&a, ACC_L_DRUM, c);
+                        next += c;
+                    }
+                    if (next < 16u)
+                        acc_step_group(&a, ACC_L_DRUM, 16u - next);
+                }
+                CHECK("polymetre with a polyrhythm: they do not meet early", (int)late, 0);
+                CHECK("polymetre with a polyrhythm: and meet at 28 beats", a.pos[0] == 0 && a.pos[2] == 0, 1);
+            }
+        }
+        /* a line written over four bars takes a bar of it at a time: in five beats, each bar of the line and its
+         * own first beat again; in three, each bar without its last beat. Its first hit is the bottom note */
+        for (len = 3; len <= 5u; len += 2) {
+            unsigned steps = len * 4u, bad = 0;
+            acc_init(&a, &SIXTEEN, emit, 0);
+            a.bass = &FOUR;
+            a.bass_lo = 36;
+            acc_set_harmony(&a, &C_MAJ, 0);
+            acc_set_bar(&a, ACC_L_ALL, steps);
+            for (bar = 0; bar < 8u; bar++)
+                for (k = 0; k < steps; k++) {
+                    char c = FOUR_R[(bar % 4u) * 16u + k % 16u];
+                    int got = 0, note = -1, j;
+                    nlog = 0;
+                    acc_step(&a);
+                    for (j = 0; j < nlog; j++)
+                        if (log_[j].part == ACC_PART_BASS && log_[j].on) {
+                            got = 1;
+                            note = log_[j].note;
+                        }
+                    bad += got != (c != '0');
+                    if (bar % 4u == 0u && k % 16u == 0u)     /* the line's first hit, and its return in a long bar */
+                        bad += note != 36;
+                }
+            CHECK("bar length: a four-bar line goes a bar at a time", (int)bad, 0);
+        }
+        /* a fill-in in a short bar ends at that bar's end; in a long one it goes round with the bar */
+        acc_init(&a, &BASIC, emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        acc_set_bar(&a, ACC_L_ALL, 6);
+        acc_step(&a);
+        acc_fill(&a);
+        nlog = 0;
+        for (k = 1; k < 6u; k++)
+            acc_step(&a);
+        CHECK("bar length: the fill plays in the short bar", on_at(ACC_PART_DRUM, 0), 7);
+        nlog = 0;
+        acc_step(&a);
+        CHECK("bar length: and the style's drums are back on the next bar's first step", on_at(ACC_PART_DRUM, 0), 0);
+        acc_init(&a, &BASIC, emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        acc_set_bar(&a, ACC_L_ALL, 10);
+        acc_fill(&a);                                        /* before the first step: the whole bar */
+        for (k = 0; k < 8u; k++)
+            acc_step(&a);
+        nlog = 0;
+        acc_step(&a);
+        CHECK("bar length: a fill in a long bar goes round to its start", on_at(ACC_PART_DRUM, 0), 7);
+        acc_step(&a);
+        nlog = 0;
+        acc_step(&a);
+        CHECK("bar length: and ends with the bar", on_at(ACC_PART_DRUM, 0), 0);
+    }
+
     printf(fails ? "accomp: %d check(s) failed\n" : "accomp: all checks passed\n", fails);
     return fails != 0;
 }

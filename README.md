@@ -69,7 +69,7 @@ arriving over MIDI, which are sounded and passed on to USB and Bluetooth.
 | HOME | From any page: back to the harmony view (the page's own button again does the same). From the harmony view: the [home screen](#the-home-screen). PRESET starts a sound's shaping afresh: a shaped sound is not kept yet |
 | GLO | The settings: SELECT the row, K1 its value (Bluetooth, the accompaniment's level, the drums' level, MONO or POLY, the arp's rate and range). In EDIT: the GLO section |
 | ARP | The held keys one at a time at the host's tempo. Again: LATCH (the notes go on with the keys let go, and follow the harmony; a key with none held starts a new set). Again: off. Held: K1 the rate (1/4 to 1/32), K2 the range (1 to 3 octaves) |
-| PLAY | The accompaniment starts and stops ([below](#the-accompaniment)). Held: K1 its level, K2 the bass's octave, K3 a polyrhythm, K4 what the polyrhythm is over |
+| PLAY | The accompaniment starts and stops ([below](#the-accompaniment)). Held: K1 its level, K2 the bass's octave, K3 a polyrhythm, K4 what the polyrhythm is over, SELECT the bar's length in beats, ALGO what has that length |
 | SEQ | The accompaniment's page: the style and everything else about it. SEQ again, or HOME, leaves. (SEQ is printed for a sequencer: the page moves when there is one) |
 | REC | While the accompaniment plays: a fill-in. (REC will be the recorder's button when there is one, and the fill-in will move) |
 | OCT- / OCT+ | The octave |
@@ -118,6 +118,16 @@ grid (hits that meet on one step sound once). It is over everything unless K4 na
 PLAY's light go on the new beat too; or only the DRUMS, the DRUMS and CHORDS, or the BASS, the rest staying on the
 plain grid). A change waits for the next bar, where everything starts its pattern again together. The harmony view
 shows a polyrhythm beside the tempo (x5/4, and what it is over when that is not everything), playing or not.
+
+**With PLAY held, SELECT is the bar's length** in beats: the style's own, then 2 to 9 (the style's beats, so a waltz
+or a 12/8 style counts in its own). A shorter bar leaves off the end of the pattern; a longer one goes on from the
+bar's start, so ROCK at 5 is its bar and its first beat again, and at 7 its bar and its first three beats. Beat 1
+always starts the pattern, the fill-in and each bar of a four-bar bass line follow the same rule, and PLAY's light
+stays on longer for beat 1. **ALGO, with PLAY held, is what has that length**: ALL (the metre simply changes), or
+only the DRUMS, the DRUMS and CHORDS, or the BASS, which then go round at their own length against the rest at the
+style's (a polymetre: drums in 7 against 4 meet again every 28 beats). A change waits for the next bar line, where
+everything starts together; a style change keeps it; it goes with a polyrhythm, each layer's bar snapped to the new
+grid; the arp is left alone. The harmony view shows it beside the tempo (7 BEATS), and it is kept with the settings.
 
 **REC plays a fill-in** on the drums for the rest of the bar, and the style's own drums come back on the next
 downbeat. Pressed in a bar's last beat, the fill takes the whole next bar. A style has one or two, in turn.
