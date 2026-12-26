@@ -273,6 +273,49 @@ midi BF 70 61
 midi BF 6E 5E
 wait 50
 expect lost 0
+# a hexatonic scale named from a note that is not one of its roots is still hexatonic (root 3), and grey
+midi BF 66 19
+midi BF 67 13
+midi BF 68 00
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 07
+midi BF 6D 40
+midi BF 6E 4D
+wait 50
+expect rxbad 0
+expect sroot 3
+shot hex.png
+midi BF 66 5A
+midi BF 67 15
+midi BF 68 09
+midi BF 69 25
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 07
+midi BF 6D 40
+midi BF 70 4C
+midi BF 70 41
+midi BF 70 20
+midi BF 70 4C
+midi BF 70 61
+midi BF 70 70
+midi BF 70 74
+midi BF 70 6F
+midi BF 70 70
+midi BF 70 20
+midi BF 70 4F
+midi BF 70 72
+midi BF 70 63
+midi BF 70 68
+midi BF 70 65
+midi BF 70 73
+midi BF 70 74
+midi BF 70 72
+midi BF 70 61
+midi BF 6E 5E
+wait 50
 # the sounds (PRESET); three keys held are three voices
 turn PRESET 1
 wait 30

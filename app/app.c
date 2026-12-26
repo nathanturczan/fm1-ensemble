@@ -30,6 +30,23 @@ static char hs_room_rx[HS_NAME_MAX + 1u];
 static uint32_t hs_room_n;
 static volatile char hs_room[HS_NAME_MAX + 1u];    /* the ensemble's name; empty: none sent */
 
+/* The root a host names may not be the one the class's shape is written from (a hexatonic or octatonic scale has
+ * several, and hosts differ): if the scale is not one of the seven classes on that root, the lowest root it is one on. */
+static uint8_t hs_root_fit(uint32_t mask, uint32_t root)
+{
+    static const uint16_t CLASSES[7] = {0xAB5, 0x6D5, 0x9AD, 0x9B5, 0x6DB, 0x333, 0x555};
+    uint32_t r, k, c;
+    for (k = 0; k <= 12u; k++) {
+        uint32_t rel;
+        r = k ? k - 1u : root % 12u;
+        rel = ((mask >> r) | (mask << (12u - r))) & 0xFFFu;
+        for (c = 0; c < 7u; c++)
+            if (CLASSES[c] == rel)
+                return (uint8_t)r;
+    }
+    return (uint8_t)(root % 12u);
+}
+
 static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
 {
     uint32_t i, sum = 0;
@@ -64,13 +81,13 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
         uint8_t croot = (uint8_t)(hs_rx[HS_CHORD_ROOT] < 12u ? hs_rx[HS_CHORD_ROOT] : 0u);
         hs_name_rx[hs_name_n] = 0;
         hs_room_rx[hs_room_n] = 0;
-        diff |= scale != hs_scale || chord != hs_chord || hs_rx[HS_SCALE_ROOT] != hs_sroot || croot != hs_croot;
+        diff |= scale != hs_scale || chord != hs_chord || hs_root_fit(scale, hs_rx[HS_SCALE_ROOT]) != hs_sroot || croot != hs_croot;
         diff |= bpm && bpm != hs_bpm10;      /* a host repeats its state so a follower knows it is there: only a */
         for (i = 0; i <= HS_NAME_MAX; i++)   /* state that changes something counts as a change */
             diff |= hs_cname[i] != (i <= hs_name_n ? hs_name_rx[i] : 0) || hs_room[i] != (i <= hs_room_n ? hs_room_rx[i] : 0);
         hs_scale = scale;
         hs_chord = chord;
-        hs_sroot = hs_rx[HS_SCALE_ROOT];
+        hs_sroot = hs_root_fit(scale, hs_rx[HS_SCALE_ROOT]);
         hs_croot = croot;
         if (bpm)                             /* 0: the tempo stays as it is */
             hs_bpm10 = (uint16_t)bpm;
@@ -619,6 +636,14 @@ static void chord_name_text(char *t)     /* the chord's name as the host sent it
     t[i] = 0;
 }
 
+/* Scale Navigator's root colours, C to B (harmony-core/src/rootColors.js, main_color): the only colour on the
+ * screen, so colour always means a pitch class */
+static const uint16_t PC_COLOR[12] = {
+    RGB(245, 142, 155), RGB(41, 146, 121), RGB(189, 121, 241), RGB(255, 222, 106),
+    RGB(76, 117, 174), RGB(243, 131, 103), RGB(42, 150, 157), RGB(247, 153, 191),
+    RGB(129, 178, 113), RGB(109, 95, 191), RGB(244, 162, 97), RGB(42, 129, 157),
+};
+
 /* ------------------------------------------------- note names on screen --- */
 /* A note is a letter and an accidental drawn as a sign (the fonts hold ASCII only). Spelling follows the scale, as
  * Tonalign's ScaleSpellings.h does: in a seven-note scale each letter is used once, from the root's; the modes of
@@ -714,6 +739,20 @@ static int32_t note_w(uint32_t big, uint32_t pc)
     return note_draw_as(0, 0, big, l, a, 0, 0);
 }
 
+/* The scale's colour: its root's, and for the modes of limited transposition (which have none) a grey by which
+ * transposition it is, as Ensemble Jammer's scaleVisual.ts has it. */
+static uint16_t scale_color(void)
+{
+    uint32_t root = hs_sroot % 12u, v;
+    int c = scale_class_index(hs_scale, root);
+    if (c < 0)
+        return C_GRAY;
+    if (c < 4)
+        return PC_COLOR[root];
+    v = c == 4 ? 200u - (root % 3u) * 67u / 2u : c == 5 ? 200u - (root % 4u) * 100u / 3u : 200u - (root % 2u) * 50u;
+    return RGB(v, v, v);
+}
+
 /* ---------------------------------------------------- the scale's polygon --- */
 /* Each scale class has a shape (the Dashboard's, and Tonalign's ScaleShape.cpp), filled with its root's colour.
  * Corners in 256ths of the box, clockwise. */
@@ -753,13 +792,6 @@ static void shape_fill(uint32_t shape, int32_t x0, int32_t y0, int32_t w, int32_
     }
 }
 
-/* Scale Navigator's root colours, C to B (harmony-core/src/rootColors.js, main_color): the only colour on the
- * screen, so colour always means a pitch class */
-static const uint16_t PC_COLOR[12] = {
-    RGB(245, 142, 155), RGB(41, 146, 121), RGB(189, 121, 241), RGB(255, 222, 106),
-    RGB(76, 117, 174), RGB(243, 131, 103), RGB(42, 150, 157), RGB(247, 153, 191),
-    RGB(129, 178, 113), RGB(109, 95, 191), RGB(244, 162, 97), RGB(42, 129, 157),
-};
 
 static void chord_text(char *t)          /* the chord's notes from its root: "D F A C", or "-" */
 {
@@ -984,7 +1016,7 @@ static void draw(void)
         int c = scale_class_index(hs_scale, root), sh = c < 0 ? 7 : c;
         int32_t bx = 6, by = 2, bw = 76, bh = 72, cx = bx + bw / 2, two = CLS[sh][1] != 0;
         int32_t ty = by + (sh == 5 ? 26 : two ? 10 : 16), w;
-        shape_fill((uint32_t)sh, bx, by, bw, bh, c < 0 ? C_GRAY : PC_COLOR[root]);
+        shape_fill((uint32_t)sh, bx, by, bw, bh, scale_color());
         if (c >= 4) {                    /* a mode of limited transposition has no root: its first two pitch classes */
             uint32_t pc, n = 0;
             char d[4];
@@ -1040,7 +1072,7 @@ static void draw(void)
     {
         static const uint8_t WPC[7] = {0, 2, 4, 5, 7, 9, 11}, BPC[5] = {1, 3, 6, 8, 10}, BAT[5] = {1, 2, 4, 5, 6};
         uint32_t mask = source_mask() & 0xFFFu, n = 0, pc, in_dots = 0, out_dots = 0, x_dots = 0;
-        uint16_t hi = PC_COLOR[hs_sroot % 12u];
+        uint16_t hi = scale_color();
         int32_t cx[12], r;
         for (pc = 0; pc < 12u; pc++)
             n += mask >> pc & 1u;
