@@ -101,7 +101,8 @@ typedef struct {
     uint8_t interrupt;                   /* held notes are corrected when the harmony changes */
     uint8_t sound;                       /* SOUND[] */
     uint8_t ble_off;
-    uint8_t rsv[2];
+    uint8_t chord_name;                  /* the chord's name large and its notes small, when the host sent a name */
+    uint8_t rsv;
 } settings_t;
 static settings_t set;
 static uint8_t set_dirty;
@@ -482,6 +483,7 @@ static void settings_defaults(void)
     set.interrupt = 1;
     set.sound = 0;
     set.ble_off = 0;
+    set.chord_name = 0;
 }
 
 void app_init(void)
@@ -493,7 +495,7 @@ void app_init(void)
         act[i].orig = -1;
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || set.magic != SET_MAGIC
         || set.octave < -2 || set.octave > 2 || set.source >= SRC_N || set.fix >= FIX_N || set.interrupt > 1u
-        || set.sound >= NSOUND || set.ble_off > 1u)
+        || set.sound >= NSOUND || set.ble_off > 1u || set.chord_name > 1u)
         settings_defaults();
 }
 
@@ -771,6 +773,9 @@ static void input(void)
             map_seq++;
         } else if (k == EN_K3) {             /* K3: held notes move with the harmony, or stay */
             step_setting(&set.interrupt, e, 2, "INTERRUPT", ONOFF);
+        } else if (k == EN_K4) {             /* K4: the chord as its notes, or as its name */
+            static const char *const HOW[2] = {"NOTES", "NAME"};
+            step_setting(&set.chord_name, e, 2, "CHORD", HOW);
         } else if (k == EN_PRESET) {         /* PRESET: the sound */
             static const char *names[NSOUND];
             uint32_t i;
@@ -809,18 +814,23 @@ static void draw(void)
     cv_begin(240, 144, C_BLACK);
     cv_text(10, 4, &FONT_XS, "SCALE", C_GRAY);
     scale_text(t);
-    cv_text(10, 18, &FONT_B, t, PC_COLOR[hs_sroot % 12u]);
-    cv_text(10, 50, &FONT_XS, "CHORD", C_GRAY);   /* the chord spelled out; its name, when the host sent one, small */
+    cv_text(10, 18, &FONT_B, t,          /* a mode of limited transposition has no root, so no colour */
+            scale_class_index(hs_scale, hs_sroot % 12u) >= 4 ? C_WHITE : PC_COLOR[hs_sroot % 12u]);
+    cv_text(10, 50, &FONT_XS, "CHORD", C_GRAY);   /* large: its notes, or its name (K4); the other small beside */
     chord_name_text(t);
-    cv_text(60, 50, &FONT_XS, t, C_DIM);
     if (!hs_chord) {
         cv_text(10, 64, &FONT_B, "-", C_GRAY);
-    } else {                             /* each note in its own colour, from the root */
-        int32_t x = 10;
-        for (i = 0; i < 12u; i++) {
+    } else {
+        uint32_t named = set.chord_name && t[0];
+        int32_t x = named ? 60 : 10;
+        if (named)
+            cv_text(10, 64, &FONT_B, t, PC_COLOR[hs_croot % 12u]);
+        else
+            cv_text(60, 50, &FONT_XS, t, C_DIM);
+        for (i = 0; i < 12u; i++) {      /* each note in its own colour, from the root */
             uint32_t pc = (hs_croot + i) % 12u;
             if (hs_chord >> pc & 1u)
-                x = cv_text(x, 64, &FONT_B, PC_NAME[pc], PC_COLOR[pc]) + 7;
+                x = cv_text(x, named ? 50 : 64, named ? &FONT_XS : &FONT_B, PC_NAME[pc], PC_COLOR[pc]) + (named ? 4 : 7);
         }
     }
     cv_text(10, 96, &FONT_XS, "BPM", C_GRAY);
@@ -843,7 +853,7 @@ static void draw(void)
             if (BK[j] == k)
                 x = 4 + (int32_t)AT[j] * 14 + 8;
         cv_rect(x, white ? 12 : 0, white ? 13 : 11, white ? 12 : 10,
-                (ui.keys >> k & 1u) ? C_WHITE : out < 0 ? C_LINE : PC_COLOR[(uint32_t)out % 12u]);
+                (ui.keys >> k & 1u) ? C_WHITE : out < 0 ? C_LINE : out == in ? C_GRAY : C_DIM);
     }
     cv_text(4, 28, &FONT_XS, "K1", C_GRAY);
     cv_text(22, 28, &FONT_XS, SRC_NAME[set.source], C_HI);
@@ -854,6 +864,14 @@ static void draw(void)
     t[0] = set.octave < 0 ? '-' : '+';
     t[1] = (char)('0' + (set.octave < 0 ? -set.octave : set.octave));
     t[2] = 0;
+    {                                    /* the battery: three bars, or USB when a host powers it */
+        int b = plat_battery();
+        if (b >= 4)
+            cv_text(204, 28, &FONT_XS, "USB", C_GRAY);
+        else if (b >= 0)
+            for (i = 0; i < 3u; i++)
+                cv_rect(204 + (int32_t)i * 9, 30, 7, 9, (int)i < b ? C_WHITE : C_LINE);
+    }
     cv_text(176, 44, &FONT_XS, "OCT", C_GRAY);
     cv_text(204, 44, &FONT_XS, t, C_HI);
     cv_blit(0, 180);
@@ -941,6 +959,8 @@ int app_expect(const char *what, int *got)
         *got = set.interrupt;
     else if (!strcmp(what, "sound"))
         *got = set.sound;
+    else if (!strcmp(what, "chordname"))
+        *got = set.chord_name;
     else if (!strcmp(what, "dirty"))
         *got = set_dirty;
     else if (!strcmp(what, "octave"))

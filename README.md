@@ -25,11 +25,12 @@ arriving over MIDI, which are sounded and passed on to USB and Bluetooth.
 | K1 | Source: SCALE or CHORD (the chord when the host has sent one) |
 | K2 | Mode: CORRECTIVE (a wrong note moves to the nearest right one), FILTER (wrong notes are silent), STACK (consecutive keys are consecutive notes of the set, from middle C), STACK WHITE (the white keys are the degrees, the black keys silent) |
 | K3 | Interrupt: held notes move when the harmony changes, or stay until released |
+| K4 | The chord shown as its notes, or as the host's name for it |
 | PRESET | The sound: E PIANO, BELL, ORGAN, BRASS, BASS, SINE |
 | ARP | The held keys one at a time, in sixteenths at the host's tempo |
 | OCT- / OCT+ | The octave |
 | SAVE | Keeps the settings now (they also keep themselves three seconds after the last change) |
 | REC, held a second | Bluetooth off or on |
 
-The other buttons and knobs do nothing yet. The screen shows the scale, the chord spelled from its root (with the
-host's name for it small beside the label), the tempo, and the sound.
+The other buttons and knobs do nothing yet. The screen is greys and white; the only colour is Scale Navigator's
+root colours, on the scale's name and each note of the chord.
