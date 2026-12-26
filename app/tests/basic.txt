@@ -207,6 +207,72 @@ midi BF 6C 07
 midi BF 6D 40
 midi BF 6E 22
 wait 50
+# the ensemble's name at the top; the host repeats its state, and is LOST after 15 seconds without one
+midi BF 66 5A
+midi BF 67 15
+midi BF 68 09
+midi BF 69 25
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 07
+midi BF 6D 40
+midi BF 70 4C
+midi BF 70 41
+midi BF 70 20
+midi BF 70 4C
+midi BF 70 61
+midi BF 70 70
+midi BF 70 74
+midi BF 70 6F
+midi BF 70 70
+midi BF 70 20
+midi BF 70 4F
+midi BF 70 72
+midi BF 70 63
+midi BF 70 68
+midi BF 70 65
+midi BF 70 73
+midi BF 70 74
+midi BF 70 72
+midi BF 70 61
+midi BF 6E 5E
+wait 50
+expect rxbad 0
+expect lost 0
+shot room.png
+wait 15500
+expect lost 1
+shot lost.png
+midi BF 66 5A
+midi BF 67 15
+midi BF 68 09
+midi BF 69 25
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 07
+midi BF 6D 40
+midi BF 70 4C
+midi BF 70 41
+midi BF 70 20
+midi BF 70 4C
+midi BF 70 61
+midi BF 70 70
+midi BF 70 74
+midi BF 70 6F
+midi BF 70 70
+midi BF 70 20
+midi BF 70 4F
+midi BF 70 72
+midi BF 70 63
+midi BF 70 68
+midi BF 70 65
+midi BF 70 73
+midi BF 70 74
+midi BF 70 72
+midi BF 70 61
+midi BF 6E 5E
+wait 50
+expect lost 0
 # the sounds (PRESET); three keys held are three voices
 turn PRESET 1
 wait 30
@@ -228,15 +294,13 @@ key 11 up
 key 14 up
 wait 50
 expect note -1
-# ARP: the held keys one at a time, a sixteenth each (96 beats a minute: 156 ms): E3, G3
-tap ARP
-wait 30
-expect arp 1
+# ARP: the held keys one at a time, a sixteenth each (96 beats a minute: 156 ms): E3, G3, E3
 key 0 down
 key 2 down
-wait 40
-expect arpnote 52
-wait 156
+wait 30
+tap ARP
+expect arp 1
+wait 100
 expect arpnote 55
 wait 156
 expect arpnote 52

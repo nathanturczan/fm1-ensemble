@@ -12,6 +12,7 @@
 #define HS_CC_FIRST 102u                 /* 102..109: the eight values; 110: commit */
 #define HS_CC_NAME 111u                  /* a character of the chord's name, in order (optional) */
 #define HS_NAME_MAX 20u
+#define HS_CC_ROOM 112u                  /* a character of the ensemble's name, in order (optional) */
 #define HS_CC_COMMIT 110u
 enum { HS_SCALE_LO, HS_SCALE_HI, HS_SCALE_ROOT, HS_CHORD_LO, HS_CHORD_HI, HS_CHORD_ROOT, HS_BPM_HI, HS_BPM_LO, HS_N };
 
@@ -19,11 +20,15 @@ static volatile uint16_t hs_scale = 0xAB5u;   /* C diatonic until a host says ot
 static volatile uint16_t hs_chord;            /* 0: no chord */
 static volatile uint8_t hs_sroot, hs_croot;
 static volatile uint16_t hs_bpm10 = 1200u;    /* tenths of a beat a minute */
-static volatile uint32_t hs_seq, hs_bad;      /* states taken; commits refused */
+static volatile uint32_t hs_seq, hs_bad;      /* states that changed something; commits refused */
+static volatile uint32_t hs_alive;            /* every good state, changed or not: the host is there */
 static uint8_t hs_rx[HS_N], hs_have;
 static char hs_name_rx[HS_NAME_MAX + 1u];
 static uint32_t hs_name_n;
 static volatile char hs_cname[HS_NAME_MAX + 1u];   /* the chord's name as the host writes it; empty: none sent */
+static char hs_room_rx[HS_NAME_MAX + 1u];
+static uint32_t hs_room_n;
+static volatile char hs_room[HS_NAME_MAX + 1u];    /* the ensemble's name; empty: none sent */
 
 static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
 {
@@ -38,30 +43,50 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
             hs_name_rx[hs_name_n++] = (char)v;
         return;
     }
+    if (cc == HS_CC_ROOM) {
+        if (hs_room_n < HS_NAME_MAX && v >= 32u)
+            hs_room_rx[hs_room_n++] = (char)v;
+        return;
+    }
     if (cc != HS_CC_COMMIT)
         return;
     for (i = 0; i < HS_N; i++)
         sum ^= hs_rx[i];
     for (i = 0; i < hs_name_n; i++)
         sum ^= (uint8_t)hs_name_rx[i];
+    for (i = 0; i < hs_room_n; i++)
+        sum ^= (uint8_t)hs_room_rx[i];
     if (hs_have == 0xFFu && sum == v && hs_rx[HS_SCALE_HI] < 32u && hs_rx[HS_CHORD_HI] < 32u
         && hs_rx[HS_SCALE_ROOT] < 12u) {
-        uint32_t bpm = (uint32_t)hs_rx[HS_BPM_HI] << 7 | hs_rx[HS_BPM_LO];
-        hs_scale = (uint16_t)(hs_rx[HS_SCALE_LO] | hs_rx[HS_SCALE_HI] << 7);
-        hs_chord = (uint16_t)(hs_rx[HS_CHORD_LO] | hs_rx[HS_CHORD_HI] << 7);
+        uint32_t bpm = (uint32_t)hs_rx[HS_BPM_HI] << 7 | hs_rx[HS_BPM_LO], diff = 0;
+        uint16_t scale = (uint16_t)(hs_rx[HS_SCALE_LO] | hs_rx[HS_SCALE_HI] << 7);
+        uint16_t chord = (uint16_t)(hs_rx[HS_CHORD_LO] | hs_rx[HS_CHORD_HI] << 7);
+        uint8_t croot = (uint8_t)(hs_rx[HS_CHORD_ROOT] < 12u ? hs_rx[HS_CHORD_ROOT] : 0u);
+        hs_name_rx[hs_name_n] = 0;
+        hs_room_rx[hs_room_n] = 0;
+        diff |= scale != hs_scale || chord != hs_chord || hs_rx[HS_SCALE_ROOT] != hs_sroot || croot != hs_croot;
+        diff |= bpm && bpm != hs_bpm10;      /* a host repeats its state so a follower knows it is there: only a */
+        for (i = 0; i <= HS_NAME_MAX; i++)   /* state that changes something counts as a change */
+            diff |= hs_cname[i] != (i <= hs_name_n ? hs_name_rx[i] : 0) || hs_room[i] != (i <= hs_room_n ? hs_room_rx[i] : 0);
+        hs_scale = scale;
+        hs_chord = chord;
         hs_sroot = hs_rx[HS_SCALE_ROOT];
-        hs_croot = (uint8_t)(hs_rx[HS_CHORD_ROOT] < 12u ? hs_rx[HS_CHORD_ROOT] : 0u);
+        hs_croot = croot;
         if (bpm)                             /* 0: the tempo stays as it is */
             hs_bpm10 = (uint16_t)bpm;
-        for (i = 0; i < hs_name_n; i++)
-            hs_cname[i] = hs_name_rx[i];
-        hs_cname[i] = 0;
-        hs_seq++;
+        for (i = 0; i <= HS_NAME_MAX; i++) {
+            hs_cname[i] = i <= hs_name_n ? hs_name_rx[i] : 0;
+            hs_room[i] = i <= hs_room_n ? hs_room_rx[i] : 0;
+        }
+        if (diff || !hs_alive)
+            hs_seq++;
+        hs_alive++;
     } else {
         hs_bad++;
     }
     hs_have = 0;
     hs_name_n = 0;
+    hs_room_n = 0;
 }
 
 /* the 7 scale classes of the 57-scale network, as masks relative to the root (Ensemble Jammer's
@@ -502,6 +527,7 @@ void app_init(void)
 int ens_ble_off(void) { return set.ble_off; }
 
 /* --------------------------------------------------------------------- UI --- */
+#define HOST_LOST_MS 15000u
 static struct {
     char msg[2][24];
     uint32_t msg_until;
@@ -510,6 +536,8 @@ static struct {
     uint32_t rec_t;
     uint32_t seq;                        /* the harmonic state drawn */
     uint32_t arp_seq, arp_map;           /* the harmony and mapping the arp's notes were taken in */
+    uint32_t alive, alive_at;            /* hs_alive as last seen, and when it last moved */
+    uint8_t lost;                        /* a host was there and has sent nothing for HOST_LOST_MS */
     uint8_t redraw;
 } ui;
 
@@ -800,13 +828,18 @@ static void draw(void)
     if (plat_ms() < ui.msg_until) {
         int32_t x = cv_text(10, 6, &FONT_B, ui.msg[0], C_WHITE);
         cv_text(x + 8, 6, &FONT_B, ui.msg[1], C_HI);
-    } else {
-        int32_t x = cv_text(10, 6, &FONT_B, APP_NAME, C_WHITE);
-        if (FM1B_BLE)
-            cv_text(x + 8, 10, &FONT_XS, "BLE", plat_ble_connected() ? C_HI : C_DIM);
+    } else {                             /* the ensemble's name once a host has sent it; then where the harmony comes from */
+        char room[HS_NAME_MAX + 1u];
+        uint32_t n;
+        for (n = 0; n < HS_NAME_MAX && hs_room[n]; n++)
+            room[n] = hs_room[n];
+        room[n] = 0;
+        cv_text(10, 6, &FONT_B, n ? room : APP_NAME, C_WHITE);
+        cv_text(200, 3, &FONT_XS, !hs_alive ? "SOLO" : ui.lost ? "LOST" : "HOST", hs_alive && !ui.lost ? C_WHITE : C_DIM);
         if (arp_on)
-            cv_text(150, 10, &FONT_XS, "ARP", C_HI);
-        cv_text(196, 10, &FONT_XS, hs_seq ? "HOST" : "SOLO", hs_seq ? C_HI : C_DIM);
+            cv_text(200, 17, &FONT_XS, "ARP", C_WHITE);
+        else if (FM1B_BLE && plat_ble_connected())
+            cv_text(200, 17, &FONT_XS, "BLE", C_GRAY);
     }
     cv_blit(0, 0);
     cv_begin(240, 132, C_BLACK);
@@ -946,6 +979,16 @@ void app_frame(void)
         ann_say(t, 0, ANN_NOW);
     }
     ann_tick(now);
+    if (hs_alive != ui.alive) {              /* the host repeats its state every few seconds (docs/PROTOCOL.md) */
+        ui.alive = hs_alive;
+        ui.alive_at = now;
+        if (ui.lost)
+            ui.redraw = 1;
+        ui.lost = 0;
+    } else if (hs_alive && !ui.lost && now - ui.alive_at >= HOST_LOST_MS) {
+        ui.lost = 1;
+        ui.redraw = 1;
+    }
     /* a changed setting is kept once nothing has been touched for three seconds and no key is held (a save writes
      * the flash) */
     if (set_dirty && !ui.keys && now - set_dirty_at >= 3000u) {
@@ -988,6 +1031,10 @@ int app_expect(const char *what, int *got)
         *got = hs_croot;
     else if (!strcmp(what, "bpm10"))
         *got = hs_bpm10;
+    else if (!strcmp(what, "lost"))
+        *got = ui.lost;
+    else if (!strcmp(what, "alive"))
+        *got = (int)hs_alive;
     else if (!strcmp(what, "rxbad"))
         *got = (int)hs_bad;
     else if (!strcmp(what, "source"))

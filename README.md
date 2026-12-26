@@ -9,11 +9,32 @@ them. Built on [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a
 - `docs/PROTOCOL.md` the message; `docs/FM1-NOTES.md` what is known about the device; `docs/RESEARCH.md` sources
 - Ideas and open work are [issues](https://github.com/nathanturczan/fm1-ensemble/issues)
 
+## Install it on your FM-1 and follow your own ensemble
+
+You need a computer with Python 3 and git, and a USB-C cable. Installing replaces the FM-1's firmware; M-VAVE's own
+can be put back the same way (docs/RESEARCH.md has the recovery paths, and M-Flasher can read a backup first).
+
+    git clone --recursive https://github.com/nathanturczan/fm1-ensemble
+    cd fm1-ensemble
+    python3 -m pip install -r requirements.txt
+
+1. Download `ensemble.fwsc` from the [latest release](https://github.com/nathanturczan/fm1-ensemble/releases/latest).
+2. Plug the FM-1 in and switch it on, then: `python3 base/tools/fm1_install.py ensemble.fwsc`
+3. Make an ensemble in the Scale Navigator Dashboard (or use one that exists), then follow it by its name:
+   `python3 tools/room_bridge.py "My Ensemble"`
+
+The bridge reads the ensemble as a guest and passes its scale, chord, tempo, and name to every FM-1 plugged into
+that computer, for as long as it runs. To follow a different ensemble, stop it (Ctrl-C) and start it with the other
+name. The FM-1's screen shows the ensemble's name at the top with HOST beside it; LOST means nothing has arrived
+for 15 seconds; SOLO, nothing since it was switched on (it plays in C diatonic).
+
+## Working on it
+
     ./test.sh                 # build the host simulator and run the checks
     ./build.sh                # app/build/ensemble.fwsc (JieLi toolchain in a container: base/README.md)
-    python3 base/tools/fm1_install.py app/build/ensemble.fwsc
     tools/snstate.py send a_acoustic 2,5,9,0 --bpm 96
-    tools/room_bridge.py la-laptop-orchestra     # follow a live Scale Navigator room
+
+Every push is built by GitHub Actions, which keeps the `.fwsc` as the run's artifact.
 
 ## On the FM-1
 

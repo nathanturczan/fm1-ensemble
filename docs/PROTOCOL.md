@@ -23,7 +23,8 @@ one, the commit last:
 | 108 | tempo in tenths of a BPM, high 7 bits |
 | 109 | tempo, low 7 bits (both 0: the tempo stays as it is) |
 | 111 | optional, repeated: one character of the chord's name (ASCII 32–126, up to 20), in order: `G m7` |
-| 110 | commit: the XOR of the eight values and of every name character sent |
+| 112 | optional, repeated: one character of the ensemble's name (ASCII 32–126, up to 20), in order |
+| 110 | commit: the XOR of the eight values and of every character sent (chord name, then ensemble name) |
 
 The FM-1 takes the state whole at the commit, and only if all eight values arrived since the last commit and the
 checksum matches. Anything else is dropped and the previous state stays.
@@ -37,3 +38,10 @@ Example: A acoustic, D F A C, 96 BPM is `tools/snstate.py sim a_acoustic 2,5,9,0
 - Chord voicings.
 - Quarter tones and other tunings: the 12-key rule's per-key offsets.
 - Beat phase: the tempo is a number, the FM-1's beat light is not in time with the host.
+
+## Repeats
+
+A host sends its state again every few seconds though nothing changed (`tools/room_bridge.py --repeat`, 5 by
+default). An FM-1 that is switched on or plugged in later then catches up, and every FM-1 knows the host is
+there: after 15 seconds without a good state the screen says LOST and the last harmony stays. A repeat that changes
+nothing does not count as a change of harmony (held notes and the arp are left alone).

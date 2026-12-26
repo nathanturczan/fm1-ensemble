@@ -11,7 +11,7 @@ A chord may also be given as pitch classes with its root first: "2,5,9,0".
 import argparse, json, pathlib, sys
 
 DATA = pathlib.Path(__file__).resolve().parents[2] / "Ensemble-Jammer" / "src" / "data"
-STATUS, CC_FIRST, CC_COMMIT, CC_NAME = 0xBF, 102, 110, 111
+STATUS, CC_FIRST, CC_COMMIT, CC_NAME, CC_ROOM = 0xBF, 102, 110, 111, 112
 NAME_MAX = 20
 ROOTS = {"a": "A", "b": "B", "c": "C", "d": "D", "e": "E", "f": "F", "g": "G",
          "as": "Bb", "bs": "C", "cs": "Db", "ds": "Eb", "es": "F", "fs": "F#", "gs": "Ab"}
@@ -31,6 +31,25 @@ def chord_name(chord_id):
     return ascii_name((ROOTS.get(root, root.upper()) + " " + suffix).strip())
 
 
+CLASS_PCS = {"diatonic": [0, 2, 4, 5, 7, 9, 11], "acoustic": [0, 2, 4, 6, 7, 9, 10],
+             "harmonic_minor": [0, 2, 3, 5, 7, 8, 11], "harmonic_major": [0, 2, 4, 5, 7, 8, 11]}
+LIMITED = {"octatonic": ([0, 1, 3, 4, 6, 7, 9, 10], 3), "hexatonic": ([0, 1, 4, 5, 8, 9], 4), "whole_tone": ([0, 2, 4, 6, 8, 10], 2)}
+ROOT_PC = {"c": 0, "cs": 1, "df": 1, "d": 2, "ds": 3, "ef": 3, "e": 4, "f": 5, "fs": 6, "gf": 6, "g": 7, "gs": 8,
+           "af": 8, "a": 9, "as": 10, "bf": 10, "b": 11}
+
+
+def scale_from_id(scale_id):
+    """(pitch classes, root) of one of the 57 scales from its id alone ("ef_acoustic", "octatonic_2"), or None."""
+    head, _, tail = (scale_id or "").partition("_")
+    if head in ROOT_PC and tail in CLASS_PCS:
+        return sorted((p + ROOT_PC[head]) % 12 for p in CLASS_PCS[tail]), ROOT_PC[head]
+    name, _, num = (scale_id or "").rpartition("_")
+    if name in LIMITED and num.isdigit() and 1 <= int(num) <= LIMITED[name][1]:
+        t = int(num) - 1
+        return sorted((p + t) % 12 for p in LIMITED[name][0]), t
+    return None
+
+
 def mask_of(pcs):
     m = 0
     for p in pcs:
@@ -38,17 +57,18 @@ def mask_of(pcs):
     return m
 
 
-def encode(scale_mask, scale_root, chord_mask=0, chord_root=0, bpm=None, name=""):
+def encode(scale_mask, scale_root, chord_mask=0, chord_root=0, bpm=None, name="", room=""):
     """The control changes of one state, as (status, cc, value): the eight values, the chord's name, the commit."""
     bpm10 = 0 if bpm is None else max(1, min(16383, round(bpm * 10)))
     vals = [scale_mask & 0x7F, scale_mask >> 7, scale_root % 12, chord_mask & 0x7F, chord_mask >> 7,
             chord_root % 12, bpm10 >> 7, bpm10 & 0x7F]
     chars = [ord(c) for c in ascii_name(name or "")]
+    rchars = [ord(c) for c in ascii_name(room or "")]
     check = 0
-    for v in vals + chars:
+    for v in vals + chars + rchars:
         check ^= v
     return ([(STATUS, CC_FIRST + i, v) for i, v in enumerate(vals)] + [(STATUS, CC_NAME, c) for c in chars]
-            + [(STATUS, CC_COMMIT, check)])
+            + [(STATUS, CC_ROOM, c) for c in rchars] + [(STATUS, CC_COMMIT, check)])
 
 
 def lookup(data, scale_id, chord):
@@ -73,6 +93,7 @@ def main():
     ap.add_argument("scale", nargs="?")
     ap.add_argument("chord", nargs="?")
     ap.add_argument("--bpm", type=float)
+    ap.add_argument("--room", default="", help="the ensemble's name, shown at the top of the screen")
     ap.add_argument("--port", default="FM-1", help="send: part of the MIDI output's name (default FM-1)")
     ap.add_argument("--data", type=pathlib.Path, default=DATA)
     a = ap.parse_args()
@@ -83,7 +104,7 @@ def main():
     if not a.scale:
         ap.error("a scale id is needed")
     sm, sr, cm, cr, name = lookup(a.data, a.scale, a.chord)
-    msgs = encode(sm, sr, cm, cr, bpm=a.bpm, name=name)
+    msgs = encode(sm, sr, cm, cr, bpm=a.bpm, name=name, room=a.room)
     if a.cmd == "sim":
         for m in msgs:
             print("midi %02X %02X %02X" % m)
