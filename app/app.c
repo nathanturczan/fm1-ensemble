@@ -589,6 +589,14 @@ static void chord_name_text(char *t)     /* the chord's name as the host sent it
     t[i] = 0;
 }
 
+/* Scale Navigator's root colours, C to B (harmony-core/src/rootColors.js, main_color): the only colour on the
+ * screen, so colour always means a pitch class */
+static const uint16_t PC_COLOR[12] = {
+    RGB(245, 142, 155), RGB(41, 146, 121), RGB(189, 121, 241), RGB(255, 222, 106),
+    RGB(76, 117, 174), RGB(243, 131, 103), RGB(42, 150, 157), RGB(247, 153, 191),
+    RGB(129, 178, 113), RGB(109, 95, 191), RGB(244, 162, 97), RGB(42, 129, 157),
+};
+
 static void chord_text(char *t)          /* the chord's notes from its root: "D F A C", or "-" */
 {
     uint32_t i, mask = hs_chord, root = hs_croot % 12u;
@@ -801,15 +809,23 @@ static void draw(void)
     cv_begin(240, 144, C_BLACK);
     cv_text(10, 4, &FONT_XS, "SCALE", C_GRAY);
     scale_text(t);
-    cv_text(10, 18, &FONT_B, t, C_HI);
+    cv_text(10, 18, &FONT_B, t, PC_COLOR[hs_sroot % 12u]);
     cv_text(10, 50, &FONT_XS, "CHORD", C_GRAY);   /* the chord spelled out; its name, when the host sent one, small */
     chord_name_text(t);
     cv_text(60, 50, &FONT_XS, t, C_DIM);
-    chord_text(t);
-    cv_text(10, 64, &FONT_B, t, C_WHITE);
+    if (!hs_chord) {
+        cv_text(10, 64, &FONT_B, "-", C_GRAY);
+    } else {                             /* each note in its own colour, from the root */
+        int32_t x = 10;
+        for (i = 0; i < 12u; i++) {
+            uint32_t pc = (hs_croot + i) % 12u;
+            if (hs_chord >> pc & 1u)
+                x = cv_text(x, 64, &FONT_B, PC_NAME[pc], PC_COLOR[pc]) + 7;
+        }
+    }
     cv_text(10, 96, &FONT_XS, "BPM", C_GRAY);
     bpm_text(t);
-    cv_text(10, 110, &FONT_B, t, C_HI);
+    cv_text(10, 110, &FONT_B, t, C_WHITE);
     cv_text(90, 96, &FONT_XS, "SOUND", C_GRAY);
     cv_text(90, 110, &FONT_B, SOUND[set.sound < NSOUND ? set.sound : 0].name, C_WHITE);
     cv_blit(0, 36);
@@ -827,7 +843,7 @@ static void draw(void)
             if (BK[j] == k)
                 x = 4 + (int32_t)AT[j] * 14 + 8;
         cv_rect(x, white ? 12 : 0, white ? 13 : 11, white ? 12 : 10,
-                (ui.keys >> k & 1u) ? C_WHITE : out < 0 ? C_LINE : out == in ? C_AMB : C_DIM);
+                (ui.keys >> k & 1u) ? C_WHITE : out < 0 ? C_LINE : PC_COLOR[(uint32_t)out % 12u]);
     }
     cv_text(4, 28, &FONT_XS, "K1", C_GRAY);
     cv_text(22, 28, &FONT_XS, SRC_NAME[set.source], C_HI);

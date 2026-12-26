@@ -5,6 +5,7 @@
 
 #define APP_NAME "ENSEMBLE"
 #define APP_SPLASH_RGB RGB(90, 170, 255)
+#define APP_PALETTE 4u                   /* greys and white; the colour is the pitch classes' (app.c PC_COLOR) */
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms at 44.1 kHz */
 #define APP_TOUCH                        /* velocity and pressure from the keys (lib/touch.h) */
 #define APP_BLE_AT_BOOT (!ens_ble_off()) /* Bluetooth at power-on: as the player left it (REC held) */
