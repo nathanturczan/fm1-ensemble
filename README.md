@@ -9,7 +9,7 @@ the arp, and the ensemble following without it. To try the branch, take `ensembl
 [builds](https://github.com/nathanturczan/fm1-ensemble/actions) in place of the release's file.
 
 - `app/` the firmware (`app.c`, `app.h`, `fm1.toml`), its simulator checks in `app/tests/`; `app/accomp/` the
-  accompaniment's engine, styles, and checks; `app/drums.c` its drum synth; `app/clock.h` the beat
+  accompaniment's engine, styles, and checks; `app/drums.c` its drum synth; `app/filter.c` the player's filter; `app/clock.h` the beat
 - `tools/snstate.py` sends a state from a computer (or prints it for the simulator); `tools/room_bridge.py`
   follows a Scale Navigator room and passes its state on
 - `docs/PROTOCOL.md` the message; `docs/FM1-NOTES.md` what is known about the device; `docs/RESEARCH.md` sources
@@ -62,8 +62,9 @@ arriving over MIDI, which are sounded and passed on to USB and Bluetooth.
 | PRESET | The sound: sixteen built-in voices (TINE EP, BRASS SECT, SOLID BASS, BELLS, ...), then your own DX7 bank if you sent one, then the DX7's INIT VOICE |
 | ALGO | The loaded voice's algorithm, 1 to 32 (until the next PRESET) |
 | SEL | The ensembles to choose from: SELECT moves, SEL follows, HOME leaves |
-| ENV | A page for the loaded sound's loudness over time: K1 attack, K2 decay, K3 sustain, K4 release (0 is the sound as made) |
-| LFO | K1 speed, K2 delay, K3 vibrato depth, K4 tremolo depth |
+| ENV | A page for the loaded sound's loudness over time, drawn as its shape: K1 attack, K2 decay, K3 sustain, K4 release, each in its own colour (0 is the sound as made, the thin line under the shape) |
+| LFO | K1 speed, K2 delay, K3 vibrato depth, K4 tremolo depth, drawn as the wave |
+| FX | The filter's page, over your own sound: K1 cutoff (all the way up it is OPEN: no filter), K2 resonance, K3 how far the filter's envelope moves the cutoff at each note, K4 drive (a soft saturation before the filter). SELECT turns to K1 key tracking, and K2 and K3 the envelope's attack and decay. PRESET starts it afresh with the rest of the shaping. (FX is printed for effects: the page moves when there are some) |
 | EDIT | As the panel prints it over the black keys, which then choose and do not sound: OP1 to OP6 (K1 level, K2 ratio, K3 fine, K4 detune; SELECT turns to the operator's envelope, then its velocity, key rate, LFO reach, and fixed pitch), PIT (K1 transpose, K2 glide), GLO (K1 brightness, K2 feedback, K3 the modulators' ratio, K4 detune between the carriers), MONO (one voice, the last key, overlapping notes joined), POLY (eight voices) |
 | HOME | From any page: back to the harmony view (the page's own button again does the same). From the harmony view: the [home screen](#the-home-screen). PRESET starts a sound's shaping afresh: a shaped sound is not kept yet |
 | GLO | The settings: SELECT the row, K1 its value (Bluetooth, the accompaniment's level, the drums' level, MONO or POLY, the arp's rate and range). In EDIT: the GLO section |
@@ -79,7 +80,7 @@ arriving over MIDI, which are sounded and passed on to USB and Bluetooth.
 
 HOME, from the harmony view, lists every place the firmware has, with the printed button that goes straight to each:
 HARMONY (the view it starts in: the scale, the chord, and the keys), ACCOMPANIMENT, SOUNDS (every sound by name,
-taken as SELECT reaches it), SOUND DESIGN, ENSEMBLES, DRUMS, and SETTINGS. SELECT moves, SEL opens, and HOME goes
+taken as SELECT reaches it), SOUND DESIGN (EDIT, ENVELOPE, LFO, and FILTER, listed), ENSEMBLES, DRUMS, and SETTINGS. SELECT moves, SEL opens, and HOME goes
 back. SEQUENCER and MELODY MAKER are listed and do not open: they are not built.
 
 On the DRUMS page SELECT, or a white key from the left, chooses a drum and plays it; K1 is its tune, K2 its decay,
@@ -115,7 +116,8 @@ K3 is a polyrhythm, and K4 what it is over. A polyrhythm puts the bar on another
 four beats become six, and every hit of the drums, the chords, and the bass moves to the nearest step of the new
 grid (hits that meet on one step sound once). It is over everything unless K4 narrows it (ALL+ARP, where the arp and
 PLAY's light go on the new beat too; or only the DRUMS, the DRUMS and CHORDS, or the BASS, the rest staying on the
-plain grid). A change waits for the next bar, where everything starts its pattern again together.
+plain grid). A change waits for the next bar, where everything starts its pattern again together. The harmony view
+shows a polyrhythm beside the tempo (x5/4, and what it is over when that is not everything), playing or not.
 
 **REC plays a fill-in** on the drums for the rest of the bar, and the style's own drums come back on the next
 downbeat. Pressed in a bar's last beat, the fill takes the whole next bar. A style has one or two, in turn.
@@ -130,8 +132,8 @@ Not there yet:
 
 - FM-1s do not share a downbeat: each starts its bar when its own PLAY is pressed ([#5](https://github.com/nathanturczan/fm1-ensemble/issues/5)).
 - The accompaniment does not know the next chord before it arrives, so the bass cannot lead into a change ([#31](https://github.com/nathanturczan/fm1-ensemble/issues/31)).
-- No pattern editors and no sequencer ([#33](https://github.com/nathanturczan/fm1-ensemble/issues/33)); no melody maker; FX, SAVE for sounds, and REC as a recorder are not built ([#35](https://github.com/nathanturczan/fm1-ensemble/issues/35)).
-- No effects, and a sound shaped with ENV, LFO, or EDIT is not kept ([#30](https://github.com/nathanturczan/fm1-ensemble/issues/30)).
+- No pattern editors and no sequencer ([#33](https://github.com/nathanturczan/fm1-ensemble/issues/33)); no melody maker; SAVE for sounds and REC as a recorder are not built ([#35](https://github.com/nathanturczan/fm1-ensemble/issues/35)).
+- No effects but the filter and its drive, and a sound shaped with ENV, LFO, EDIT, or the filter is not kept ([#30](https://github.com/nathanturczan/fm1-ensemble/issues/30)).
 
 ## The sound
 
@@ -139,6 +141,10 @@ The sound is a DX7-compatible six-operator FM voice, eight notes at once (shared
 the chords, when the accompaniment runs): saadet's FM6 (Kerem Kilic, Ellic
 Studio; MSFA's synthesis by Google, Pascal Gauthier, and Jean Pierre Cimalando), as RemoteFM1 packaged it for
 fm1-base. Sources, licences, and changes: `app/third_party/saadet-fm6/PROVENANCE.md`.
+
+The FM voice has no filter of its own. The firmware adds one for your part: a little drive, then a resonant
+low-pass of four poles, with every note of yours through the one filter (`app/filter.c`). Open and without drive it
+is out of the path.
 
 Your own DX7 voices: `python3 tools/dx7_bank.py BANK.syx` sends a 32-voice bank over USB, which the FM-1 keeps
 (a new one replaces it); a single-voice file is loaded to play at once. No DX7 voices of Yamaha's are in this

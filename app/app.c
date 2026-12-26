@@ -10,6 +10,7 @@
 #include "accomp/accomp.h"
 #include "clock.h"
 #include "drums.h"
+#include "filter.h"
 
 /* ------------------------------------------------------- harmonic state --- */
 /* Control changes on MIDI channel 16 (docs/PROTOCOL.md): eight values, then a commit carrying their checksum.
@@ -352,7 +353,10 @@ static void sound_name(uint32_t k, char *name)   /* 11 bytes */
 /* Shaping the loaded voice (ENV, LFO, and EDIT with K1 to K4): each is kept apart from the voice and laid over it,
  * so 0 is the voice as it was made, and PRESET starts afresh. The envelope's four move the carriers' envelopes
  * together (the loudness); the LFO's are the voice's own values; the tone's are saadet's macros. */
-enum { TW_ATK, TW_DEC, TW_SUS, TW_REL, TW_LSPD, TW_LDLY, TW_LPIT, TW_LAMP, TW_BRI, TW_FB, TW_RATIO, TW_DET, TW_N };
+enum { TW_ATK, TW_DEC, TW_SUS, TW_REL, TW_LSPD, TW_LDLY, TW_LPIT, TW_LAMP, TW_BRI, TW_FB, TW_RATIO, TW_DET,
+       TW_FCUT, TW_FRES, TW_FENV, TW_FDRV, TW_FKEY, TW_FATK, TW_FDEC,   /* the filter's (filter.h), as its page has them */
+       TW_N };
+#define FLT_DECAY_MADE 48                /* its envelope's fall as a sound starts with it: a quarter of a second or so */
 static int16_t tw[TW_N];
 static uint8_t snd_base[SA_VCED_LEN];    /* the voice as loaded */
 
@@ -385,6 +389,17 @@ static void sound_apply(void)            /* main loop: the loaded voice with the
     sa_synth_macro(1, tw[TW_FB]);
     sa_synth_macro(3, tw[TW_RATIO]);
     sa_synth_macro(6, tw[TW_DET]);
+    {
+        flt_par_t f;
+        f.cutoff = (uint8_t)tw[TW_FCUT];
+        f.res = (uint8_t)tw[TW_FRES];
+        f.env = (int8_t)tw[TW_FENV];
+        f.drive = (uint8_t)tw[TW_FDRV];
+        f.key = (uint8_t)tw[TW_FKEY];
+        f.attack = (uint8_t)tw[TW_FATK];
+        f.decay = (uint8_t)tw[TW_FDEC];
+        flt_set(&f);
+    }
 }
 
 static void sound_loaded(void)           /* a voice was given to the engine: the shaping starts from it */
@@ -397,6 +412,9 @@ static void sound_loaded(void)           /* a voice was given to the engine: the
         tw[TW_LSPD + i] = snd_base[137u + i];
     for (i = 1; i < 7u; i++)
         sa_synth_macro(i, 0);
+    tw[TW_FCUT] = (int16_t)FLT_OPEN;     /* the filter open, without drive: out of the path */
+    tw[TW_FDEC] = FLT_DECAY_MADE;
+    flt_init();
 }
 
 static void sound_load(uint32_t k)       /* main loop */
@@ -505,6 +523,8 @@ static void voice_mode(void)             /* main loop: MONO / POLY and the glide
 static void voice_on(int32_t note, uint32_t vel)   /* audio interrupt */
 {
     snd_gate[(note >> 5) & 3] |= 1u << (note & 31);
+    if (vel)
+        flt_note((uint32_t)note);
     sa_synth_note_on((uint32_t)note, vel);
 }
 
@@ -1010,6 +1030,39 @@ static void midi_in(void)                /* audio interrupt */
     act_hs_seq = hs_seq;
 }
 
+/* The player's part on its way to the rest: through the filter (with the render, a block of the engine's at a
+ * time). The simulator measures it going in and coming out: how loud (the mean height) and how bright (the mean
+ * step from one sample to the next). */
+#ifdef PLAT_HOST
+static uint32_t fx_in_abs, fx_out_abs, fx_in_dif, fx_out_dif, fx_same = 1;
+static uint32_t fx_measure(const int32_t *b, uint32_t n, uint32_t *dif)
+{
+    uint32_t i, a = 0, d = 0;
+    for (i = 0; i < n; i++) {
+        a += (uint32_t)(b[i] < 0 ? -b[i] : b[i]) >> 12;
+        if (i)
+            d += (uint32_t)(b[i] - b[i - 1] < 0 ? b[i - 1] - b[i] : b[i] - b[i - 1]) >> 12;
+    }
+    *dif += d;
+    return a;
+}
+#endif
+
+static void lead_fx(int32_t *b, uint32_t n)
+{
+#ifdef PLAT_HOST
+    int32_t was[FLT_BLOCK];
+    memcpy(was, b, (n < FLT_BLOCK ? n : FLT_BLOCK) * sizeof *b);
+    fx_in_abs += fx_measure(b, n, &fx_in_dif);
+#endif
+    flt_run(b, n);
+#ifdef PLAT_HOST
+    fx_out_abs += fx_measure(b, n, &fx_out_dif);
+    if (memcmp(was, b, (n < FLT_BLOCK ? n : FLT_BLOCK) * sizeof *b))
+        fx_same = 0;
+#endif
+}
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     /* the engine's sum is Q23 with one loud voice near full scale: a third of it, so a chord has room, and a soft
@@ -1084,6 +1137,8 @@ void app_init(void)
     uint32_t i;
     int n;
     sa_synth_init();
+    flt_init();
+    sa_synth_lead_fx(lead_fx);
     dr_init();
     for (i = 0; i < NACT; i++)
         act[i].orig = -1;
@@ -1140,11 +1195,13 @@ int ens_ble_off(void) { return set.ble_off; }
 #define HOST_LOST_MS 15000u
 /* The pages. PG_HOME is the harmony view, where the FM-1 starts and HOME returns; PG_MENU is the home screen, the list
  * of all of them (HOME from the harmony view). */
-enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_EDIT, PG_STYLES, PG_MENU, PG_SOUNDS, PG_DRUMS, PG_SETUP };
-#define PG_OWN_KNOBS(p) ((p) >= PG_ENV && (p) != PG_MENU && (p) != PG_SOUNDS)   /* K1 to K4 are the page's there */
+enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_EDIT, PG_STYLES, PG_MENU, PG_SOUNDS, PG_DRUMS, PG_SETUP, PG_FILTER,
+       PG_DESIGN };                      /* (PG_DESIGN: the sound design's four pages, listed from the home screen) */
+#define PG_LIST(p) ((p) == PG_MENU || (p) == PG_SOUNDS || (p) == PG_DESIGN)
+#define PG_OWN_KNOBS(p) ((p) >= PG_ENV && !PG_LIST(p))   /* K1 to K4 are the page's there */
 #define TITLE_MS 1800u                   /* the title at switch-on stays this long, unless something is touched */
 #define TITLE_STEP_MS 70u                /* .. its pieces appearing this far apart */
-#define PG_VOICE(p) ((p) >= PG_ENV && (p) <= PG_EDIT)   /* the voice's pages */
+#define PG_VOICE(p) (((p) >= PG_ENV && (p) <= PG_EDIT) || (p) == PG_FILTER)   /* the voice's pages */
 #define ACC_KEYS 12u                     /* PLAY running: the lowest octave of keys chooses the bottom note */
 /* EDIT, as the panel prints it over the black keys: OP1 .. OP6, PIT, GLO choose what K1 to K4 edit; MONO and POLY
  * switch the voices. SELECT moves through an operator's three rows. */
@@ -1162,6 +1219,11 @@ static const par_t PAR_LFO[4] = {{"SPEED", PK_TW, TW_LSPD, 0, 99, 0, 3}, {"DELAY
     {"PITCH", PK_TW, TW_LPIT, 0, 99, 0, 3}, {"AMP", PK_TW, TW_LAMP, 0, 99, 0, 3}};
 static const par_t PAR_GLO[4] = {{"BRIGHT", PK_TW, TW_BRI, -64, 63, 0, 4}, {"FEEDBACK", PK_TW, TW_FB, -7, 7, 0, 1},
     {"RATIO", PK_TW, TW_RATIO, -8, 8, 0, 1}, {"DETUNE", PK_TW, TW_DET, 0, 126, 0, 6}};
+static const par_t PAR_FLT[2][4] = {     /* the filter's page (FX): what is heard; then how it moves (SELECT) */
+    {{"CUTOFF", PK_TW, TW_FCUT, 0, 127, 0, 2}, {"RESO", PK_TW, TW_FRES, 0, 127, 0, 4},
+     {"ENV AMT", PK_TW, TW_FENV, -63, 63, 0, 3}, {"DRIVE", PK_TW, TW_FDRV, 0, 127, 0, 4}},
+    {{"KEY TRACK", PK_TW, TW_FKEY, 0, 100, 0, 5}, {"ENV ATK", PK_TW, TW_FATK, 0, 99, 0, 3},
+     {"ENV DEC", PK_TW, TW_FDEC, 0, 99, 0, 3}, {0, PK_NONE, 0, 0, 0, 0, 0}}};
 static const par_t PAR_PIT[4] = {{"TRANSPOSE", PK_VOICE, 144, 0, 48, 24, 1}, {"GLIDE", PK_GLIDE, 0, 0, 99, 0, 3},
     {0, PK_NONE, 0, 0, 0, 0, 0}, {0, PK_NONE, 0, 0, 0, 0, 0}};
 static const par_t PAR_OP[3][4] = {      /* an operator's: its level and pitch; its envelope (99 fastest); the rest */
@@ -1192,6 +1254,8 @@ static struct {
     uint8_t pick;                        /* the list's cursor */
     uint8_t sect, row;                   /* EDIT: SC_*, and the operator's row */
     uint8_t menu, drum, setrow;          /* the cursors of the home screen, the drums' page, and the settings' */
+    uint8_t design, frow;                /* .. of the sound design's list, and the filter's row of knobs */
+    uint8_t hot;                         /* a page of the voice: the knob turned last (1..4), while its message shows */
     uint8_t title, title_st;             /* the title is showing; how much of it is drawn */
     uint32_t title_at;
     uint32_t pick_seq, pick_at;          /* rl_seq when the list was asked for, and when */
@@ -1200,7 +1264,8 @@ static struct {
 
 static const par_t *par_at(uint32_t j)   /* what K(j + 1) edits on the page shown */
 {
-    return ui.page == PG_ENV ? &PAR_ENV[j] : ui.page == PG_LFO ? &PAR_LFO[j] : ui.sect == SC_GLO ? &PAR_GLO[j]
+    return ui.page == PG_ENV ? &PAR_ENV[j] : ui.page == PG_LFO ? &PAR_LFO[j]
+        : ui.page == PG_FILTER ? &PAR_FLT[ui.frow & 1u][j] : ui.sect == SC_GLO ? &PAR_GLO[j]
         : ui.sect == SC_PIT ? &PAR_PIT[j] : &PAR_OP[ui.row % 3u][j];
 }
 
@@ -1235,6 +1300,10 @@ static void par_text(const par_t *p, char *t)   /* its value as shown: signed wh
 {
     int32_t v = par_get(p) - p->bias;
     t[0] = 0;
+    if (p->kind == PK_TW && p->at == TW_FCUT && v >= (int32_t)FLT_OPEN) {
+        text_cat(t, "OPEN");
+        return;
+    }
     if ((p->lo - p->bias) < 0 && v > 0)
         text_cat(t, "+");
     int_text(v, t + (t[0] != 0));
@@ -1270,6 +1339,7 @@ void app_say(const char *a, const char *b)
 {
     uint32_t i;
     char t[48];
+    ui.hot = 0;                          /* (a knob of a voice's page marks itself after this) */
     for (i = 0; i < 23u && a && a[i]; i++)
         ui.msg[0][i] = a[i];
     ui.msg[0][i] = 0;
@@ -1582,7 +1652,8 @@ static void lights(uint32_t btn, uint32_t keys)
         | (ui.page == PG_ROOMS ? 1u << B_SEL : 0u) | (ui.page == PG_ENV ? 1u << B_ENV : 0u)
         | (ui.page == PG_LFO ? 1u << B_LFO : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u)
         | (ui.page == PG_STYLES ? 1u << B_SEQ : 0u) | (acc_want ? 1u << B_PLAY : 0u)
-        | (ui.page == PG_MENU ? 1u << B_HOME | 1u << B_SEL : 0u) | (ui.page == PG_SETUP ? 1u << B_GLO : 0u);
+        | (ui.page == PG_MENU ? 1u << B_HOME | 1u << B_SEL : 0u) | (ui.page == PG_SETUP ? 1u << B_GLO : 0u)
+        | (ui.page == PG_FILTER ? 1u << B_FX : 0u) | (ui.page == PG_DESIGN ? 1u << B_SEL : 0u);
     uint32_t stack = set.fix == FIX_STACK || set.fix == FIX_STACK_WHITE;
     uint32_t root = set.source == SRC_CHORD && hs_chord ? hs_croot : hs_sroot;
     for (k = 0; k < NKEYS; k++) {
@@ -1637,6 +1708,23 @@ static const char *const POLY_NAME[NPOLY] = {"1/2", "2/3", "3/4", "4/5", "7/8", 
                                              "7/4", "2/1"};
 static const char *const PT_NAME[PT_N] = {"ALL+ARP", "DRUMS", "DRUMS+CHORDS", "BASS"};
 
+/* What the tempo is being played as, when not plainly: a polyrhythm ("x5/4"), and what it is over when that is not
+ * everything. Empty when there is none. `brief`: as the harmony view has room for; else as it is said. */
+static void tempo_note(char *t, uint32_t brief)
+{
+    static const char *const OVER[PT_N] = {"", "DRUMS", "DR+CH", "BASS"};
+    t[0] = 0;
+    if (set.acc_ratio != POLY_ONE) {
+        text_cat(t, brief ? "x" : "POLY ");
+        text_cat(t, POLY_NAME[set.acc_ratio % NPOLY]);
+        if (set.acc_ptgt % PT_N != PT_ALL) {
+            text_cat(t, brief ? " " : " OF ");
+            text_cat(t, brief ? OVER[set.acc_ptgt % PT_N] : PT_NAME[set.acc_ptgt % PT_N]);
+        }
+    }
+}
+
+
 static int acc_bass_fits(uint32_t style)   /* the bass line chosen goes on that style (else the style's own plays) */
 {
     const acc_bass_t *b = &ACC_BASSES[set.acc_bass % ACC_NBASSES];
@@ -1671,7 +1759,7 @@ static const struct { const char *name, *by; uint8_t page, there; } MENU[] = {
     {"HARMONY", "HOME", PG_HOME, 1},     /* the main view: the scale, the chord, the keys */
     {"ACCOMPANIMENT", "SEQ", PG_STYLES, 1},   /* (SEQ for now: the printed word is the sequencer's, issue #35) */
     {"SOUNDS", "PRESET", PG_SOUNDS, 1},
-    {"SOUND DESIGN", "EDIT ENV LFO", PG_EDIT, 1},
+    {"SOUND DESIGN", "EDIT ENV LFO FX", PG_DESIGN, 1},   /* (its four pages, listed: DESIGN below) */
     {"ENSEMBLES", "SEL", PG_ROOMS, 1},
     {"DRUMS", "", PG_DRUMS, 1},
     {"SETTINGS", "GLO", PG_SETUP, 1},
@@ -1679,6 +1767,12 @@ static const struct { const char *name, *by; uint8_t page, there; } MENU[] = {
     {"MELODY MAKER", "NOT YET", 0, 0},
 };
 #define MENU_N (sizeof MENU / sizeof MENU[0])
+static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
+    {"EDIT", "EDIT", PG_EDIT},           /* the operators, the pitch, the tone: the black keys choose */
+    {"ENVELOPE", "ENV", PG_ENV},
+    {"LFO", "LFO", PG_LFO},
+    {"FILTER", "FX", PG_FILTER},         /* (FX for now: the printed word is the effects', issue #30) */
+};
 enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_N };
 static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "ARP RATE", "ARP OCTAVES"};
 static const char *const ARP_RATE_NAME[4] = {"1/4", "1/8", "1/16", "1/32"};
@@ -1701,6 +1795,8 @@ static void page_open(uint32_t pg)
         keys_release();                  /* the keys play the drums there */
     if (pg == PG_STYLES)
         ui.pick = set.acc_style;
+    if (pg == PG_DESIGN)
+        ui.design = 0;
     ui.page = (uint8_t)pg;
 }
 
@@ -1934,6 +2030,9 @@ static void input(void)
             if (MENU[ui.menu].there)
                 page_open(MENU[ui.menu].page);
             app_say(MENU[ui.menu].name, MENU[ui.menu].there ? "" : "NOT YET");
+        } else if (k == B_SEL && ui.page == PG_DESIGN) {   /* .. and in the sound design's list */
+            page_open(DESIGN[ui.design & 3u].page);
+            app_say(DESIGN[ui.design & 3u].name, "");
         } else if (k == B_SEL) {             /* SEL: the ensembles; SEL again follows the one under the cursor */
             if (ui.page != PG_ROOMS) {
                 rooms_open();
@@ -1951,6 +2050,8 @@ static void input(void)
         } else if (k == B_ENV || k == B_LFO || k == B_EDIT) {   /* the voice's pages; again: back */
             uint8_t pg = k == B_ENV ? PG_ENV : k == B_LFO ? PG_LFO : PG_EDIT;
             ui.page = ui.page == pg ? PG_HOME : pg;
+        } else if (k == B_FX) {              /* FX: the filter's page (the effects' button, until there are effects) */
+            ui.page = ui.page == PG_FILTER ? PG_HOME : PG_FILTER;
         } else if (k == B_HOME) {            /* HOME: the harmony view; from there, the home screen (and back) */
             ui.page = ui.page == PG_HOME ? PG_MENU : PG_HOME;
             if (ui.page == PG_MENU) {
@@ -2083,6 +2184,15 @@ static void input(void)
             ui.menu = (uint8_t)clamp((int32_t)ui.menu + clamp(e, -4, 4), 0, (int32_t)MENU_N - 1);
             ui.redraw = 1;
             app_say("HOME", MENU[ui.menu].name);
+        } else if (ui.page == PG_DESIGN && k == EN_SELECT) {   /* the sound design's list: the cursor */
+            ui.design = (uint8_t)clamp((int32_t)ui.design + clamp(e, -3, 3), 0, 3);
+            ui.redraw = 1;
+            app_say("SOUND DESIGN", DESIGN[ui.design].name);
+        } else if (ui.page == PG_FILTER && k == EN_SELECT) {   /* the filter: its other row of knobs */
+            ui.frow ^= 1u;
+            ui.hot = 0;
+            ui.redraw = 1;
+            app_say("FILTER", ui.frow ? "KEY AND ENVELOPE" : "CUTOFF AND DRIVE");
         } else if (ui.page == PG_DRUMS && k == EN_SELECT) {   /* the drums' page: SELECT the drum; K1 to K4, ALGO */
             ui.drum = (uint8_t)(((int32_t)(ui.drum + 8u * DR_N) + clamp(e, -4, 4)) % (int32_t)DR_N);
             drum_hear();
@@ -2119,6 +2229,7 @@ static void input(void)
             par_set(p, par_get(p) + clamp(e, -4, 4) * p->step);
             par_text(p, t);
             app_say(p->name, t);
+            ui.hot = (uint8_t)(k - EN_K1 + 1u);
         } else if (k == EN_SELECT && ui.page == PG_EDIT) {   /* SELECT: an operator's rows */
             if (ui.sect < SC_PIT)
                 ui.row = (uint8_t)((ui.row + (e > 0 ? 1u : 2u)) % 3u);
@@ -2169,6 +2280,154 @@ static void input(void)
 }
 
 void app_input_only(void) { input(); }
+
+/* ------------------------------------------- the pictures of the voice's pages --- */
+/* The envelope's, the LFO's, and the filter's pages draw what their knobs make, in a strip GR_H high over four
+ * columns GR_COL wide, K1's to K4's. Each knob has a colour (the mark's four), and its part of the picture is in it. */
+#define GR_X 8
+#define GR_Y 19
+#define GR_H 44
+#define GR_COL 56
+static const uint16_t KNOB_C[4] = {LOGO_PINK, LOGO_LILAC, LOGO_CYAN, LOGO_BLUE};
+
+static void gr_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint16_t c, uint32_t heavy)
+{
+    int32_t k, n = heavy ? 4 : 2;
+    for (k = 0; k < n; k++)
+        cv_line(x0, y0 - k, x1, y1 - k, c);
+}
+
+/* The loudness over time. Each stage has its own column: the attack rises from the left of the first and holds;
+ * the decay falls to the sustain's height and holds; the sustain is level; the release falls to the end. A faster
+ * stage is steeper, so more of its column is the level it reaches. The shape is the loaded sound's own: its
+ * loudest carrier's rates and levels (a DX7 envelope: the attack to level 1, the decays to level 3, the release to
+ * level 4) with the page's values over them; `made`: without them (the thin line under it). */
+static void env_shape(uint32_t made, int32_t *px, int32_t *py)   /* nine points */
+{
+    uint32_t k, car = sa_synth_carriers(snd_alg), best = 0, lev = 0;
+    const uint8_t *op;
+    int32_t r1, r2, r4, l1, l3, l4, x, c;
+    for (k = 0; k < 6u; k++)
+        if ((car >> k & 1u) && snd_base[k * 21u + 16u] >= lev) {
+            lev = snd_base[k * 21u + 16u];
+            best = k;
+        }
+    op = &snd_base[best * 21u];
+    r1 = clamp(op[0] - (made ? 0 : tw[TW_ATK]), 0, 99);
+    r2 = clamp((op[1] + op[2]) / 2 - (made ? 0 : tw[TW_DEC]), 0, 99);
+    r4 = clamp(op[3] - (made ? 0 : tw[TW_REL]), 0, 99);
+    l1 = op[4];
+    l3 = clamp(op[6] + (made ? 0 : tw[TW_SUS]), 0, 99);
+    l4 = op[7];
+#define EY(l) (GR_Y + GR_H - (l) * GR_H / 99)
+#define EW(r) (3 + (99 - (r)) * (GR_COL - 8) / 99)
+    for (c = 0; c < 4; c++) {
+        x = GR_X + c * GR_COL;
+        px[2 * c] = x;
+        px[2 * c + 1] = x + (c == 0 ? EW(r1) : c == 1 ? EW(r2) : c == 3 ? EW(r4) : 0);
+        py[2 * c] = c == 0 ? EY(l4) : c == 1 ? EY(l1) : EY(l3);
+        py[2 * c + 1] = c == 0 ? EY(l1) : c == 3 ? EY(l4) : EY(l3);
+    }
+    px[8] = GR_X + 4 * GR_COL - 2;
+    py[8] = EY(l4);
+#undef EY
+#undef EW
+}
+
+static void env_graph(uint32_t hot)
+{
+    int32_t x[9], y[9], i;
+    env_shape(1, x, y);
+    for (i = 0; i < 8; i++)
+        cv_line(x[i], y[i], x[i + 1], y[i + 1], C_DIM);
+    env_shape(0, x, y);
+    for (i = 0; i < 8; i++)
+        gr_line(x[i], y[i], x[i + 1], y[i + 1], KNOB_C[i / 2], hot == (uint32_t)i / 2u + 1u);
+    for (i = 1; i < 8; i += 2)           /* where a stage arrives */
+        cv_rect(x[i] - 2, y[i] - 3, 5, 5, hot == (uint32_t)i / 2u + 1u ? C_WHITE : KNOB_C[i / 2]);
+}
+
+/* The LFO: its wave across the strip, closer together the faster it goes (K1), growing from nothing over the delay
+ * (K2); at the right two bars, how far it bends the pitch (K3) and the loudness (K4). The wave is the sound's own
+ * kind (a triangle, a saw, a square, a sine; the sample and hold as a square). */
+static void lfo_graph(uint32_t hot)
+{
+    int32_t speed = tw[TW_LSPD], delay = tw[TW_LDLY], dp = tw[TW_LPIT], da = tw[TW_LAMP];
+    int32_t w = GR_COL * 4 - 22, per = 96 - speed * 86 / 99, ramp = delay * (w - 20) / 99, mid = GR_Y + GR_H / 2;
+    int32_t depth = dp > da ? dp : da, amp = 4 + depth * (GR_H / 2 - 5) / 99, x, py = mid, wave = snd_base[142];
+    for (x = 0; x <= w; x++) {
+        int32_t ph = (x - ramp) % per, a = x < ramp ? amp * x / (ramp ? ramp : 1) : amp, v, yy;
+        if (ph < 0)
+            ph += per;
+        ph = ph * 256 / per;             /* 0..255 through a cycle */
+        if (wave == 1)
+            v = 128 - ph;                /* saw down */
+        else if (wave == 2)
+            v = ph - 128;                /* saw up */
+        else if (wave == 3 || wave == 5)
+            v = ph < 128 ? 128 : -128;
+        else if (wave == 4) {            /* a sine, by two parabolas */
+            int32_t q = ph < 128 ? ph : ph - 128;
+            v = q * (128 - q) / 32;
+            v = ph < 128 ? v : -v;
+        } else {
+            v = ph < 64 ? ph * 2 : ph < 192 ? 256 - ph * 2 : ph * 2 - 512;   /* a triangle */
+        }
+        yy = mid - v * a / 128;
+        if (x)
+            gr_line(GR_X + x - 1, py, GR_X + x, yy, x < ramp ? KNOB_C[1] : KNOB_C[0], hot == (x < ramp ? 2u : 1u));
+        py = yy;
+    }
+    cv_rect(GR_X + w + 6, GR_Y + GR_H - dp * GR_H / 99, hot == 3u ? 6 : 4, dp * GR_H / 99 + 1, KNOB_C[2]);
+    cv_rect(GR_X + w + 14, GR_Y + GR_H - da * GR_H / 99, hot == 4u ? 6 : 4, da * GR_H / 99 + 1, KNOB_C[3]);
+}
+
+static int32_t db_of(float p)            /* 10 log10 of a power, in tenths of a dB, to a tenth of an octave or so */
+{
+    union { float f; uint32_t u; } b;
+    b.f = p;
+    return ((int32_t)(b.u >> 23 & 255u) - 127) * 30 + (int32_t)((b.u & 0x7FFFFFu) >> 13) * 30 / 1024;
+}
+
+/* The filter: what it lets through, low notes at the left and high at the right, as a line that is level, rises to
+ * the resonance's peak at the cutoff, and falls away past it (24 dB an octave). The cutoff is the mark under the
+ * line (K1's colour); the peak is K2's; the envelope's reach is a bar from the cutoff to where a note takes it
+ * (K3's); the drive is a bar at the left (K4's). Open, the line is level all the way. */
+static void flt_graph(uint32_t hot)
+{
+    int32_t cut = tw[TW_FCUT], res = tw[TW_FRES], env = tw[TW_FENV], drive = tw[TW_FDRV];
+    int32_t w = GR_COL * 4 - 12, x0 = GR_X + 10, zero = GR_Y + 16, floor_y = GR_Y + GR_H, xc, x, py = zero;
+    float q = (float)res * (1.0f / 127.0f), k = 1.414f * (1.0f - q) * (1.0f - q) + 0.06f;
+    uint32_t second = ui.frow & 1u;
+    char t[12];
+    cv_rect(GR_X, floor_y - drive * GR_H / 127, hot == 4u && !second ? 6 : 4, drive * GR_H / 127 + 1, KNOB_C[3]);
+    if (cut >= (int32_t)FLT_OPEN) {
+        gr_line(x0, zero, x0 + w, zero, C_WHITE, 0);
+        cv_text(x0 + w - text_w(&FONT_XS, "OPEN: NO FILTER") - 2, zero + 8, &FONT_XS, "OPEN: NO FILTER", C_GRAY);
+        return;
+    }
+    xc = x0 + cut * w * 865 / 109000;    /* the strip is the cutoff's whole range: 109 semitones */
+    for (x = 0; x <= w; x++) {
+        /* (the pitch at x, as the cutoff's ratio to it: 2^(semitones / 12), by octaves and a straight bit between) */
+        int32_t st = (x0 + x - xc) * 109 * 16 / w, o = st >= 0 ? st / 192 : -((-st + 191) / 192), fr = st - o * 192, yy;
+        float r = (o >= 0 ? (float)(1u << (o > 12 ? 12 : o)) : 1.0f / (float)(1u << (-o > 12 ? 12 : -o)))
+                  * (1.0f + (float)fr * (1.0f / 192.0f)), r2 = r * r, a = (1.0f - r2) * (1.0f - r2);
+        float pw = 1.0f / ((a + k * k * r2) * (a + 2.0f * r2));
+        int32_t near = x0 + x - xc < 0 ? xc - x0 - x : x0 + x - xc;
+        yy = clamp(zero - db_of(pw) * 2 / 30, GR_Y - 2, floor_y);   /* 1.5 dB a row: the peak, 24 dB, is 16 up */
+        if (x)
+            gr_line(x0 + x - 1, py, x0 + x, yy, near < 10 && res ? KNOB_C[1] : C_WHITE, hot == 2u && !second && near < 10);
+        py = yy;
+    }
+    cv_rect(xc - (hot == 1u && !second ? 2 : 1), floor_y - 6, hot == 1u && !second ? 5 : 3, 7, KNOB_C[0]);
+    if (env) {                           /* where its envelope takes the cutoff at a note */
+        int32_t xe = clamp(xc + env * w / 109, x0, x0 + w);
+        cv_rect(xe < xc ? xe : xc, floor_y + 3, (xe < xc ? xc - xe : xe - xc) + 1, hot == 3u && !second ? 3 : 2, KNOB_C[2]);
+    }
+    int_text((int32_t)flt_hz((uint32_t)cut), t);
+    text_cat(t, " HZ");
+    cv_text(96, 2, &FONT_XS, t, C_WHITE);
+}
 
 /* The title, at switch-on: the mark (its hexagon is on the screen from the boot, app_splash; the rest comes in piece
  * by piece), then the name under it. */
@@ -2223,7 +2482,8 @@ static void draw(void)
             x = cv_text(x, 6, &FONT_B, ui.page == PG_ROOMS ? "ENSEMBLES" : ui.page == PG_ENV ? "ENVELOPE"
                     : ui.page == PG_LFO ? "LFO" : ui.page == PG_EDIT ? "EDIT" : ui.page == PG_STYLES ? "ACCOMPANIMENT"
                     : ui.page == PG_MENU ? "HOME" : ui.page == PG_SOUNDS ? "SOUNDS" : ui.page == PG_DRUMS ? "DRUMS"
-                    : ui.page == PG_SETUP ? "SETTINGS" : n ? room : APP_NAME, C_WHITE);
+                    : ui.page == PG_SETUP ? "SETTINGS" : ui.page == PG_FILTER ? "FILTER"
+                    : ui.page == PG_DESIGN ? "SOUND DESIGN" : n ? room : APP_NAME, C_WHITE);
             if (acc_want && ui.page != PG_STYLES && x <= 124) {   /* PLAY running: the style, where the title leaves room, */
                 x = cv_text(x + 8, 9, &FONT_XS, ACC_STYLES[set.acc_style].name, C_GRAY);   /* and a polyrhythm */
                 if (set.acc_ratio != POLY_ONE && x <= 160)
@@ -2304,8 +2564,9 @@ static void draw(void)
         cv_text(106, 120, &FONT_XS, POLY_NAME[set.acc_ratio % NPOLY], set.acc_ratio == POLY_ONE ? C_GRAY : C_WHITE);
         cv_text(138, 120, &FONT_XS, "K4", C_DIM);
         cv_text(156, 120, &FONT_XS, PT_NAME[set.acc_ptgt % PT_N], set.acc_ratio == POLY_ONE ? C_GRAY : C_WHITE);
-    } else if (ui.page == PG_MENU || ui.page == PG_SOUNDS) {   /* a list: the home screen's places, or the sounds */
-        uint32_t menu = ui.page == PG_MENU, n = menu ? (uint32_t)MENU_N : NSOUND, at = menu ? ui.menu : set.sound;
+    } else if (PG_LIST(ui.page)) {       /* a list: the home screen's places, the sound design's pages, or the sounds */
+        uint32_t menu = ui.page == PG_MENU, des = ui.page == PG_DESIGN;
+        uint32_t n = menu ? (uint32_t)MENU_N : des ? 4u : NSOUND, at = menu ? ui.menu : des ? ui.design : set.sound;
         uint32_t rows = 6, top = at < 3u || n <= rows ? 0u : at - 2u, r;
         if (n > rows && top > n - rows)
             top = n - rows;
@@ -2316,16 +2577,20 @@ static void draw(void)
             const char *by = num;
             if (menu)
                 by = MENU[k].by;
+            else if (des)
+                by = DESIGN[k].by;
             else {
                 sound_name(k, name);
                 int_text((int32_t)k + 1, num);
             }
             if (k == at)
                 cv_rect(4, y - 2, 232, 19, dim ? C_DIM : C_WHITE);
-            cv_text(10, y, &FONT_B, menu ? MENU[k].name : name, k == at ? C_BLACK : dim ? C_DIM : C_WHITE);
+            cv_text(10, y, &FONT_B, menu ? MENU[k].name : des ? DESIGN[k].name : name, k == at ? C_BLACK : dim ? C_DIM : C_WHITE);
             cv_text(232 - text_w(&FONT_XS, by), y + 3, &FONT_XS, by, k == at ? C_BLACK : dim ? C_DIM : C_GRAY);
         }
-        cv_text(10, 117, &FONT_XS, menu ? "SELECT turn   SEL open   HOME back" : "SELECT or PRESET turn   HOME back", C_GRAY);
+        if (des)
+            cv_text(10, 103, &FONT_XS, "shaping the loaded sound: PRESET starts afresh", C_GRAY);
+        cv_text(10, 117, &FONT_XS, menu || des ? "SELECT turn   SEL open   HOME back" : "SELECT or PRESET turn   HOME back", C_GRAY);
     } else if (ui.page == PG_DRUMS) {    /* a drum: SELECT or a white key chooses it; K1 to K4 over its four values */
         static const char *const KN[4] = {"K1", "K2", "K3", "K4"}, *const PN[4] = {"TUNE HZ", "DECAY MS", "TONE", "SNAP"};
         const dr_par_t *d = &set.drum[ui.drum % DR_N];
@@ -2381,7 +2646,40 @@ static void draw(void)
         cv_text(10, 103, &FONT_XS, "FIRMWARE", C_DIM);
         cv_text(150, 103, &FONT_XS, APP_VERSION, C_DIM);
         cv_text(10, 117, &FONT_XS, "SELECT turn   K1 change   HOME back", C_GRAY);
-    } else if (PG_VOICE(ui.page)) {      /* a page of the voice: K1 to K4 over their four values */
+    } else if (ui.page == PG_ENV || ui.page == PG_LFO || ui.page == PG_FILTER) {
+        /* a page of the voice with a picture: the shape across the top, drawn from the values; under it K1 to K4
+         * in four colours, each the colour of its part of the picture; the knob being turned is drawn heavier */
+        static const char *const KN[4] = {"K1", "K2", "K3", "K4"};
+        uint32_t j, hot = plat_ms() < ui.msg_until ? ui.hot : 0u;
+        char name[11];
+        sound_name(set.sound, name);
+        cv_text(10, 2, &FONT_XS, name, C_GRAY);
+        cv_text(190, 2, &FONT_XS, set.mono ? "MONO" : "POLY 8", C_GRAY);
+        cv_rect(GR_X, GR_Y + GR_H + 1, GR_COL * 4, 1, C_DIM);
+        if (ui.page == PG_ENV)
+            env_graph(hot);
+        else if (ui.page == PG_LFO)
+            lfo_graph(hot);
+        else
+            flt_graph(hot);
+        for (j = 0; j < 4u; j++) {
+            const par_t *p = par_at(j);
+            int32_t x = GR_X + (int32_t)j * GR_COL, v;
+            if (p->kind == PK_NONE)
+                continue;
+            v = par_get(p) - p->bias;
+            if (hot == j + 1u)
+                cv_rect(x, 68, GR_COL - 4, 2, KNOB_C[j]);
+            cv_text(x, 72, &FONT_XS, KN[j], KNOB_C[j]);
+            cv_text(x, 83, &FONT_XS, p->name, hot == j + 1u ? C_WHITE : C_GRAY);
+            par_text(p, t);
+            /* (a value at 0 where 0 is the sound as made is grey: nothing is changed there) */
+            cv_text(x, 95, &FONT_B, t, p->lo - p->bias < 0 && !v ? C_GRAY : C_WHITE);
+        }
+        cv_text(10, 118, &FONT_XS, ui.page == PG_ENV ? "0: the sound as made (the thin line)   HOME back"
+                : ui.page == PG_LFO ? "vibrato (K3) and tremolo (K4)   HOME back"
+                : ui.frow & 1u ? "SELECT: cutoff and drive   HOME back" : "SELECT: key and envelope   HOME back", C_GRAY);
+    } else if (PG_VOICE(ui.page)) {      /* EDIT: K1 to K4 over their four values */
         uint32_t j;
         char name[11];
         sound_name(set.sound, name);
@@ -2414,9 +2712,7 @@ static void draw(void)
             else
                 cv_rect(x + at, 72, zero - at + 2, 7, C_WHITE);
         }
-        cv_text(10, 96, &FONT_XS, ui.page == PG_ENV ? "loudness over time: 0 is the sound as made"
-                : ui.page == PG_LFO ? "vibrato (PITCH) and tremolo (AMP)"
-                : ui.sect < SC_PIT ? "black keys choose   SELECT: more of this operator"
+        cv_text(10, 96, &FONT_XS, ui.sect < SC_PIT ? "black keys choose   SELECT: more of this operator"
                 : "black keys choose, as printed above them", C_GRAY);
         cv_text(10, 118, &FONT_XS, "PRESET starts afresh   HOME back", C_GRAY);
     } else if (ui.page == PG_ROOMS) {    /* the ensembles the bridge can follow: SELECT moves, SEL follows, HOME leaves */
@@ -2491,7 +2787,18 @@ static void draw(void)
                 x = note_draw(x, named ? 44 : 18, !named, pc, PC_COLOR[pc]) + (named ? 4 : 6);
         }
     }
-    cv_text(10, 84, &FONT_XS, "BPM", C_GRAY);
+    {                                    /* the tempo, and beside its label a polyrhythm when there is one */
+        char pl[16];
+        tempo_note(pl, 1);
+        if (!pl[0]) {
+            cv_text(10, 84, &FONT_XS, "BPM", C_GRAY);
+        } else {
+            int32_t x = 10;
+            if (10 + text_w(&FONT_XS, "BPM ") + text_w(&FONT_XS, pl) <= 86)
+                x = cv_text(10, 84, &FONT_XS, "BPM", C_GRAY) + 5;
+            cv_text(x, 84, &FONT_XS, pl, LOGO_CYAN);
+        }
+    }
     bpm_text(t);
     cv_text(10, 98, &FONT_B, t, C_WHITE);
     cv_text(90, 84, &FONT_XS, "SOUND", C_GRAY);
@@ -2633,12 +2940,20 @@ void app_frame(void)
             text_cat(t, ". TITLE");
         if (ui.page) {
             static const char *const PAGE[] = {"", "ENSEMBLES", "ENVELOPE", "LFO", "EDIT", "ACCOMPANIMENT", "HOME", "SOUNDS",
-                                               "DRUMS", "SETTINGS"};
+                                               "DRUMS", "SETTINGS", "FILTER", "SOUND DESIGN"};
             text_cat(t, ". PAGE ");
             text_cat(t, PAGE[ui.page]);
             s[0] = 0;
             if (ui.page == PG_MENU)
                 text_cat(s, MENU[ui.menu].name);
+            else if (ui.page == PG_DESIGN)
+                text_cat(s, DESIGN[ui.design & 3u].name);
+            else if (ui.page == PG_FILTER) {
+                char v[8];
+                par_text(&PAR_FLT[0][0], v);
+                text_cat(s, "CUTOFF ");
+                text_cat(s, v);
+            }
             else if (ui.page == PG_SOUNDS)
                 sound_name(set.sound, s);
             else if (ui.page == PG_DRUMS)
@@ -2670,6 +2985,15 @@ void app_frame(void)
         if (acc_want) {
             text_cat(t, ". PLAY ");
             text_cat(t, ACC_STYLES[set.acc_style].name);
+        }
+        tempo_note(s, 0);
+        if (s[0]) {                      /* the tempo is given when it is played as something else */
+            char v[40];
+            text_cat(t, ". BPM ");
+            bpm_text(v);
+            text_cat(t, v);
+            text_cat(t, " ");
+            text_cat(t, s);
         }
         text_cat(t, ". CPU ");           /* the audio's load, % of its budget, and the voices sounding */
         int_text((int32_t)plat_cpu_pct(), s);
@@ -2823,6 +3147,40 @@ int app_expect(const char *what, int *got)
         *got = acc_running;
     else if (!strcmp(what, "accchord"))
         *got = acc.chord_n ? acc.chord_notes[0] : -1;   /* the lowest note of the last chord voiced */
+    else if (!strcmp(what, "fltcut"))
+        *got = tw[TW_FCUT];
+    else if (!strcmp(what, "fltres"))
+        *got = tw[TW_FRES];
+    else if (!strcmp(what, "fltenv"))
+        *got = tw[TW_FENV];
+    else if (!strcmp(what, "fltdrive"))
+        *got = tw[TW_FDRV];
+    else if (!strcmp(what, "fltkey"))
+        *got = tw[TW_FKEY];
+    else if (!strcmp(what, "fltatk"))
+        *got = tw[TW_FATK];
+    else if (!strcmp(what, "fltdec"))
+        *got = tw[TW_FDEC];
+    else if (!strcmp(what, "frow"))
+        *got = ui.frow;
+    else if (!strcmp(what, "design"))
+        *got = ui.design;
+    else if (!strcmp(what, "hot"))       /* the knob of a voice's page drawn heavier now: 1..4, or 0 */
+        *got = plat_ms() < ui.msg_until ? ui.hot : 0;
+    else if (!strcmp(what, "fx0")) {     /* the measures of the player's part through the filter start over */
+        fx_in_abs = fx_out_abs = fx_in_dif = fx_out_dif = 0;
+        fx_same = 1;
+        *got = 0;
+    } else if (!strcmp(what, "fxheard")) /* the player's part sounded, since fx0 */
+        *got = fx_in_abs > 1000u;
+    else if (!strcmp(what, "fxsame"))    /* .. and came out of the filter sample for sample as it went in */
+        *got = (int)fx_same;
+    else if (!strcmp(what, "fxquiet"))   /* .. came out under half as loud */
+        *got = fx_out_abs * 2u < fx_in_abs;
+    else if (!strcmp(what, "fxdark"))    /* .. came out darker: its steps from sample to sample under a quarter */
+        *got = fx_out_dif * 4u < fx_in_dif;
+    else if (!strcmp(what, "fxloud"))    /* .. came out louder */
+        *got = fx_out_abs > fx_in_abs;
     else if (!strcmp(what, "sect"))
         *got = ui.sect;
     else if (!strcmp(what, "row"))

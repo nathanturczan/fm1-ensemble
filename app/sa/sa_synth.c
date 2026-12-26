@@ -506,11 +506,16 @@ void sa_synth_all_sound_off(void)
 
 /* a block of every part: part 0 as it is, the others at their levels over it. A part other than 0 with nothing
  * sounding is left out once it has run a block silent with the voice it has (its LFO then stands still) */
+static void (*sa_lead_fx)(int32_t *b, uint32_t n);
+void sa_synth_lead_fx(void (*fx)(int32_t *b, uint32_t n)) { sa_lead_fx = fx; }
+
 static void sa_blocks(int32_t *out)
 {
     int32_t b[CTL];
     uint32_t p, i;
     sa_block(&trk[0], out);
+    if (sa_lead_fx)
+        sa_lead_fx(out, CTL);            /* (the app's: the player's filter) */
     for (p = 1; p < NTRK; p++) {
         track_t *t = &trk[p];
         uint32_t live = 0;

@@ -1718,6 +1718,11 @@ wait 30
 expect menu 3
 tap SEL
 wait 60
+# SOUND DESIGN lists its four pages: EDIT first
+expect page 11
+expect design 0
+tap SEL
+wait 60
 expect page 4
 tap HOME
 wait 60
@@ -1864,3 +1869,259 @@ expect page 6
 tap HOME
 wait 60
 expect page 0
+# FX: the filter's page. It starts open and without drive, and then the player's part is not touched
+tap FX
+wait 60
+expect page 10
+expect fltcut 127
+expect fltdrive 0
+shot filter_open.png
+expect fx0 0
+key 7 down
+wait 300
+expect fxheard 1
+expect fxsame 1
+key 7 up
+wait 200
+# K1 closes it: the same note comes out quieter and darker
+turn K1 -4
+wait 40
+expect fltcut 119
+expect hot 1
+turn K1 -4
+wait 40
+turn K1 -4
+wait 40
+turn K1 -4
+wait 40
+turn K1 -4
+wait 40
+turn K1 -4
+wait 40
+turn K1 -4
+wait 40
+turn K1 -4
+wait 40
+turn K1 -4
+wait 40
+turn K1 -4
+wait 40
+turn K1 -4
+wait 40
+turn K1 -4
+wait 40
+expect fltcut 31
+wait 300
+expect fx0 0
+key 7 down
+wait 300
+expect fxheard 1
+expect fxsame 0
+expect fxquiet 1
+expect fxdark 1
+key 7 up
+wait 200
+# K2 the resonance, K3 how far its envelope moves it, K4 the drive; SELECT: the key and the envelope's times
+turn K2 2
+wait 40
+expect fltres 8
+expect hot 2
+turn K3 1
+wait 40
+expect fltenv 3
+turn K3 -2
+wait 40
+expect fltenv -3
+turn K4 1
+wait 40
+expect fltdrive 4
+shot filter.png
+turn SELECT 1
+wait 40
+expect frow 1
+expect hot 0
+turn K1 2
+wait 40
+expect fltkey 10
+turn K2 1
+wait 40
+expect fltatk 3
+turn K3 1
+wait 40
+expect fltdec 51
+turn K4 1
+wait 40
+expect fltdrive 4
+shot filter2.png
+turn SELECT 1
+wait 40
+expect frow 0
+where
+wait 100
+said PAGE FILTER: CUTOFF 31
+# its envelope opens it at a note: with it reaching up, the note is no longer under half as loud
+turn K3 4
+wait 40
+turn K3 4
+wait 40
+turn K3 4
+wait 40
+turn K3 4
+wait 40
+turn K3 4
+wait 40
+expect fltenv 57
+expect fx0 0
+key 7 down
+wait 120
+expect fxheard 1
+expect fxquiet 0
+key 7 up
+wait 200
+# PRESET starts the shaping afresh, the filter with it
+turn PRESET 1
+wait 60
+expect fltcut 127
+expect fltres 0
+expect fltenv 0
+expect fltdrive 0
+expect fltkey 0
+expect fltdec 48
+turn PRESET -1
+wait 60
+# the drive alone, the filter open: the sound is changed, and a single note is louder
+turn K4 4
+wait 40
+turn K4 4
+wait 40
+turn K4 4
+wait 40
+turn K4 4
+wait 40
+expect fltdrive 64
+expect fltcut 127
+expect fx0 0
+key 7 down
+wait 300
+expect fxheard 1
+expect fxsame 0
+expect fxloud 1
+key 7 up
+wait 200
+turn K4 -4
+wait 40
+turn K4 -4
+wait 40
+turn K4 -4
+wait 40
+turn K4 -4
+wait 40
+expect fltdrive 0
+# FX again goes back; from the home screen SOUND DESIGN lists it last
+tap FX
+wait 60
+expect page 0
+tap HOME
+wait 60
+turn SELECT 3
+wait 30
+tap SEL
+wait 60
+expect page 11
+turn SELECT 4
+wait 30
+expect design 3
+shot design.png
+tap SEL
+wait 60
+expect page 10
+tap HOME
+wait 60
+expect page 0
+tap HOME
+wait 60
+turn SELECT 3
+wait 30
+tap SEL
+wait 60
+turn SELECT 1
+wait 30
+expect design 1
+tap SEL
+wait 60
+expect page 2
+# the envelope's page is the same four values, drawn as its shape: the knob turned is marked while its message shows
+turn K1 1
+wait 40
+expect twa 3
+expect hot 1
+turn K2 -1
+wait 40
+expect twb -3
+expect hot 2
+turn K3 2
+wait 40
+expect twc 6
+turn K4 1
+wait 40
+expect twd 3
+expect hot 4
+shot envelope_graph.png
+wait 1500
+expect hot 0
+turn K1 -1
+turn K2 1
+turn K3 -2
+turn K4 -1
+wait 60
+expect twa 0
+expect twd 0
+tap LFO
+wait 60
+expect page 3
+turn K1 1
+wait 40
+shot lfo_graph.png
+turn K1 -1
+wait 40
+tap HOME
+wait 60
+expect page 0
+# a polyrhythm shows beside the tempo on the harmony view, playing or not, and is said; at 1/1 nothing is
+where
+wait 100
+unsaid . BPM
+press PLAY
+wait 60
+turn K3 2
+wait 60
+release PLAY
+wait 60
+expect ratio 7
+shot harmony_poly.png
+where
+wait 100
+said POLY 5/4
+press PLAY
+wait 60
+turn K4 1
+wait 60
+release PLAY
+wait 60
+shot harmony_poly_drums.png
+where
+wait 100
+said POLY 5/4 OF DRUMS
+press PLAY
+wait 60
+turn K4 -1
+wait 60
+turn K3 -2
+wait 60
+release PLAY
+wait 60
+expect ratio 5
+expect acc 0
+where
+wait 100
+unsaid . BPM

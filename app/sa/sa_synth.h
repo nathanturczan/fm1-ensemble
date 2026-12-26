@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 RemoteFM1 contributors */
 /* Changed for the ensemble firmware, 2026: sa_synth_rom_count, sa_synth_rom_name, sa_synth_load_rom,
- * sa_synth_macro, sa_synth_carriers, sa_synth_mono; SA_PARTS parts (the sa_synth_part_* calls). */
+ * sa_synth_macro, sa_synth_carriers, sa_synth_mono; SA_PARTS parts (the sa_synth_part_* calls); sa_synth_lead_fx. */
 /* The standalone instrument's DX7: saadet's FM6 (firmware/third_party/saadet-fm6) behind a small API. sa_synth.c is
  * its own unit (fm1.toml o2: -O2); everything else calls these.
  *
@@ -75,6 +75,9 @@ void sa_synth_part_load_rom(uint32_t part, uint32_t k);
 void sa_synth_part_load_vced(uint32_t part, const uint8_t *v);
 void sa_synth_part_level(uint32_t part, uint32_t level);   /* 100: as rendered (the default); 0..127. Part 0 has none */
 uint32_t sa_synth_part_voices(uint32_t part);          /* its voices sounding */
+void sa_synth_lead_fx(void (*fx)(int32_t *b, uint32_t n));   /* part 0's block (SA_CTL frames, as
+                                                        * sa_synth_render_mono's) through fx before the other parts
+                                                        * join it, with the render; 0: none */
 
 void sa_synth_render_mono(int32_t *out, uint32_t n);   /* n frames (a multiple of SA_CTL), 24-bit scale (Q23):
                                                         * FM6's sum after its DC filter, before any gain */
