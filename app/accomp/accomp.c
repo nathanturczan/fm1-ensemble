@@ -36,35 +36,69 @@ static int clamp_note(int note)
     return note;
 }
 
-int acc_bass_note(const acc_harmony_t *now, const acc_harmony_t *next, const acc_step_t *st, int chroma,
-                  int bass_octave, int last_note)
+static int mod12(int n) { return ((n % 12) + 12) % 12; }
+
+static int near(int pc, int ref)         /* the note of pitch class pc nearest ref (a tritone away: above) */
 {
-    int a = anchor_pc(now), base = 12 * bass_octave + a, t, d, up;
-    switch (st->role) {
+    int n = ref + mod12(pc - ref);
+    return n - ref > 6 ? n - 12 : n;
+}
+
+/* A role's note. base: where the bottom note of `now` sounds in the bass; tbase: the same for the harmony the bass
+ * goes to next (moved to the octave nearest the last note). */
+static int role_note(const acc_harmony_t *now, int role, int deg, int chroma, int base, int tbase, int last_note)
+{
+    int a = anchor_pc(now), t = tbase, d, up;
+    switch (role) {
     case ACC_CHORD:
-        if (st->deg == 0 || !now->chord)
-            return clamp_note(base);
-        return clamp_note(degree_note(now->chord, a, base, st->deg));   /* counted from the bottom note */
+        if (deg == 0 || !now->chord)
+            return base;
+        return degree_note(now->chord, a, base, deg);                   /* counted from the bottom note */
     case ACC_SCALE:
-        return clamp_note(degree_note(now->scale, a, base, st->deg));
+        return degree_note(now->scale, a, base, deg);
     case ACC_APPROACH:
-        t = 12 * bass_octave + anchor_pc(next ? next : now);            /* the target, near the last note */
-        if (last_note >= 0) {
+    case ACC_TARGET:
+        if (last_note >= 0) {                                           /* the target, near the last note */
             while (t - last_note > 6)
                 t -= 12;
             while (last_note - t > 6)
                 t += 12;
         }
-        up = st->deg > 0;
+        if (role == ACC_TARGET)
+            return t;
+        up = deg > 0;
         if (chroma == ACC_CHROMA_FULL || (chroma == ACC_CHROMA_LIGHT && !up))
-            return clamp_note(up ? t + 1 : t - 1);                      /* a semitone: a leading tone from below */
+            return up ? t + 1 : t - 1;                                  /* a semitone: a leading tone from below */
         for (d = 1; d < 12; d++)                                        /* the scale's own neighbour of the target */
-            if (now->scale >> (((up ? t + d : t - d) % 12 + 12) % 12) & 1u)
-                return clamp_note(up ? t + d : t - d);
-        return clamp_note(t);
+            if (now->scale >> mod12(up ? t + d : t - d) & 1u)
+                return up ? t + d : t - d;
+        return t;
     default:
         return -1;
     }
+}
+
+int acc_bass_note(const acc_harmony_t *now, const acc_harmony_t *next, const acc_step_t *st, int chroma,
+                  int bass_octave, int last_note)
+{
+    int n = role_note(now, st->role, st->deg, chroma, 12 * bass_octave + anchor_pc(now),
+                      12 * bass_octave + anchor_pc(next ? next : now), last_note);
+    return n < 0 ? -1 : clamp_note(n);
+}
+
+int acc_voice_from(const acc_harmony_t *h, int bottom, uint8_t *out, int max)
+{
+    int8_t rel[12];
+    int n, i, count = 0;
+    if (!h->chord || max < 1)
+        return 0;
+    if (max > ACC_MAX_CHORD)
+        max = ACC_MAX_CHORD;
+    n = rel_above(h->chord, mod12(bottom), rel);
+    for (i = h->chord >> mod12(bottom) & 1u ? 0 : 1; i < n && count < max; i++)   /* (a bottom note the chord does
+                                                                                   * not have is the bass's alone) */
+        out[count++] = (uint8_t)clamp_note(bottom + rel[i]);
+    return count;
 }
 
 int acc_voice_chord(const acc_harmony_t *h, const uint8_t *prev, int nprev, uint8_t *out, int max, int lo, int hi)
@@ -139,6 +173,27 @@ static unsigned pat_len(const char *p)
     return n;
 }
 
+int acc_fit(const acc_style_t *s, int spb)
+{
+    int ss = s->steps_per_beat;
+    if (spb < 1 || ss < 1)
+        return 0;
+    if (spb == ss)
+        return 1;
+    if (ss == 3 || spb == 3)
+        return spb == 1 ? ss : 0;
+    return spb > ss ? 1 : ss / spb;
+}
+
+/* the row's hit at tick t, a step of the row taking f of the style's steps */
+static int row_hit(const char *pat, uint32_t t, int f)
+{
+    unsigned n = pat_len(pat);
+    if (!n || f < 1 || t % (uint32_t)f)
+        return 0;
+    return hit(pat, (unsigned)(t / (uint32_t)f % n));
+}
+
 static void bass_off(acc_t *a)
 {
     if (a->bass_note >= 0)
@@ -179,26 +234,42 @@ int acc_bottom_pc(const acc_t *a, const acc_harmony_t *h)
     return anchor_pc(h);
 }
 
+static int bottom_chosen(const acc_t *a, const acc_harmony_t *h)
+{
+    return a->bottom != ACC_BOTTOM_NONE && (a->bottom == ACC_BOTTOM_PC || h->chord);
+}
+
 static acc_harmony_t with_bottom(const acc_t *a, const acc_harmony_t *h)   /* h as the chosen bottom note has it */
 {
     acc_harmony_t e = *h;
-    if (a->bottom != ACC_BOTTOM_NONE && (a->bottom == ACC_BOTTOM_PC || h->chord))
+    if (bottom_chosen(a, h))
         e.bass_pc = (uint8_t)acc_bottom_pc(a, h);
     return e;
 }
 
-void acc_set_bottom(acc_t *a, int pc)
+/* where the bottom note of h (as with_bottom has it) sounds in the bass */
+static int bass_base(const acc_t *a, const acc_harmony_t *h)
+{
+    if (bottom_chosen(a, &a->now))
+        return near(anchor_pc(h), a->bottom_note + a->bottom_bass);
+    return a->bass_lo + mod12(anchor_pc(h) - a->bass_lo);
+}
+
+void acc_set_bottom(acc_t *a, int note)
 {
     const acc_harmony_t *h = &a->now;
     int8_t rel[12];
-    int root = h->chord_root % 12, n, i, first;
-    if (pc < 0) {
+    int root = h->chord_root % 12, n, i, first, pc;
+    a->walk_dirty = 1;
+    a->walk_next = -1;
+    if (note < 0) {
         a->bottom = ACC_BOTTOM_NONE;
         return;
     }
-    pc %= 12;
+    pc = note % 12;
     a->bottom = ACC_BOTTOM_PC;
     a->bottom_val = (uint8_t)pc;
+    a->bottom_note = a->bottom_ref = (int16_t)note;
     if (!h->chord || !(h->chord >> pc & 1u))
         return;
     n = rel_above(h->chord, root, rel);
@@ -209,6 +280,8 @@ void acc_set_bottom(acc_t *a, int pc)
             a->bottom_val = (uint8_t)(i - first);
         }
 }
+
+void acc_seed(acc_t *a, uint32_t seed) { a->rng = seed; }
 
 void acc_init(acc_t *a, const acc_style_t *style, acc_emit_fn emit, void *user)
 {
@@ -223,10 +296,13 @@ void acc_init(acc_t *a, const acc_style_t *style, acc_emit_fn emit, void *user)
     a->chroma = style ? style->chroma : ACC_CHROMA_OFF;
     a->change = ACC_CHANGE_BEAT;
     a->chord_voices = 4;
-    a->bass_octave = 3;                  /* C2..B2 */
+    a->bass_lo = 36;                     /* C2..B2 */
     a->chord_lo = 48;
     a->chord_hi = 72;
-    a->bass_note = a->last_bass = -1;
+    a->bottom_bass = -12;
+    a->bass_note = a->last_bass = a->walk_next = -1;
+    a->walk_dirty = 1;
+    a->rng = 1;
 }
 
 void acc_set_harmony(acc_t *a, const acc_harmony_t *h, const acc_harmony_t *next)
@@ -244,7 +320,10 @@ void acc_stop(acc_t *a)
     chord_off(a);
     drums_off(a);
     a->step = 0;
-    a->last_bass = -1;
+    a->tick = 0;
+    a->bass_hits = 0;
+    a->last_bass = a->walk_next = -1;
+    a->walk_dirty = 1;
 }
 
 void acc_set_style(acc_t *a, const acc_style_t *style)
@@ -257,6 +336,9 @@ void acc_set_style(acc_t *a, const acc_style_t *style)
 static void harmony_took(acc_t *a)       /* a->now is new: what no longer belongs is let go */
 {
     uint8_t i;
+    if (a->bottom == ACC_BOTTOM_TONE && a->now.chord)    /* the same tone on the bottom, as near the note chosen as it can be */
+        a->bottom_note = (int16_t)clamp_note(near(acc_bottom_pc(a, &a->now), a->bottom_ref));
+    a->walk_dirty = 1;
     if (a->bass_note >= 0 && !((a->now.chord | a->now.scale) >> (a->bass_note % 12) & 1u))
         bass_off(a);
     for (i = 0; i < a->chord_n; i++)
@@ -266,15 +348,177 @@ static void harmony_took(acc_t *a)       /* a->now is new: what no longer belong
         }
 }
 
+/* ------------------------------------------------------- the walking bass --- */
+static uint32_t rnd(acc_t *a)
+{
+    a->rng = a->rng * 1664525u + 1013904223u;
+    return a->rng >> 16;
+}
+
+static int mask_step(uint16_t mask, int from, int up)   /* the set's next note above (below) `from`; none: a semitone */
+{
+    int d;
+    for (d = 1; d <= 12; d++)
+        if (mask >> mod12(up ? from + d : from - d) & 1u)
+            return up ? from + d : from - d;
+    return up ? from + 1 : from - 1;
+}
+
+int acc_recipe(int recipe, int t, uint16_t scale, int *out)
+{
+    int ls = mask_step(scale, t, 0), us = mask_step(scale, t, 1);
+    switch (recipe) {
+    case ACC_R_LOWER_CHROMATIC: out[0] = t - 1; return 1;
+    case ACC_R_UPPER_CHROMATIC: out[0] = t + 1; return 1;
+    case ACC_R_LOWER_DOMINANT: out[0] = t - 5; return 1;
+    case ACC_R_UPPER_DOMINANT: out[0] = t + 7; return 1;
+    case ACC_R_LOWER_SCALAR: out[0] = ls; return scale ? 1 : 0;
+    case ACC_R_UPPER_SCALAR: out[0] = us; return scale ? 1 : 0;
+    case ACC_R_DOUBLE_LOWER_CHROMATIC: out[0] = t - 2; out[1] = t - 1; return 2;
+    case ACC_R_DOUBLE_UPPER_CHROMATIC: out[0] = t + 2; out[1] = t + 1; return 2;
+    case ACC_R_LOWER_CHROMATIC_UPPER_SCALAR: out[0] = t - 1; out[1] = us; return scale ? 2 : 0;
+    case ACC_R_UPPER_SCALAR_LOWER_CHROMATIC: out[0] = us; out[1] = t - 1; return scale ? 2 : 0;
+    case ACC_R_LOWER_SCALAR_UPPER_CHROMATIC: out[0] = ls; out[1] = t + 1; return scale ? 2 : 0;
+    case ACC_R_LOWER_CHROMATIC_UPPER_CHROMATIC: out[0] = t - 1; out[1] = t + 1; return 2;
+    case ACC_R_UPPER_CHROMATIC_LOWER_CHROMATIC: out[0] = t + 1; out[1] = t - 1; return 2;
+    default: return 0;
+    }
+}
+
+int acc_recipe_allowed(int recipe, int chroma, int target, const acc_harmony_t *h)
+{
+    uint16_t in = (uint16_t)(h->scale | h->chord);
+    if (recipe < 0 || recipe >= ACC_NRECIPES)
+        return 0;
+    if (chroma == ACC_CHROMA_FULL)
+        return 1;
+    switch (recipe) {
+    case ACC_R_LOWER_SCALAR:
+    case ACC_R_UPPER_SCALAR:
+        return 1;
+    case ACC_R_LOWER_DOMINANT:
+    case ACC_R_UPPER_DOMINANT:
+        return in >> mod12(target + 7) & 1u;
+    case ACC_R_LOWER_CHROMATIC:
+    case ACC_R_DOUBLE_LOWER_CHROMATIC:
+    case ACC_R_LOWER_CHROMATIC_UPPER_SCALAR:
+    case ACC_R_UPPER_SCALAR_LOWER_CHROMATIC:
+        return chroma == ACC_CHROMA_LIGHT;
+    default:
+        return 0;                        /* a semitone from above: FULL only */
+    }
+}
+
+static int walk_hit(const acc_t *a, unsigned step)   /* the walk's rhythm on the bar's step: 0, 1, or 2 */
+{
+    const acc_style_t *s = a->style;
+    const char *r = s->bass ? s->bass->rhythm : 0;
+    unsigned n = pat_len(r), i, hits = 0;
+    for (i = 0; n && i < s->steps; i++)
+        hits += hit(r, i % n) != 0;
+    if (hits < (unsigned)(s->steps / s->steps_per_beat))     /* fewer than a note a beat: it walks in beats */
+        return step % s->steps_per_beat ? 0 : step ? 1 : 2;
+    return hit(r, step % n);
+}
+
+static int fold(int n, int lo, int hi)
+{
+    while (n > hi)
+        n -= 12;
+    while (n < lo)
+        n += 12;
+    return n;
+}
+
+/* the bar's line from step `from` on, into a->walk: see accomp.h */
+static void walk_plan(acc_t *a, unsigned from, const acc_harmony_t *now, const acc_harmony_t *tgt)
+{
+    const acc_style_t *s = a->style;
+    uint8_t hs[ACC_MAX_STEPS];
+    uint16_t in = (uint16_t)(now->scale | now->chord);
+    int n = 0, i, i0, m = -1, k = 0, ap[2] = {0, 0}, entry = 1;
+    int base = bass_base(a, now), lo = base - 5, hi = base + 16, pc0 = anchor_pc(now);
+    int cur = a->last_bass >= 0 ? a->last_bass : base, t0, tm = -1, tend;
+    int beats = s->steps / s->steps_per_beat;
+    unsigned st;
+    for (st = 0; st < s->steps; st++) {
+        if (st >= from)
+            a->walk[st] = 0xFF;
+        if (walk_hit(a, st))
+            hs[n++] = (uint8_t)st;
+    }
+    for (i0 = 0; i0 < n && hs[i0] < from; i0++)
+        ;
+    if (i0 >= n)
+        return;
+    t0 = a->walk_next >= 0 && a->walk_next % 12 == pc0 ? a->walk_next : fold(near(pc0, cur), lo, hi);
+    if (beats >= 4 && beats % 2 == 0 && n >= 4) {            /* the strong beat in the middle: another chord tone */
+        int8_t rel[12];
+        int c = rel_above(now->chord ? now->chord : now->scale, pc0, rel), pick, ref = i0 == 0 ? t0 : cur;
+        for (m = 0; m < n && hs[m] < s->steps / 2u; m++)
+            ;
+        if (m >= n || m == 0 || c < 2)
+            m = -1;
+        else {
+            pick = now->chord ? 1 + (int)(rnd(a) % (uint32_t)(c - 1)) : c > 4 ? (rnd(a) & 1u ? 2 : 4) : 1;
+            tm = fold(near(pc0 + rel[pick], ref), lo, hi);
+        }
+    }
+    tend = near(anchor_pc(tgt ? tgt : now), m >= i0 && m >= 0 ? tm : i0 == 0 ? t0 : cur);
+    if (tend - base > 9)                                     /* back toward the middle of the register */
+        tend -= 12;
+    else if (base - tend > 9)
+        tend += 12;
+    a->walk_next = (int16_t)tend;
+    for (i = i0; i < n; i++) {
+        int note;
+        if (i == 0) {
+            note = t0;
+            entry = 1;
+        } else if (i == m) {
+            note = tm;
+            entry = 1;
+        } else {
+            int j = m > i ? m : n, T = j == m ? tm : tend, r = j - i;
+            if (entry) {                                     /* the approach to T: a recipe that fits the notes left */
+                int tries;
+                entry = 0;
+                k = 0;
+                for (tries = 0; tries < 12 && !k; tries++) {
+                    int rc = (int)(rnd(a) % ACC_NRECIPES), got[2], c = acc_recipe(rc, T, in, got);
+                    if (!c || c > r || !acc_recipe_allowed(rc, a->chroma, T, now) || got[0] == cur ||
+                        (tries < 4 && r >= 2 && c < 2 && (a->rng >> 8 & 1u)))
+                        continue;
+                    k = c;
+                    ap[0] = got[0];
+                    ap[1] = got[1];
+                }
+            }
+            if (r <= k) {
+                note = ap[k - r];
+            } else {                                         /* walking toward the approach, or the target */
+                int goal = k ? ap[0] : T, up = goal > cur || (goal == cur && (rnd(a) & 1u)), gap = goal > cur ? goal - cur : cur - goal;
+                note = now->chord && rnd(a) % 4u == 0 ? mask_step(now->chord, cur, up) : mask_step(in, cur, up);
+                if (gap && (note > cur ? note - cur : cur - note) >= gap)   /* it would arrive early: a turn */
+                    note = mask_step(in, cur, !up);
+            }
+        }
+        note = clamp_note(note);
+        a->walk[hs[i]] = (uint8_t)note;
+        cur = note;
+    }
+}
+
 void acc_step(acc_t *a)
 {
     const acc_style_t *s = a->style;
-    const acc_step_t *b = &s->bass[a->step];
-    const char *cp = a->chord_pat && pat_len(a->chord_pat) == s->steps ? a->chord_pat : s->chord;
+    const acc_bass_t *b = a->bass && (a->bass->walk || acc_fit(s, a->bass->steps_per_beat)) ? a->bass : s->bass;
+    const acc_pat_t *cpat = a->chord_pat && a->chord_pat->rhythm && acc_fit(s, a->chord_pat->steps_per_beat)
+                            ? a->chord_pat : 0;
     acc_harmony_t now, tgt;
     const acc_harmony_t *target = 0;
     uint8_t i;
-    int h;
+    int h, f, note = -1;
     if (a->has_pending && (a->change == ACC_CHANGE_NOW || a->step == 0 ||
                            (a->change == ACC_CHANGE_BEAT && a->step % s->steps_per_beat == 0))) {
         a->now = a->pending;
@@ -291,22 +535,50 @@ void acc_step(acc_t *a)
     drums_off(a);
     if (a->bass_left && --a->bass_left == 0)
         bass_off(a);
-    if (b->role != ACC_REST) {
-        int note = acc_bass_note(&now, target, b, a->chroma, a->bass_octave, a->last_bass);
-        bass_off(a);
-        if (note >= 0) {
-            a->bass_note = a->last_bass = (int16_t)note;
-            a->bass_left = b->len ? b->len : 1;
-            a->emit(a->user, ACC_PART_BASS, (uint8_t)note, b->vel, 1);
+    if (b && b->walk) {
+        if (a->step == 0 || a->walk_dirty) {
+            walk_plan(a, a->step, &now, target);
+            a->walk_dirty = 0;
         }
+        h = walk_hit(a, a->step);
+        f = 1;
+        if (h && a->walk[a->step] != 0xFF)
+            note = a->walk[a->step];
+        else
+            h = 0;
+    } else if (b) {
+        f = b == s->bass ? 1 : acc_fit(s, b->steps_per_beat);
+        h = row_hit(b->rhythm, a->tick, f);
+        if (h && b->nroles) {
+            const acc_role_t *r = &b->roles[a->bass_hits++ % b->nroles];
+            int base = bass_base(a, &now);
+            note = role_note(&now, r->role, r->deg, a->chroma, base, near(anchor_pc(target ? target : &now), base),
+                             a->last_bass);
+            if (note >= 0)
+                note = clamp_note(note + 12 * r->oct);
+            else
+                bass_off(a);             /* a rest in the list: silence from here */
+        }
+    } else {
+        h = f = 0;
+    }
+    if (h && note >= 0) {
+        bass_off(a);
+        a->bass_note = a->last_bass = (int16_t)note;
+        a->bass_left = (uint8_t)(b->walk ? 0 : b->len * f);
+        a->emit(a->user, ACC_PART_BASS, (uint8_t)note, h > 1 ? 108 : 90, 1);
     }
 
     if (a->chord_left && --a->chord_left == 0)
         chord_off(a);
-    if ((h = hit(cp, a->step)) != 0) {
+    h = cpat ? row_hit(cpat->rhythm, a->tick, acc_fit(s, cpat->steps_per_beat)) : row_hit(s->chord, a->tick, 1);
+    if (h) {
         uint8_t v[ACC_MAX_CHORD];
         int n, max = a->chord_voices > ACC_MAX_CHORD ? ACC_MAX_CHORD : a->chord_voices;
-        n = acc_voice_chord(&now, a->chord_notes, a->chord_n, v, max, a->chord_lo, a->chord_hi);
+        if (bottom_chosen(a, &a->now))
+            n = acc_voice_from(&now, a->bottom_note, v, max);
+        else
+            n = acc_voice_chord(&now, a->chord_notes, a->chord_n, v, max, a->chord_lo, a->chord_hi);
         chord_off(a);
         if (n > 0) {
             a->chord_n = (uint8_t)n;
@@ -320,10 +592,11 @@ void acc_step(acc_t *a)
     }
 
     for (i = 0; i < ACC_DRUMS; i++)
-        if ((h = hit(s->drum[i], a->step)) != 0) {
+        if ((h = row_hit(s->drum[i], a->tick, 1)) != 0) {
             a->emit(a->user, ACC_PART_DRUM, i, h > 1 ? 120 : 90, 1);
             a->drum_on |= (uint8_t)(1u << i);
         }
 
     a->step = (uint8_t)((a->step + 1u) % s->steps);
+    a->tick++;
 }

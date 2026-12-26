@@ -28,53 +28,99 @@ typedef struct {
     uint8_t bass_pc;                     /* the bottom note (a slash chord's bass, or the one chosen), or ACC_NO_BASS */
 } acc_harmony_t;
 
-enum { ACC_REST, ACC_CHORD, ACC_SCALE, ACC_APPROACH };          /* a step's role */
+enum { ACC_REST, ACC_CHORD, ACC_SCALE, ACC_APPROACH, ACC_TARGET };   /* a note's role */
 enum { ACC_CHROMA_OFF, ACC_CHROMA_LIGHT, ACC_CHROMA_FULL };     /* how chromatic approach notes may be */
 enum { ACC_CHANGE_NOW, ACC_CHANGE_BEAT, ACC_CHANGE_BAR };       /* when a new harmony takes effect */
 enum { ACC_PART_BASS, ACC_PART_CHORD, ACC_PART_DRUM };          /* (a drum's note is its row, 0..ACC_DRUMS-1) */
 enum { ACC_BOTTOM_NONE, ACC_BOTTOM_TONE, ACC_BOTTOM_PC };       /* the chosen bottom note: none; the n-th chord tone
                                                                  * above the root; a pitch class outside the chord */
 
-/* One bass step.
+ /* One bass note's role.
  * ACC_CHORD:    deg counts chord tones upward from the bottom note (the chord's root unless another is the bass or
  *               was chosen), wrapping round the chord: 0 the bottom note, -1 the chord tone below it.
  * ACC_SCALE:    deg counts scale steps from the bottom note.
- * ACC_APPROACH: a neighbour of the NEXT bottom note (this one if none is known): deg < 0 from below, > 0 from above. */
+ * ACC_APPROACH: a neighbour of the NEXT bottom note (this one if none is known): deg < 0 from below, > 0 from above.
+ * ACC_TARGET:   the NEXT bottom note itself (this one if none is known): an anticipation. */
 typedef struct {
     uint8_t role;
     int8_t deg;
-    uint8_t len;                         /* steps the note lasts, at least 1 */
-    uint8_t vel;                         /* 1..127 */
+    uint8_t len;                         /* (acc_bass_note does not read it) */
+    uint8_t vel;
 } acc_step_t;
+typedef struct {
+    uint8_t role;
+    int8_t deg;
+    int8_t oct;                          /* octaves above (below) where the role lands */
+} acc_role_t;
 
-/* A style: one bar. The chord and drum patterns are text, a character a step, read left to right: '0' or '.' no
- * hit, '1' or 'x' a hit, '2' or 'X' an accented one. */
+/* A rhythm is text, a character a step, read left to right: '0' or '.' no hit, '1' or 'x' a hit, '2' or 'X' an
+ * accented one. It is as long as it is written and goes round at that length, whatever the bar's.
+ *
+ * A bass pattern: WHEN (a rhythm on a grid of steps_per_beat steps a beat) and WHAT (a list of roles), apart. Each
+ * hit takes the next role, and the list goes round at its own length: sixteen steps of rhythm against five roles
+ * drift against each other (an isorhythm) with nothing more said. */
+typedef struct {
+    const char *name;
+    uint8_t steps_per_beat;              /* the grid the rhythm is written on: 1 beats, 2 eighths, 3 triplets, 4 16ths */
+    const char *rhythm;                  /* null with walk: the style's own bass rhythm */
+    const acc_role_t *roles;
+    uint8_t nroles;
+    uint8_t len;                         /* steps of its grid a note lasts; 0: until the next hit */
+    uint8_t walk;                        /* the pitches are worked out as it goes (acc_walk, below), not listed */
+} acc_bass_t;
+
+typedef struct {                         /* a chord pattern: a rhythm on a grid */
+    const char *name;
+    uint8_t steps_per_beat;
+    const char *rhythm;
+} acc_pat_t;
+
+/* A style: a bar of `steps` steps, steps_per_beat to a beat; its rows are rhythms on that grid, each going round at
+ * its own length. */
 typedef struct {
     const char *name;
     uint8_t steps;                       /* steps in the bar, at most ACC_MAX_STEPS */
     uint8_t steps_per_beat;
-    const acc_step_t *bass;              /* [steps] */
-    const char *chord;                   /* [steps] */
+    const acc_bass_t *bass;              /* the style's own bass (on the style's grid) */
+    const char *chord;
     uint8_t chord_len;                   /* steps a chord lasts; 0: until the next hit */
-    const char *drum[ACC_DRUMS];         /* [steps] each, or null */
+    const char *drum[ACC_DRUMS];         /* or null */
     uint8_t chroma;                      /* ACC_CHROMA_*: what the style's approach notes are written for */
 } acc_style_t;
+
+/* How many of the style's steps one step of a pattern written on `steps_per_beat` takes; 0: the pattern does not
+ * fit the style (the style's own is played). The same grid: one. A triplet style takes patterns written in beats
+ * and in triplets only, and a triplet pattern goes on a triplet style only. Between the grids of two and four, a
+ * coarser pattern is spread over the style's steps, and a finer one is read step for step (so sixteenths written
+ * for one bar become the eighths of two: the son clave on a bossa nova). */
+int acc_fit(const acc_style_t *s, int steps_per_beat);
 
 typedef void (*acc_emit_fn)(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_t on);
 
 typedef struct {
     const acc_style_t *style;
-    const char *chord_pat;               /* a chord pattern in place of the style's, used when it is as long as the
-                                          * style's bar; null: the style's own */
+    const acc_pat_t *chord_pat;          /* a chord pattern in place of the style's, when it fits (acc_fit); null or
+                                          * its rhythm null: the style's own */
+    const acc_bass_t *bass;              /* a bass in place of the style's, when it fits; null: the style's own */
     acc_emit_fn emit;
     void *user;
     acc_harmony_t now, next, pending;
     uint8_t has_next, has_pending;
     uint8_t chroma, change, chord_voices;    /* settings: ACC_CHROMA_*, ACC_CHANGE_*, 1..ACC_MAX_CHORD */
-    uint8_t bass_octave;                     /* the bass's octave: note = 12 * bass_octave + pitch class */
+    uint8_t bass_lo;                         /* the bass's register: its bottom note is the lowest of its pitch
+                                              * class at or above this (36: C2..B2) */
     uint8_t chord_lo, chord_hi;              /* the range chords are voiced in */
     uint8_t bottom, bottom_val;              /* ACC_BOTTOM_*, and the tone's position or the pitch class */
-    uint8_t step;
+    int16_t bottom_note;                     /* where the bottom note sounds in the chord */
+    int16_t bottom_ref;                      /* the note that chose it: a new chord's bottom note is placed near it */
+    int8_t bottom_bass;                      /* semitones from there to the bass's bottom note (-12: an octave under) */
+    uint8_t step;                            /* in the bar */
+    uint32_t tick;                           /* steps since the start: the rows' own lengths count from it */
+    uint32_t bass_hits;                      /* bass notes since the start: the roles' list counts from it */
+    uint32_t rng;                            /* acc_seed */
+    uint8_t walk[ACC_MAX_STEPS];             /* the walking line planned for this bar, a note a step; 0xFF none */
+    uint8_t walk_dirty;                      /* the plan is to be made again from this step on */
+    int16_t walk_next;                       /* the note the bar's last approach was aimed at, or -1 */
     int16_t bass_note;                       /* sounding bass note, or -1 */
     int16_t last_bass;                       /* the last bass note sounded, or -1 */
     uint8_t bass_left;
@@ -89,9 +135,14 @@ void acc_set_style(acc_t *a, const acc_style_t *style);   /* silences, returns t
  * a sounding chord note that the new chord does not have is let go, and so is a bass note in neither the new chord
  * nor the new scale; the rest ring on, and the chord is struck again at the pattern's next hit. */
 void acc_set_harmony(acc_t *a, const acc_harmony_t *h, const acc_harmony_t *next);
-/* The bottom note, by pitch class (the inversion): a chord tone is remembered by its position above the root, so a
- * new chord keeps "the third on the bottom"; any other note is remembered as itself. pc < 0: none (the root). */
-void acc_set_bottom(acc_t *a, int pc);
+/* The bottom note (the inversion), as a note: the chord is voiced upward from that very note, so of two notes the
+ * higher gives the higher chord, and the bass stands a->bottom_bass semitones from it (one octave under: it rises
+ * with the note chosen too, with no wrap). A chord tone is remembered by its position above the root, so a new
+ * chord keeps "the third on the bottom", placed as near the note first chosen as it can be (so it cannot wander
+ * off over many chords); any other note is
+ * remembered as itself. note < 0: none (the root, in the bass's and the chords' own registers). */
+void acc_set_bottom(acc_t *a, int note);
+void acc_seed(acc_t *a, uint32_t seed);  /* the walking bass's choices follow from it */
 int acc_bottom_pc(const acc_t *a, const acc_harmony_t *h);   /* the bottom note in h, 0..11 */
 void acc_step(acc_t *a);                 /* sound one step and advance */
 void acc_stop(acc_t *a);                 /* silence everything and return to the first step */
@@ -103,5 +154,25 @@ int acc_bass_note(const acc_harmony_t *now, const acc_harmony_t *next, const acc
  * itself when the chord has it, then the chord's other notes in turn. Without one, each note as near as it can be
  * to the previous voicing (common tones stay). Returns how many notes were written to out, ascending. */
 int acc_voice_chord(const acc_harmony_t *h, const uint8_t *prev, int nprev, uint8_t *out, int max, int lo, int hi);
+/* The same from the note `bottom` exactly (its pitch class is h->bass_pc), whatever lo is. */
+int acc_voice_from(const acc_harmony_t *h, int bottom, uint8_t *out, int max);
+
+/* The walking bass (acc_bass_t.walk): a line worked out as it goes, by the method of Ed Friedland's "Building
+ * Walking Bass Lines" (the method only; none of the book's examples is here). Targets first: the bar's first note
+ * is the bottom note, a strong beat in the middle of a bar of four or more beats is another chord tone, and the
+ * next bar's first note is where the harmony goes (the harmony after this when it is known, else this one). Then
+ * the approach: the one or two notes before a target are one of thirteen recipes, each a relation to the target.
+ * The notes before those walk by step (now and then by a chord tone) toward it. a->chroma gates the recipes: OFF,
+ * the scale's neighbours and the dominant approach when it lies in the scale or chord; LIGHT, also the semitone
+ * from below (alone, doubled, or with a scale neighbour); FULL, all thirteen. */
+enum { ACC_R_LOWER_CHROMATIC, ACC_R_UPPER_CHROMATIC, ACC_R_LOWER_DOMINANT, ACC_R_UPPER_DOMINANT, ACC_R_LOWER_SCALAR,
+       ACC_R_UPPER_SCALAR, ACC_R_DOUBLE_LOWER_CHROMATIC, ACC_R_DOUBLE_UPPER_CHROMATIC,
+       ACC_R_LOWER_CHROMATIC_UPPER_SCALAR, ACC_R_UPPER_SCALAR_LOWER_CHROMATIC, ACC_R_LOWER_SCALAR_UPPER_CHROMATIC,
+       ACC_R_LOWER_CHROMATIC_UPPER_CHROMATIC, ACC_R_UPPER_CHROMATIC_LOWER_CHROMATIC, ACC_NRECIPES };
+/* The recipe's notes before `target`, in order, into out[2]; returns how many (1 or 2), or 0 when the scale gives
+ * no neighbour it needs. */
+int acc_recipe(int recipe, int target, uint16_t scale, int *out);
+/* Whether the chromatic setting lets the recipe be used toward `target` in h. */
+int acc_recipe_allowed(int recipe, int chroma, int target, const acc_harmony_t *h);
 
 #endif

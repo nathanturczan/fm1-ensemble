@@ -8,6 +8,7 @@
 #include "fastmath.h"
 #include "sa/sa_synth.h"
 #include "accomp/accomp.h"
+#include "clock.h"
 
 /* ------------------------------------------------------- harmonic state --- */
 /* Control changes on MIDI channel 16 (docs/PROTOCOL.md): eight values, then a commit carrying their checksum.
@@ -188,7 +189,7 @@ enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_N };
 static const char *const SRC_NAME[SRC_N] = {"SCALE", "CHORD"};
 static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "STACK WHITE"};
 
-#define SET_MAGIC 0x454E5334u            /* "ENS4" */
+#define SET_MAGIC 0x454E5335u            /* "ENS5" */
 typedef struct {
     uint32_t magic;
     int8_t octave;                       /* -2 .. +2 */
@@ -205,7 +206,11 @@ typedef struct {
     uint8_t acc_style;                   /* the accompaniment's style (SEQ) */
     uint8_t acc_pat;                     /* its chord pattern: 0 the style's own (SEQ's page, K1) */
     uint8_t acc_level;                   /* its level beside the player's, 0..127, 100 as made (PLAY held, K1) */
-    uint8_t rsv[2];
+    uint8_t acc_bass;                    /* its bass line: 0 the style's own (SEQ's page, K2) */
+    uint8_t acc_chroma;                  /* how chromatic the bass may be: 0 as the style has it, else ACC_CHROMA_* + 1 (K3) */
+    uint8_t acc_bsound, acc_csound;      /* the bass's and the chords' sound: 0 the style's own, else a sound + 1 */
+    uint8_t acc_boct;                    /* the bass's octave, 0..3 (PLAY held, K2): ACC_BASS_LO */
+    uint8_t rsv[1];
 } settings_t;
 static settings_t set;
 static uint8_t set_dirty;
@@ -300,6 +305,8 @@ static int32_t map_note(int32_t note)
         }
     return to_pitch_class(note, pc, to);
 }
+
+static void acc_sounds(uint32_t k);
 
 /* --------------------------------------------------------------- sounds --- */
 /* A DX7-compatible six-operator voice: saadet's FM6 behind sa/sa_synth.h (third_party/saadet-fm6). PRESET picks one
@@ -450,6 +457,11 @@ static void sysex_take(void)             /* main loop */
                 set.sound = 0;
                 sound_load(0);
             }
+            if (set.acc_bsound > NSOUND || set.acc_csound > NSOUND) {   /* a part had a sound of the bank */
+                set.acc_bsound = set.acc_bsound > NSOUND ? 0 : set.acc_bsound;
+                set.acc_csound = set.acc_csound > NSOUND ? 0 : set.acc_csound;
+                acc_sounds(set.acc_style);
+            }
             app_say_fwd("BANK", "REMOVED");
         } else if (bulk) {
             memcpy(bank, sx_buf + 5, sizeof bank);
@@ -582,6 +594,13 @@ static void ev_push(int32_t note, uint32_t vel)   /* main loop */
     ev_w++;
 }
 
+/* ----------------------------------------------------------- the beat --- */
+/* One clock (clock.h) for everything that keeps time: the accompaniment, the arp, PLAY's light (beat_run, below). */
+static clk_t clk;
+static volatile uint32_t clk_beat_at;    /* plat_ms() at the last beat: PLAY's light */
+static uint32_t arp_on_step, arp_off_step;   /* (the tests) */
+static uint8_t acc_running;              /* the accompaniment sounds (below) */
+
 /* ------------------------------------------------------------------ arp --- */
 /* ARP: the held keys' notes one at a time, upward, through one to three octaves, a quarter to a thirty-second each
  * at the host's tempo (ARP held: K1 the rate, K2 the octaves). ARP again latches: the notes go on after the keys
@@ -590,8 +609,9 @@ static void ev_push(int32_t note, uint32_t vel)   /* main loop */
 #define ARP_MAX NKEYS
 static uint8_t arp_list[2][ARP_MAX], arp_len[2];
 static volatile uint8_t arp_cur, arp_on;
-static uint32_t arp_frames, arp_idx, arp_steps;
+static uint32_t arp_idx, arp_steps;
 static int32_t arp_note = -1;
+static uint8_t arp_going;                /* it has notes to play: the beat clock steps it */
 
 static void arp_set(const uint8_t *notes, uint32_t n)   /* main loop: ascending notes */
 {
@@ -612,23 +632,38 @@ static void arp_stop(void)
     }
 }
 
-static void arp_run(uint32_t n)
+/* Before the clock is advanced: 1 when the arp starts now from nothing (with no accompaniment running the clock
+ * then starts with it, so its first note sounds at once). */
+static int arp_ready(void)
 {
-    uint32_t step = (44100u * 600u / (hs_bpm10 ? hs_bpm10 : 1200u)) >> set.arp_rate;   /* frames a step */
-    uint32_t cur = arp_cur, len = arp_len[cur], total = len * set.arp_oct;
-    if (!arp_on || !len) {
+    if (!arp_on || !arp_len[arp_cur]) {
         arp_stop();
-        arp_frames = step;
         arp_idx = 0;
-        return;
+        arp_going = 0;
+        return 0;
     }
-    arp_frames += n;
-    if (arp_note >= 0 && arp_frames >= step / 2u)
+    if (arp_going)
+        return 0;
+    arp_going = 1;
+    return 1;
+}
+
+/* A tick of the beat clock. A step is a quarter (24 ticks) to a thirty-second (3), on the clock's own grid: with the
+ * accompaniment running an arp begun in the middle of a bar waits for the next step of its rate. The rates are
+ * straight ones whatever the style: against a style in triplets (SWING, twelve steps a bar) the arp's eighths and
+ * sixteenths meet the accompaniment on the beats and run straight between them. The note lasts half its step. */
+static void arp_tick(uint32_t t, int acc_stepped)
+{
+    uint32_t step = CLK_PPQ >> set.arp_rate, cur = arp_cur, len = arp_len[cur], total = len * set.arp_oct;
+    if (!arp_going || !len)
+        return;
+    if (arp_note >= 0 && t % step == step / 2u)
         arp_stop();
-    if (arp_frames >= step) {
-        arp_frames -= step;
-        if (arp_frames >= step)
-            arp_frames = 0;
+    if (t % step == 0) {
+        if (acc_stepped)
+            arp_on_step++;
+        else if (acc_running)
+            arp_off_step++;
         arp_stop();
         arp_idx %= total;
         arp_note = arp_list[cur][arp_idx % len] + 12 * (int32_t)(arp_idx / len);
@@ -647,19 +682,32 @@ static void arp_run(uint32_t n)
  * are not mapped (they are made from the harmony) and not sent on. */
 extern const acc_style_t ACC_STYLES[];
 extern const unsigned ACC_NSTYLES;
-extern const char *const ACC_CHORD_PATS[];
-extern const char *const ACC_CHORD_PAT_NAMES[];
+extern const acc_pat_t ACC_CHORD_PATS[];
 extern const unsigned ACC_NCHORD_PATS;
+extern const acc_bass_t ACC_BASSES[];    /* [0] stands for the style's own */
+extern const unsigned ACC_NBASSES;
 /* a style's sounds: the bass and the chords of saadet's voices (sa_synth_rom_name), and the fourth drum */
 static const struct { uint8_t bass, chords, perc; } ACC_SOUND[] = {
     {14, 6, SA_DRUM_TOM}, {2, 0, SA_DRUM_CLAVE}, {2, 10, SA_DRUM_TOM}, {2, 0, SA_DRUM_TOM}};
-static const uint8_t ACC_TRIM[SA_PARTS] = {0, 100, 70, 110, 80, 45, 70};   /* the parts beside each other, % */
+/* The parts beside each other, % of the level set: the bass in front (the FM-1's small speaker gives little of it),
+ * the chords under it, the drums under the kick. By reckoning, not yet by ear. */
+static const uint8_t ACC_TRIM[SA_PARTS] = {0, 125, 60, 105, 75, 40, 60};
+/* The bass's register, by the octave set (settings acc_boct, PLAY held with K2): its bottom note is the lowest of its
+ * pitch class at or above this. saadet's two bass voices (SOLID BASS, SAW BASS) have their carriers at half the
+ * note's frequency: they sound an octave under the note played (no voice here has a transpose; measured: note 48
+ * gives 65.8 Hz). So octave 1, the default, playing 55..66, sounds G2 to F sharp 3 (98 to 185 Hz) on them, which a
+ * small speaker still gives; octave 0 is the octave under (49 to 92 Hz: for a line out), 2 and 3 above. With a
+ * bottom note chosen by a key the bass follows the key instead (acc.bottom_bass). */
+#define ACC_BASS_LO(o) (43u + 12u * (o))
+#define ACC_NBOCT 4u
 static acc_t acc;
 static volatile uint8_t acc_want, acc_style_want, acc_pat_want;   /* main loop: running; the style; the chord pattern */
-static volatile uint8_t acc_bottom_want, acc_bottom_seq;          /* the bottom note chosen: 0 none, else pc + 1 */
-static uint8_t acc_running, acc_style_now = 0xFF, acc_bottom_done, acc_drum[SA_NKIT];
-static uint32_t acc_frames, acc_hs_seq, acc_steps;
-static volatile uint32_t acc_beat_at;    /* plat_ms() at the last beat sounded: PLAY's light */
+static volatile uint8_t acc_bass_want, acc_chroma_want, acc_boct_want;   /* the bass line, the chromatic setting, the octave */
+static volatile uint8_t acc_bottom_want, acc_bottom_seq;          /* the bottom note chosen: 0 none, else the note + 1 */
+static uint32_t acc_bass_ons;            /* bass notes sounded (the tests) */
+static int acc_rise[2], acc_bass_min = 128;   /* (the tests: accchordrise, accbassrise) */
+static uint8_t acc_style_now = 0xFF, acc_bottom_done, acc_drum[SA_NKIT];
+static uint32_t acc_hs_seq, acc_steps;
 
 static void acc_emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_t on)
 {
@@ -667,10 +715,28 @@ static void acc_emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_
     (void)user;
     if (part == ACC_PART_DRUM)
         note = (uint8_t)sa_synth_drum_note(acc_drum[note % SA_NKIT]);
+    if (on && part == ACC_PART_BASS) {
+        acc_bass_ons++;
+        if (note < acc_bass_min)
+            acc_bass_min = note;
+    }
     if (on)
         sa_synth_part_note_on(p, note, vel);
     else
         sa_synth_part_note_off(p, note);
+}
+
+/* A part's sound: one chosen from all the sounds PRESET has (pick: a sound + 1), or the style's own (pick 0). */
+static void part_sound(uint32_t part, uint32_t pick, uint32_t own)   /* main loop */
+{
+    uint8_t v[SA_VCED_LEN];
+    uint32_t k = pick ? pick - 1u : own;
+    if (k < NROM) {
+        sa_synth_part_load_rom(part, k);
+        return;
+    }
+    sa_synth_vced_of_vmem(k + 1u < NSOUND ? &bank[(k - NROM) * SA_VMEM_LEN] : sa_synth_init_vmem(), v);
+    sa_synth_part_load_vced(part, v);
 }
 
 static void acc_sounds(uint32_t k)       /* main loop: style k's voices on the parts (the render takes them up) */
@@ -680,8 +746,8 @@ static void acc_sounds(uint32_t k)       /* main loop: style k's voices on the p
     acc_drum[1] = SA_DRUM_SNARE;
     acc_drum[2] = SA_DRUM_HAT;
     acc_drum[3] = ACC_SOUND[k].perc;
-    sa_synth_part_load_rom(SA_BASS, ACC_SOUND[k].bass);
-    sa_synth_part_load_rom(SA_CHORDS, ACC_SOUND[k].chords);
+    part_sound(SA_BASS, set.acc_bsound, ACC_SOUND[k].bass);
+    part_sound(SA_CHORDS, set.acc_csound, ACC_SOUND[k].chords);
     for (i = 0; i < SA_NKIT; i++)
         sa_synth_part_load_drum(SA_DRUMS + i, acc_drum[i]);
 }
@@ -705,36 +771,47 @@ static void acc_harmony(void)            /* audio interrupt: the ensemble's harm
     acc_hs_seq = hs_seq;
 }
 
-static void acc_run(uint32_t n)          /* audio interrupt */
+/* Before the clock is advanced: what the main loop asked for is taken up. 1 when a bar starts now (PLAY, or
+ * another style while it runs): the clock then starts with it. */
+static int acc_ready(void)               /* audio interrupt */
 {
-    uint32_t want = acc_want, style = acc_style_want % ACC_NSTYLES, step;
+    uint32_t want = acc_want, style = acc_style_want % ACC_NSTYLES, boct = acc_boct_want % ACC_NBOCT, start = 0;
+    const acc_bass_t *bass = acc_bass_want % ACC_NBASSES ? &ACC_BASSES[acc_bass_want % ACC_NBASSES] : 0;
     if (acc_style_now != style) {            /* a style: from its first step */
         if (acc_style_now == 0xFF)
             acc_init(&acc, &ACC_STYLES[style], acc_emit, 0);
         else
             acc_set_style(&acc, &ACC_STYLES[style]);
-        acc.bass_octave = 4;                 /* C3..B3 as played: the bass voices sound an octave under it */
         acc.chord_lo = 55;
         acc.chord_hi = 79;
         acc.change = ACC_CHANGE_BEAT;
         acc_style_now = (uint8_t)style;
         acc_harmony();
-        acc_frames = 0xFFFFFFFFu;
+        start = acc_running;
     }
-    acc.chord_pat = ACC_CHORD_PATS[acc_pat_want % ACC_NCHORD_PATS];
+    acc.chord_pat = &ACC_CHORD_PATS[acc_pat_want % ACC_NCHORD_PATS];
+    if (acc.bass != bass) {
+        acc.bass = bass;
+        acc.walk_dirty = 1;
+    }
+    acc.chroma = acc_chroma_want ? (uint8_t)((acc_chroma_want - 1u) % 3u) : acc.style->chroma;
+    acc.bass_lo = (uint8_t)ACC_BASS_LO(boct);
+    acc.bottom_bass = (int8_t)(12 * ((int32_t)boct - 1));   /* by a key: the key's own note at octave 1 (as the
+                                                             * bass voices sound, an octave under the chord's bottom) */
     if (!want) {
         if (acc_running) {
             acc_stop(&acc);
             acc_running = 0;
         }
-        return;
+        return 0;
     }
     if (!acc_running) {                      /* PLAY: the bar starts now */
         acc_running = 1;
         acc_harmony();
         acc.has_pending = 0;
         acc.now = acc.pending;
-        acc_frames = 0xFFFFFFFFu;
+        acc_seed(&acc, clk.acc ^ plat_ms() ^ 0x9E3779B9u);   /* the walking bass: another line each time */
+        start = 1;
     }
     if (acc_hs_seq != hs_seq)
         acc_harmony();
@@ -742,20 +819,31 @@ static void acc_run(uint32_t n)          /* audio interrupt */
         acc_bottom_done = acc_bottom_seq;
         acc_set_bottom(&acc, (int)acc_bottom_want - 1);
     }
-    step = 44100u * 600u / (hs_bpm10 ? hs_bpm10 : 1200u) / acc.style->steps_per_beat;   /* frames a step */
-    if (acc_frames == 0xFFFFFFFFu)
-        acc_frames = step;
-    else
-        acc_frames += n;
-    if (acc_frames >= step) {
-        acc_frames -= step;
-        if (acc_frames >= step)
-            acc_frames = 0;
-        if (acc.step % acc.style->steps_per_beat == 0)
-            acc_beat_at = plat_ms();
-        acc_step(&acc);
-        acc_steps++;
-    }
+    return (int)start;
+}
+
+static int acc_tick(uint32_t t)          /* audio interrupt, a tick of the beat clock: 1 when a step sounded */
+{
+    if (!acc_running || t % (CLK_PPQ / acc.style->steps_per_beat))
+        return 0;
+    acc_step(&acc);
+    acc_steps++;
+    return 1;
+}
+
+/* The beat: the clock is advanced by a block of audio, and what steps from it is stepped. Tick 0 is a bar's first:
+ * PLAY (or another style) starts the clock, and so does the arp when it starts with no accompaniment running. */
+static void beat_run(uint32_t n)         /* audio interrupt */
+{
+    uint32_t t;
+    int start = acc_ready(), arp = arp_ready();
+    if (start || (arp && !acc_running))
+        clk_start(&clk);
+    if (!clk_advance(&clk, n, hs_bpm10 ? hs_bpm10 : 1200u, &t))
+        return;
+    if (t % CLK_PPQ == 0)
+        clk_beat_at = plat_ms();
+    arp_tick(t, acc_tick(t));
 }
 
 static void midi_in(void)                /* audio interrupt */
@@ -806,8 +894,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         memset(snd_gate, 0, sizeof snd_gate);
     }
     midi_in();
-    arp_run(n);
-    acc_run(n);
+    beat_run(n);
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     sa_synth_render_mono(snd_mono, n);
@@ -845,6 +932,11 @@ static void settings_defaults(void)
     set.acc_style = 0;
     set.acc_pat = 0;
     set.acc_level = 100;
+    set.acc_bass = 0;
+    set.acc_chroma = 0;
+    set.acc_bsound = set.acc_csound = 0;
+    set.acc_boct = 1;
+    set.rsv[0] = 0;
 }
 
 void app_init(void)
@@ -856,15 +948,24 @@ void app_init(void)
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || set.magic != SET_MAGIC
         || set.octave < -2 || set.octave > 2 || set.source >= SRC_N || set.fix >= FIX_N || set.interrupt > 1u
         || set.ble_off > 1u || set.chord_name > 1u || set.arp_rate > 3u || set.arp_oct < 1u || set.arp_oct > 3u || set.mono > 1u || set.glide > 99u
-        || set.acc_style >= ACC_NSTYLES || set.acc_pat >= ACC_NCHORD_PATS || set.acc_level > 127u)
+        || set.acc_style >= ACC_NSTYLES || set.acc_pat >= ACC_NCHORD_PATS || set.acc_level > 127u
+        || set.acc_bass >= ACC_NBASSES || set.acc_chroma > 3u || set.acc_boct >= ACC_NBOCT)
         settings_defaults();
     bank_have = plat_store_load(OBJ_BANK_A, bank, 2048) == 2048 && plat_store_load(OBJ_BANK_B, bank + 2048, 2048) == 2048;
     if (set.sound >= NSOUND)
         set.sound = 0;
     sound_load(set.sound);
     voice_mode();
+    if (set.acc_bsound > NSOUND)
+        set.acc_bsound = 0;
+    if (set.acc_csound > NSOUND)
+        set.acc_csound = 0;
+    clk_start(&clk);
     acc_style_want = set.acc_style;
     acc_pat_want = set.acc_pat;
+    acc_bass_want = set.acc_bass;
+    acc_chroma_want = set.acc_chroma;
+    acc_boct_want = set.acc_boct;
     acc_sounds(set.acc_style);
     acc_levels();
 }
@@ -913,6 +1014,7 @@ static struct {
     uint8_t arp_latch;
     uint8_t arp_held, arp_used;          /* ARP is down; a knob was turned under it (so letting go changes nothing) */
     uint8_t play_held, play_used;        /* PLAY the same: K1 under it is the accompaniment's level */
+    uint8_t acc_part;                    /* SEQ's page: the part PRESET sets the sound of there, 0 the bass, 1 the chords */
     int8_t bottom_key;                   /* the key that chose the bottom note, or -1 */
     uint32_t alive, alive_at;            /* hs_alive as last seen, and when it last moved */
     uint8_t lost;                        /* a host was there and has sent nothing for HOST_LOST_MS */
@@ -1256,7 +1358,6 @@ static void lights(uint32_t btn, uint32_t keys)
         | (ui.page == PG_ROOMS ? 1u << B_SEL : 0u) | (ui.page == PG_ENV ? 1u << B_ENV : 0u)
         | (ui.page == PG_LFO ? 1u << B_LFO : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u)
         | (ui.page == PG_STYLES ? 1u << B_SEQ : 0u) | (acc_want ? 1u << B_PLAY : 0u);
-    uint32_t beat_ms = 600000u / (hs_bpm10 ? hs_bpm10 : 1200u);
     uint32_t stack = set.fix == FIX_STACK || set.fix == FIX_STACK_WHITE;
     uint32_t root = set.source == SRC_CHORD && hs_chord ? hs_croot : hs_sroot;
     for (k = 0; k < NKEYS; k++) {
@@ -1291,7 +1392,7 @@ static void lights(uint32_t btn, uint32_t keys)
                 mid &= ~(1u << k);
         }
     /* PLAY's green light at the tempo: the accompaniment's own beats while it runs, else free-running */
-    if (acc_want ? plat_ms() - acc_beat_at < 60u : plat_ms() % beat_ms < 60u)
+    if (plat_ms() - clk_beat_at < 60u)
         lit |= LED_PLAY_GREEN;
     plat_lights(lit, keys, 0, dim, 2);       /* the higher glow: the scale's keys read beside the chord's */
     plat_lights_mid(0, mid);
@@ -1302,6 +1403,25 @@ static void step_setting(uint8_t *v, int32_t e, uint32_t n, const char *what, co
     *v = (uint8_t)(((int32_t)*v + (e > 0 ? 1 : (int32_t)n - 1)) % (int32_t)n);
     changed();
     app_say(what, names[*v]);
+}
+
+static const char *const ACC_CHROMA_NAME[4] = {"STYLE'S OWN", "OFF", "LIGHT", "FULL"};
+
+static int acc_bass_fits(uint32_t style)   /* the bass line chosen goes on that style (else the style's own plays) */
+{
+    const acc_bass_t *b = &ACC_BASSES[set.acc_bass % ACC_NBASSES];
+    return !set.acc_bass || b->walk || acc_fit(&ACC_STYLES[style % ACC_NSTYLES], b->steps_per_beat);
+}
+
+static int acc_pat_fits(uint32_t style)
+{
+    return !set.acc_pat || acc_fit(&ACC_STYLES[style % ACC_NSTYLES], ACC_CHORD_PATS[set.acc_pat % ACC_NCHORD_PATS].steps_per_beat);
+}
+
+static void acc_sound_name(uint32_t chords, char *name)   /* 11 bytes: the bass's sound, or the chords' */
+{
+    uint32_t pick = chords ? set.acc_csound : set.acc_bsound;
+    sound_name(pick ? pick - 1u : chords ? ACC_SOUND[set.acc_style].chords : ACC_SOUND[set.acc_style].bass, name);
 }
 
 static void style_take(uint32_t k)       /* the accompaniment's style: its sounds, and from its first step */
@@ -1352,13 +1472,15 @@ static void input(void)
             m = map_note(key_in(k));
             if (m < 0)
                 m = key_in(k);
+            m = clamp(m - 12 * set.octave, 0, 126);   /* in the key's own register whatever the octave set: of
+                                                       * two keys the higher gives the higher bottom note */
             if (ui.bottom_key == (int32_t)k) {
                 ui.bottom_key = -1;
                 acc_bottom_want = 0;
                 app_say("BOTTOM", "ROOT");
             } else {
                 ui.bottom_key = (int8_t)k;
-                acc_bottom_want = (uint8_t)((uint32_t)m % 12u + 1u);
+                acc_bottom_want = (uint8_t)(m + 1);
                 app_say("BOTTOM", PC_NAME[(uint32_t)m % 12u]);
             }
             acc_bottom_seq++;
@@ -1508,11 +1630,40 @@ static void input(void)
             changed();
             int_text(set.acc_level, t);
             app_say("BACKING LEVEL", t);
+        } else if (ui.play_held && k == EN_K2) {   /* PLAY held, K2: the bass's octave */
+            static const char *const OCT[ACC_NBOCT] = {"LOW", "MIDDLE", "HIGH", "HIGHEST"};
+            ui.play_used = 1;
+            set.acc_boct = (uint8_t)clamp((int32_t)set.acc_boct + (e > 0 ? 1 : -1), 0, (int32_t)ACC_NBOCT - 1);
+            acc_boct_want = set.acc_boct;
+            changed();
+            app_say("BASS OCTAVE", OCT[set.acc_boct]);
         } else if (ui.page == PG_STYLES && k == EN_K1) {   /* the styles' page, K1: the chord pattern */
             set.acc_pat = (uint8_t)((set.acc_pat + (e > 0 ? 1u : ACC_NCHORD_PATS - 1u)) % ACC_NCHORD_PATS);
             acc_pat_want = set.acc_pat;
             changed();
-            app_say("CHORDS", ACC_CHORD_PAT_NAMES[set.acc_pat]);
+            app_say("CHORDS", ACC_CHORD_PATS[set.acc_pat].name);
+        } else if (ui.page == PG_STYLES && k == EN_K2) {   /* K2: the bass line */
+            set.acc_bass = (uint8_t)((set.acc_bass + (e > 0 ? 1u : ACC_NBASSES - 1u)) % ACC_NBASSES);
+            acc_bass_want = set.acc_bass;
+            changed();
+            app_say(acc_bass_fits(ui.pick) ? "BASS" : "BASS: NO FIT", ACC_BASSES[set.acc_bass].name);
+        } else if (ui.page == PG_STYLES && k == EN_K3) {   /* K3: how chromatic the bass may be */
+            set.acc_chroma = (uint8_t)((set.acc_chroma + (e > 0 ? 1u : 3u)) % 4u);
+            acc_chroma_want = set.acc_chroma;
+            changed();
+            app_say("CHROMATIC", ACC_CHROMA_NAME[set.acc_chroma]);
+        } else if (ui.page == PG_STYLES && k == EN_K4) {   /* K4: the part PRESET sets the sound of */
+            ui.acc_part = (uint8_t)!ui.acc_part;
+            ui.redraw = 1;
+            app_say("PRESET SETS", ui.acc_part ? "CHORD SOUND" : "BASS SOUND");
+        } else if (ui.page == PG_STYLES && k == EN_PRESET) {   /* PRESET there: that part's sound (the player's stays) */
+            uint8_t *v = ui.acc_part ? &set.acc_csound : &set.acc_bsound;
+            char name[11];
+            *v = (uint8_t)((*v + (e > 0 ? 1u : NSOUND)) % (NSOUND + 1u));
+            acc_sounds(set.acc_style);
+            changed();
+            acc_sound_name(ui.acc_part, name);
+            app_say(ui.acc_part ? (*v ? "CHORD SOUND" : "CHORD SOUND: STYLE'S") : *v ? "BASS SOUND" : "BASS SOUND: STYLE'S", name);
         } else if (ui.arp_held && (k == EN_K1 || k == EN_K2)) {
             static const char *const RATE[4] = {"1/4", "1/8", "1/16", "1/32"};
             ui.arp_used = 1;
@@ -1612,21 +1763,48 @@ static void draw(void)
     cv_blit(0, 0);
     cv_begin(240, 132, C_BLACK);
     if (ui.page == PG_STYLES) {          /* the accompaniment's styles: SELECT moves, SEQ takes, HOME leaves */
-        uint32_t r;
-        for (r = 0; r < ACC_NSTYLES && r < 4u; r++) {
-            uint32_t k = ACC_NSTYLES <= 4u || ui.pick < 2u ? r : ui.pick - 2u + r >= ACC_NSTYLES ? ACC_NSTYLES - 4u + r : ui.pick - 2u + r;
-            int32_t y = 4 + (int32_t)r * 20;
-            if (k == ui.pick)
-                cv_rect(4, y - 2, 232, 20, C_WHITE);
-            cv_text(10, y, &FONT_B, ACC_STYLES[k].name, k == ui.pick ? C_BLACK : C_WHITE);
-            if (k == set.acc_style)
-                cv_text(206, y + 2, &FONT_XS, "NOW", k == ui.pick ? C_BLACK : C_GRAY);
-        }
-        cv_text(10, 88, &FONT_XS, "K1", C_DIM);
-        cv_text(28, 88, &FONT_XS, "CHORDS", C_GRAY);
-        cv_text(78, 88, &FONT_XS, ACC_CHORD_PAT_NAMES[set.acc_pat], C_WHITE);
-        cv_text(10, 103, &FONT_XS, "PLAY starts and stops   PLAY + K1 level", C_GRAY);
-        cv_text(10, 118, &FONT_XS, "SELECT turn   SEQ take   HOME back", C_GRAY);
+        /* the style under SELECT in a bar across the top (its place in the list, and NOW on the one playing); then
+         * what K1 to K4 and PRESET set there, a line each; then the two sounds, the one PRESET sets marked */
+        static const char *const OCT[ACC_NBOCT] = {"LOW", "MID", "HIGH", "TOP"};
+        char name[11], t[8];
+        int fits = acc_bass_fits(ui.pick), pfits = acc_pat_fits(ui.pick);
+        uint8_t ch = set.acc_chroma ? (uint8_t)(set.acc_chroma - 1u) : ACC_STYLES[ui.pick % ACC_NSTYLES].chroma;
+        cv_rect(4, 1, 232, 20, C_WHITE);
+        cv_text(10, 3, &FONT_B, ACC_STYLES[ui.pick % ACC_NSTYLES].name, C_BLACK);
+        t[0] = (char)('1' + ui.pick % 9u);
+        t[1] = '/';
+        t[2] = (char)('0' + ACC_NSTYLES % 10u);
+        t[3] = 0;
+        cv_text(ui.pick == set.acc_style ? 180 : 210, 6, &FONT_XS, t, C_BLACK);
+        if (ui.pick == set.acc_style)
+            cv_text(206, 6, &FONT_XS, "NOW", C_BLACK);
+        cv_text(10, 25, &FONT_XS, "K1", C_DIM);
+        cv_text(28, 25, &FONT_XS, "CHORDS", C_GRAY);
+        cv_text(84, 25, &FONT_XS, pfits ? ACC_CHORD_PATS[set.acc_pat].name : "(NO FIT) STYLE'S OWN", pfits ? C_WHITE : C_GRAY);
+        cv_text(10, 38, &FONT_XS, "K2", C_DIM);
+        cv_text(28, 38, &FONT_XS, "BASS", C_GRAY);
+        cv_text(84, 38, &FONT_XS, fits ? ACC_BASSES[set.acc_bass].name : "(NO FIT) STYLE'S OWN", fits ? C_WHITE : C_GRAY);
+        cv_text(10, 51, &FONT_XS, "K3", C_DIM);
+        cv_text(28, 51, &FONT_XS, "CHROMA", C_GRAY);
+        cv_text(84, 51, &FONT_XS, ACC_CHROMA_NAME[ch + 1u], C_WHITE);
+        if (!set.acc_chroma)
+            cv_text(124, 51, &FONT_XS, "(STYLE'S)", C_GRAY);
+        cv_text(10, 64, &FONT_XS, "K4", C_DIM);
+        cv_text(28, 64, &FONT_XS, "PRESET SETS THE", C_GRAY);
+        cv_text(138, 64, &FONT_XS, ui.acc_part ? "CHORD SOUND" : "BASS SOUND", C_WHITE);
+        acc_sound_name(0, name);
+        cv_text(10, 79, &FONT_XS, ui.acc_part ? " " : ">", C_WHITE);
+        cv_text(20, 79, &FONT_XS, "BASS", C_GRAY);
+        cv_text(64, 79, &FONT_XS, name, ui.acc_part ? C_GRAY : C_WHITE);
+        cv_text(138, 79, &FONT_XS, set.acc_bsound ? "" : "(STYLE'S)", C_GRAY);
+        cv_text(200, 79, &FONT_XS, OCT[set.acc_boct % ACC_NBOCT], C_GRAY);
+        acc_sound_name(1, name);
+        cv_text(10, 92, &FONT_XS, ui.acc_part ? ">" : " ", C_WHITE);
+        cv_text(20, 92, &FONT_XS, "CHORD", C_GRAY);
+        cv_text(64, 92, &FONT_XS, name, ui.acc_part ? C_WHITE : C_GRAY);
+        cv_text(138, 92, &FONT_XS, set.acc_csound ? "" : "(STYLE'S)", C_GRAY);
+        cv_text(10, 107, &FONT_XS, "PLAY+K1 level  PLAY+K2 bass octave", C_GRAY);
+        cv_text(10, 119, &FONT_XS, "SELECT style   SEQ take   HOME back", C_GRAY);
     } else if (ui.page >= PG_ENV) {      /* a page of the voice: K1 to K4 over their four values */
         uint32_t j;
         char name[11];
@@ -1974,7 +2152,43 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "accbass"))
         *got = acc.last_bass;            /* the last bass note */
     else if (!strcmp(what, "accbottom"))
-        *got = (int)acc_bottom_want - 1; /* the bottom note chosen (a pitch class), or -1 */
+        *got = acc_bottom_want ? ((int)acc_bottom_want - 1) % 12 : -1;   /* the bottom note chosen (its pitch class), or -1 */
+    else if (!strcmp(what, "accbottomnote"))
+        *got = (int)acc_bottom_want - 1; /* the same as a note */
+    else if (!strcmp(what, "bassline"))
+        *got = set.acc_bass;
+    else if (!strcmp(what, "bassfits"))
+        *got = acc_bass_fits(set.acc_style);
+    else if (!strcmp(what, "chroma"))
+        *got = set.acc_chroma;
+    else if (!strcmp(what, "accpart"))
+        *got = ui.acc_part;
+    else if (!strcmp(what, "basssound"))
+        *got = set.acc_bsound;
+    else if (!strcmp(what, "chordsound"))
+        *got = set.acc_csound;
+    else if (!strcmp(what, "bassoct"))
+        *got = set.acc_boct;
+    else if (!strcmp(what, "accbasses"))
+        *got = (int)acc_bass_ons;        /* bass notes sounded so far */
+    else if (!strcmp(what, "accwalk"))   /* the walking bass plays: it is chosen and the last note is one it planned */
+        *got = acc.bass && acc.bass->walk && acc.last_bass >= 0;
+    else if (!strcmp(what, "arplocked"))  /* arp notes began on the accompaniment's steps, and none between them */
+        *got = arp_on_step > 0 && arp_off_step == 0;
+    else if (!strcmp(what, "arponstep"))
+        *got = (int)arp_on_step;
+    else if (!strcmp(what, "accbassin"))  /* the last bass note is in the scale or the chord */
+        *got = acc.last_bass >= 0 && ((hs_scale | hs_chord) >> (acc.last_bass % 12) & 1u);
+    else if (!strcmp(what, "accrise0"))   /* the two marks below start over */
+        *got = acc_rise[0] = acc_rise[1] = 0, acc_bass_min = 128;
+    else if (!strcmp(what, "accchordrise") || !strcmp(what, "accbassrise")) {
+        /* the chord's lowest note (the lowest bass note since this was last asked) is no lower than the time before */
+        int w = what[3] == 'b', now = w ? acc_bass_min : acc.chord_n ? acc.chord_notes[0] : -1;
+        *got = now >= acc_rise[w];
+        acc_rise[w] = now;
+        if (w)
+            acc_bass_min = 128;
+    }
     else if (!strcmp(what, "accheld")) {  /* the engine's own notes sounding: the chord's and the bass */
         for (*got = acc.bass_note >= 0, i = 0; i < ACC_MAX_CHORD; i++)
             *got += acc.chord_on >> i & 1u;

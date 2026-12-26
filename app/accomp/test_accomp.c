@@ -17,12 +17,25 @@ static int fails;
     } while (0)
 
 /* the scaffold's example: an eight-step bar, two steps a beat */
-static const acc_step_t BASIC_BASS[8] = {
-    {ACC_CHORD, 0, 2, 100}, {ACC_REST, 0, 0, 0}, {ACC_CHORD, 2, 2, 90}, {ACC_REST, 0, 0, 0},
-    {ACC_CHORD, 1, 2, 95}, {ACC_REST, 0, 0, 0}, {ACC_APPROACH, -1, 2, 85}, {ACC_REST, 0, 0, 0}};
-static const acc_style_t BASIC = {"BASIC", 8, 2, BASIC_BASS, "00100010", 1, {"10001000", "00100010", "11111111", 0},
+static const acc_role_t BASIC_ROLES[4] = {{ACC_CHORD, 0, 0}, {ACC_CHORD, 2, 0}, {ACC_CHORD, 1, 0}, {ACC_APPROACH, -1, 0}};
+static const acc_bass_t BASIC_BASS = {"BASIC", 2, "20101010", BASIC_ROLES, 4, 0, 0};
+static const acc_style_t BASIC = {"BASIC", 8, 2, &BASIC_BASS, "00100010", 1, {"10001000", "00100010", "11111111", 0},
                                   ACC_CHROMA_OFF};
-static const acc_style_t HELD = {"HELD", 8, 2, BASIC_BASS, "10000000", 0, {0, 0, 0, 0}, ACC_CHROMA_OFF};
+static const acc_style_t HELD = {"HELD", 8, 2, &BASIC_BASS, "10000000", 0, {0, 0, 0, 0}, ACC_CHROMA_OFF};
+/* a bar of four beats in sixteenths, a bass of four hits a bar against five roles; one in triplets */
+static const acc_role_t FIVE[5] = {{ACC_CHORD, 0, 0}, {ACC_CHORD, 1, 0}, {ACC_CHORD, 2, 0}, {ACC_CHORD, 1, 0}, {ACC_SCALE, 1, 0}};
+static const acc_bass_t FIVE_BASS = {"FIVE", 1, "1111", FIVE, 5, 0, 0};
+static const acc_bass_t ROOTS = {"ROOTS", 4, "2000100010001000", BASIC_ROLES, 1, 0, 0};
+static const acc_style_t SIXTEEN = {"SIXTEEN", 16, 4, &ROOTS, "1000000000000000", 0, {"100", 0, 0, 0}, ACC_CHROMA_OFF};
+static const acc_bass_t TRIP_ROOTS = {"TRIP", 3, "200100100100", BASIC_ROLES, 1, 0, 0};
+static const acc_style_t TRIPLETS = {"TRIPLETS", 12, 3, &TRIP_ROOTS, "100000000000", 0, {0, 0, 0, 0}, ACC_CHROMA_OFF};
+static const acc_bass_t WALK = {"WALK", 0, 0, 0, 0, 0, 1};
+static const acc_pat_t PAT8 = {"8", 2, "10000000"}, PAT16 = {"16", 4, "1001001000101000"}, PAT3 = {"3", 3, "100"},
+                       PATB = {"B", 1, "01"};
+extern const acc_bass_t ACC_BASSES[];
+extern const unsigned ACC_NBASSES;
+extern const acc_pat_t ACC_CHORD_PATS[];
+extern const unsigned ACC_NCHORD_PATS;
 
 #define C_DIATONIC 0xAB5u
 static const acc_harmony_t C_MAJ = {C_DIATONIC, 0, 0x091u, 0, ACC_NO_BASS};      /* C E G */
@@ -65,6 +78,8 @@ static int held(int part, int note)   /* is the note sounding at the end of the 
         }
     return note < 0 ? n : one;
 }
+
+static int mod12i(int n) { return ((n % 12) + 12) % 12; }
 
 int main(void)
 {
@@ -165,7 +180,7 @@ int main(void)
     acc_set_harmony(&a, &C_MAJ, 0);
     acc_step(&a);
     CHECK("no choice: C", bass_on_at(0), 36);
-    acc_set_bottom(&a, 4);
+    acc_set_bottom(&a, 52);
     CHECK("E is a chord tone: kept by position", a.bottom, ACC_BOTTOM_TONE);
     for (i = 1; i < 8; i++)
         acc_step(&a);
@@ -179,7 +194,7 @@ int main(void)
     acc_step(&a);
     CHECK("F: the third, A, on the bottom", bass_on_at(8), 45);
     CHECK("the bottom note in F", acc_bottom_pc(&a, &F_MAJ), 9);
-    acc_set_bottom(&a, 2);
+    acc_set_bottom(&a, 50);
     CHECK("D is not in F: kept as itself", a.bottom, ACC_BOTTOM_PC);
     for (i = 1; i < 8; i++)
         acc_step(&a);
@@ -212,42 +227,271 @@ int main(void)
     acc_stop(&a);
     CHECK("released", held(ACC_PART_CHORD, -1), 0);
 
-    /* a chord pattern in place of the style's, when it fits the bar */
+    /* a chord pattern in place of the style's, when its grid fits the style's (acc_fit) */
     nlog = 0;
     acc_init(&a, &BASIC, emit, 0);
     acc_set_harmony(&a, &C_MAJ, 0);
-    a.chord_pat = "10000000";
+    a.chord_pat = &PAT8;
     acc_step(&a);
     CHECK("the other pattern: a chord on the first step", held(ACC_PART_CHORD, -1), 3);
     acc_stop(&a);
     nlog = 0;
-    a.chord_pat = "1000";                /* (not the bar's length: the style's own) */
+    a.chord_pat = &PAT3;                 /* (triplets on a grid of two: the style's own) */
     acc_step(&a);
     CHECK("a pattern that does not fit is not used", held(ACC_PART_CHORD, -1), 0);
     acc_stop(&a);
+    nlog = 0;
+    a.chord_pat = &PAT16;                /* (sixteenths on eighths: read step for step) */
+    for (i = 0; i < 4; i++)
+        acc_step(&a);
+    CHECK("sixteenths read as eighths: hits on steps 0 and 3", on_at(ACC_PART_CHORD, 3) >= 0, 1);
+    acc_stop(&a);
+    CHECK("the same grid", acc_fit(&BASIC, 2), 1);
+    CHECK("beats on eighths", acc_fit(&BASIC, 1), 2);
+    CHECK("sixteenths on eighths: step for step", acc_fit(&BASIC, 4), 1);
+    CHECK("triplets on eighths", acc_fit(&BASIC, 3), 0);
+    CHECK("beats on triplets", acc_fit(&TRIPLETS, 1), 3);
+    CHECK("eighths on triplets", acc_fit(&TRIPLETS, 2), 0);
+    CHECK("eighths on sixteenths", acc_fit(&SIXTEEN, 2), 2);
+    /* written in beats ("01": beats 2 and 4) on sixteenths: a chord on steps 4 and 12 only */
+    nlog = 0;
+    acc_init(&a, &SIXTEEN, emit, 0);
+    acc_set_harmony(&a, &C_MAJ, 0);
+    a.chord_pat = &PATB;
+    for (i = 0; i < 16; i++) {
+        int before = nlog, struck = 0, j;
+        acc_step(&a);
+        for (j = before; j < nlog; j++)
+            struck |= log_[j].part == ACC_PART_CHORD && log_[j].on;
+        CHECK("beats 2 and 4", struck, i == 4 || i == 12);
+    }
+    acc_stop(&a);
 
-    /* every style: its rows are as long as its bar, and two bars of it leave nothing sounding after stop */
+    /* the rows go round at their own lengths: a drum row of three steps under a bar of sixteen hits on every third
+     * step, across the bar line */
+    nlog = 0;
+    acc_init(&a, &SIXTEEN, emit, 0);
+    acc_set_harmony(&a, &C_MAJ, 0);
+    for (i = 0; i < 32; i++) {
+        int before = nlog, struck = 0, j;
+        acc_step(&a);
+        for (j = before; j < nlog; j++)
+            struck |= log_[j].part == ACC_PART_DRUM && log_[j].on;
+        CHECK("a row of three", struck, i % 3 == 0);
+    }
+    acc_stop(&a);
+
+    /* rhythm and roles apart: four hits a bar against five roles drift, and meet again after five bars */
+    nlog = 0;
+    acc_init(&a, &SIXTEEN, emit, 0);
+    acc_set_harmony(&a, &C_MAJ, 0);
+    a.bass = &FIVE_BASS;
+    for (i = 0; i < 16 * 6; i++)
+        acc_step(&a);
+    {
+        static const int WANT[5] = {36, 40, 43, 40, 38};
+        for (i = 0; i < 24; i++)
+            CHECK("five roles round four beats", bass_on_at(i), WANT[i % 5]);
+        CHECK("bar 2 starts on the fifth role", bass_on_at(4), 38);
+        CHECK("bar 6 starts on the first again", bass_on_at(20), 36);
+    }
+    acc_stop(&a);
+
+    /* the approach recipes, each against a target of G (55) in C diatonic */
+    {
+        static const int WANT[ACC_NRECIPES][3] = {
+            {1, 54, 0}, {1, 56, 0}, {1, 50, 0}, {1, 62, 0}, {1, 53, 0}, {1, 57, 0}, {2, 53, 54}, {2, 57, 56},
+            {2, 54, 57}, {2, 57, 54}, {2, 53, 56}, {2, 54, 56}, {2, 56, 54}};
+        /* which the chromatic setting lets through: off, light, full */
+        static const char GATE[3][ACC_NRECIPES + 1] = {"0011110000000", "1011111011000", "1111111111111"};
+        int r, c, out[2];
+        for (r = 0; r < ACC_NRECIPES; r++) {
+            out[0] = out[1] = 0;
+            CHECK("recipe: how many notes", acc_recipe(r, 55, C_DIATONIC, out), WANT[r][0]);
+            CHECK("recipe: first note", out[0], WANT[r][1]);
+            if (WANT[r][0] == 2)
+                CHECK("recipe: second note", out[1], WANT[r][2]);
+            for (c = 0; c < 3; c++)
+                CHECK("recipe: the chromatic gate", acc_recipe_allowed(r, c, 55, &C_MAJ), GATE[c][r] == '1');
+        }
+        /* the dominant approach to B is F sharp, outside C diatonic: not with the setting off or light */
+        CHECK("dominant outside the scale: off", acc_recipe_allowed(ACC_R_LOWER_DOMINANT, ACC_CHROMA_OFF, 59, &C_MAJ), 0);
+        CHECK("dominant outside the scale: full", acc_recipe_allowed(ACC_R_LOWER_DOMINANT, ACC_CHROMA_FULL, 59, &C_MAJ), 1);
+        CHECK("a scale neighbour with no scale", acc_recipe(ACC_R_LOWER_SCALAR, 55, 0, out), 0);
+    }
+
+    /* WALK: a note a beat; every bar starts on the bottom note; with the chromatic setting off every note is in the
+     * scale or the chord; no note is played twice running; the same seed gives the same line, another seed another */
+    {
+        int seed, first[64], same = 1, differ = 0;
+        for (seed = 1; seed <= 3; seed++) {
+            int bad = 0, rep = 0, nb = 0, wrong_start = 0, lo = 127, hi = 0;
+            nlog = 0;
+            acc_init(&a, &SIXTEEN, emit, 0);
+            acc_seed(&a, (uint32_t)(seed == 3 ? 1 : seed));
+            a.bass = &WALK;
+            a.chroma = ACC_CHROMA_OFF;
+            acc_set_harmony(&a, &C_MAJ, 0);
+            for (i = 0; i < 16 * 8; i++) {
+                if (i == 16 * 4)
+                    acc_set_harmony(&a, &A_MIN, 0);
+                acc_step(&a);
+            }
+            for (i = 0; i < nlog; i++)
+                if (log_[i].part == ACC_PART_BASS && log_[i].on) {
+                    int note = log_[i].note, bar = nb / 4;
+                    if (!((C_DIATONIC | 0x091u | 0x211u) >> (note % 12) & 1u))
+                        bad++;
+                    if (nb && note == first[63])
+                        rep++;
+                    if (nb % 4 == 0 && note % 12 != (bar < 4 ? 0 : 9))
+                        wrong_start++;
+                    if (nb < 32) {
+                        if (seed == 1)
+                            first[nb] = note;
+                        else if (seed == 2)
+                            differ |= first[nb] != note;
+                        else
+                            same &= first[nb] == note;
+                    }
+                    first[63] = note;
+                    lo = note < lo ? note : lo;
+                    hi = note > hi ? note : hi;
+                    nb++;
+                }
+            CHECK("walk: a note a beat", nb, 32);
+            CHECK("walk: in the scale or the chord", bad, 0);
+            CHECK("walk: no note twice running", rep, 0);
+            CHECK("walk: each bar starts on the bottom note", wrong_start, 0);
+            CHECK("walk: stays in its register", lo >= 24 && hi <= 60, 1);
+            acc_stop(&a);
+            CHECK("walk: released", held(ACC_PART_BASS, -1), 0);
+        }
+        CHECK("walk: the same seed, the same line", same, 1);
+        CHECK("walk: another seed, another line", differ, 1);
+    }
+    /* WALK with the setting full: the note before each bar's first is one of the recipes' last notes (a semitone
+     * or a scale step from it, or the dominant approach) */
+    nlog = 0;
+    acc_init(&a, &SIXTEEN, emit, 0);
+    acc_seed(&a, 7);
+    a.bass = &WALK;
+    a.chroma = ACC_CHROMA_FULL;
+    acc_set_harmony(&a, &C_MAJ, 0);
+    for (i = 0; i < 16 * 8; i++)
+        acc_step(&a);
+    for (i = 4; i < 32; i += 4) {
+        int d = bass_on_at(i) - bass_on_at(i - 1);
+        CHECK("walk: an approach into the bar", d == 1 || d == -1 || d == 2 || d == -2 || d == 5 || d == -7, 1);
+    }
+    acc_stop(&a);
+    /* WALK when the next harmony is known: the bar's last note approaches the next bottom note (G), not this one */
+    nlog = 0;
+    acc_init(&a, &SIXTEEN, emit, 0);
+    acc_seed(&a, 3);
+    a.bass = &WALK;
+    a.chroma = ACC_CHROMA_LIGHT;
+    acc_set_harmony(&a, &C_MAJ, &G_MAJ);
+    for (i = 0; i < 16; i++)
+        acc_step(&a);
+    {
+        int d = mod12i(7 - bass_on_at(3));
+        CHECK("walk: aimed at the next harmony", d == 1 || d == 2 || d == 11 || d == 10 || d == 5, 1);
+    }
+    acc_stop(&a);
+    /* WALK on triplets and on a style whose own bass has one note a bar: still a note a beat */
+    nlog = 0;
+    acc_init(&a, &TRIPLETS, emit, 0);
+    a.bass = &WALK;
+    acc_set_harmony(&a, &C_MAJ, 0);
+    for (i = 0; i < 24; i++)
+        acc_step(&a);
+    CHECK("walk on triplets: a note a beat", bass_on_at(7) >= 0 && bass_on_at(8) < 0, 1);
+    acc_stop(&a);
+
+    /* the bottom note as a note: of the twelve keys of the lowest octave (53..64), a higher one never gives a lower
+     * chord or a lower bass, in any chord here; and a chord tone on the bottom stays the same tone, as near as it
+     * can be, when the chord changes */
+    {
+        static const acc_harmony_t *const H[4] = {&C_MAJ, &G_MAJ, &A_MIN, &F_MAJ};
+        int c, key;
+        for (c = 0; c < 4; c++) {
+            int last_chord = -1, last_bass = -1;
+            for (key = 53; key <= 64; key++) {
+                int j, chord_lo = 128, bass = -1;
+                nlog = 0;
+                acc_init(&a, &BASIC, emit, 0);
+                a.bass_lo = 48;
+                a.chord_lo = 55;
+                a.chord_hi = 79;
+                a.change = ACC_CHANGE_NOW;
+                acc_set_harmony(&a, H[c], 0);
+                acc_step(&a);
+                acc_stop(&a);
+                nlog = 0;
+                acc_set_bottom(&a, key);
+                for (i = 0; i < 8; i++)
+                    acc_step(&a);
+                for (j = 0; j < nlog; j++) {
+                    if (log_[j].part == ACC_PART_CHORD && log_[j].on && log_[j].note < chord_lo)
+                        chord_lo = log_[j].note;
+                    if (log_[j].part == ACC_PART_BASS && log_[j].on && bass < 0)
+                        bass = log_[j].note;
+                }
+                CHECK("a higher key, no lower chord", chord_lo >= last_chord, 1);
+                CHECK("a higher key, no lower bass", bass >= last_bass, 1);
+                CHECK("the bass is an octave under the key", bass, key - 12);
+                if (H[c]->chord >> (key % 12) & 1u)
+                    CHECK("a chord tone chosen is the chord's lowest note", chord_lo, key);
+                last_chord = chord_lo;
+                last_bass = bass;
+                acc_stop(&a);
+            }
+        }
+        nlog = 0;
+        acc_init(&a, &HELD, emit, 0);
+        a.change = ACC_CHANGE_NOW;
+        acc_set_harmony(&a, &C_MAJ, 0);
+        acc_step(&a);
+        acc_set_bottom(&a, 64);              /* E4: the third */
+        acc_set_harmony(&a, &F_MAJ, 0);
+        for (i = 1; i < 9; i++)
+            acc_step(&a);
+        CHECK("the third stays on the bottom, near where it was: A", a.bottom_note, 69);
+        CHECK("and the chord stands on it", a.chord_notes[0], 69);
+        acc_stop(&a);
+    }
+
+    /* every style: whole beats; its own bass is on its grid; two bars of it, with each bass line and each chord
+     * rhythm of the bank, leave nothing sounding after stop */
     for (k = 0; k < ACC_NSTYLES; k++) {
         const acc_style_t *s = &ACC_STYLES[k];
-        unsigned r, len;
-        for (len = 0; s->chord[len]; len++)
-            ;
-        CHECK(s->name, (int)len, s->steps);
-        for (r = 0; r < ACC_DRUMS; r++)
-            if (s->drum[r]) {
-                for (len = 0; s->drum[r][len]; len++)
-                    ;
-                CHECK(s->name, (int)len, s->steps);
-            }
+        unsigned bk, pk;
         CHECK("whole beats", s->steps % s->steps_per_beat, 0);
-        nlog = 0;
-        acc_init(&a, s, emit, 0);
-        acc_set_harmony(&a, &C_MAJ, &G_MAJ);
-        for (i = 0; i < 2 * s->steps; i++)
-            acc_step(&a);
-        CHECK("it plays a bass", bass_on_at(0) >= 0, 1);
-        acc_stop(&a);
-        CHECK(s->name, held(ACC_PART_BASS, -1) + held(ACC_PART_CHORD, -1) + held(ACC_PART_DRUM, -1), 0);
+        CHECK("its own bass on its own grid", s->bass->steps_per_beat, s->steps_per_beat);
+        for (bk = 0; bk < ACC_NBASSES; bk++)
+            for (pk = 0; pk < ACC_NCHORD_PATS; pk += bk ? ACC_NCHORD_PATS : 1) {
+                nlog = 0;
+                acc_init(&a, s, emit, 0);
+                a.bass = bk ? &ACC_BASSES[bk] : 0;
+                a.chord_pat = &ACC_CHORD_PATS[pk];
+                acc_set_harmony(&a, &C_MAJ, &G_MAJ);
+                for (i = 0; i < 2 * s->steps; i++)
+                    acc_step(&a);
+                CHECK("it plays a bass", bass_on_at(0) >= 0, 1);
+                acc_stop(&a);
+                CHECK(s->name, held(ACC_PART_BASS, -1) + held(ACC_PART_CHORD, -1) + held(ACC_PART_DRUM, -1), 0);
+            }
+    }
+    /* every bass line of the bank goes on at least one style, and the ones in beats on all of them */
+    {
+        unsigned bk;
+        for (bk = 2; bk < ACC_NBASSES; bk++) {
+            int fits = 0;
+            for (k = 0; k < ACC_NSTYLES; k++)
+                fits += acc_fit(&ACC_STYLES[k], ACC_BASSES[bk].steps_per_beat) != 0;
+            CHECK(ACC_BASSES[bk].name, fits >= 1 && (ACC_BASSES[bk].steps_per_beat != 1 || fits == (int)ACC_NSTYLES), 1);
+        }
     }
 
     printf(fails ? "accomp: %d check(s) failed\n" : "accomp: all checks passed\n", fails);
