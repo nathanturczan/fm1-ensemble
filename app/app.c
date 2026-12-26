@@ -655,6 +655,13 @@ static void midi_in(void)                /* audio interrupt */
             hs_rx_from = (uint8_t)plat_midi_in_from();
             hs_cc(d1, d2);
         }
+        else if ((st & 0x0Fu) >= 1u && (st & 0x0Fu) < SA_PARTS && ((st & 0xE0u) == 0x80u)) {
+            /* channels 2, 3, 4: the bass, the chords and the drums, as sent (not mapped, not passed on) */
+            if ((st & 0xF0u) == 0x90u && d2)
+                sa_synth_part_note_on(st & 0x0Fu, d1, d2);
+            else
+                sa_synth_part_note_off(st & 0x0Fu, d1);
+        }
         else if ((st & 0xF0u) == 0x90u && d2)        /* a note from outside is mapped too, and passed on */
             in_on((int32_t)d1, d2, (TO_USB | TO_BLE) & ~plat_midi_in_from(), 1);
         else if ((st & 0xF0u) == 0x80u || (st & 0xF0u) == 0x90u)
@@ -717,6 +724,9 @@ void app_init(void)
 {
     uint32_t i;
     sa_synth_init();
+    sa_synth_part_load_rom(SA_BASS, 2);      /* SOLID BASS, TINE EP, MARIMBA: until the accompaniment chooses (#31) */
+    sa_synth_part_load_rom(SA_CHORDS, 0);
+    sa_synth_part_load_rom(SA_DRUMS, 4);
     for (i = 0; i < NACT; i++)
         act[i].orig = -1;
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || set.magic != SET_MAGIC
@@ -1737,6 +1747,8 @@ int app_expect(const char *what, int *got)
         *got = hs_from;
     else if (!strcmp(what, "algorithm"))
         *got = snd_alg + 1;
+    else if (!strncmp(what, "part", 4) && what[4] >= '0' && what[4] < '0' + (int)SA_PARTS && !what[5])
+        *got = (int)sa_synth_part_voices((uint32_t)(what[4] - '0'));   /* partN: the voices part N sounds */
     else if (!strcmp(what, "sounding"))
         *got = (int)sa_synth_voices();
     else if (!strcmp(what, "chordname"))

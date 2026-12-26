@@ -558,3 +558,71 @@ expect arprate 3
 expect sound 1
 expect interrupt 1
 expect fix 0
+# the parts: channels 2, 3, 4 play the bass, the chords and the drums, each a voice of its own beside the player's
+midi 91 24 64
+wait 30
+expect part1 1
+expect part0 0
+midi 91 26 64
+wait 30
+expect part1 1
+midi 92 3C 64
+midi 92 40 64
+midi 92 43 64
+wait 30
+expect part2 3
+expect part0 0
+key 0 down
+wait 30
+expect part0 1
+expect part1 1
+expect part2 3
+key 0 up
+wait 30
+# MONO is the player's alone: the chords stay three notes
+tap EDIT
+wait 30
+key 20 down
+wait 30
+key 20 up
+wait 30
+tap EDIT
+wait 30
+expect mono 1
+expect part2 3
+midi 92 47 64
+wait 30
+expect part2 4
+tap EDIT
+wait 30
+key 22 down
+wait 30
+key 22 up
+wait 30
+tap EDIT
+wait 30
+expect mono 0
+# eight voices in all: past that the drums give way first, then the chords
+midi 93 24 64
+midi 93 26 64
+midi 93 2A 64
+wait 30
+expect part3 3
+expect sounding 8
+key 0 down
+wait 30
+expect part0 1
+expect part3 2
+expect sounding 8
+key 0 up
+midi 81 26 00
+midi 82 3C 00
+midi 82 40 00
+midi 82 43 00
+midi 82 47 00
+midi 83 24 00
+midi 83 26 00
+midi 83 2A 00
+wait 30
+expect part1 1
+midi 81 24 00

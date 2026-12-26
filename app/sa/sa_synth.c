@@ -4,7 +4,8 @@
  * pool's section is named apart from them; saadet's own sixteen voices (eng_fm6_rom.h) are built in, with
  * sa_synth_rom_count, sa_synth_rom_name, and sa_synth_load_rom; saadet's macros and an algorithm's carriers are
  * reachable (sa_synth_macro, sa_synth_carriers); MONO (sa_synth_mono): one voice, the last key held, overlapping notes
- * joined without a new attack (FM6's fm6_legato). */
+ * joined without a new attack (FM6's fm6_legato); SA_PARTS parts, each with a voice, a level and a share of the
+ * notes (sa_synth_part_*): part 0 renders as before, the others are added to it. */
 /* The standalone instrument's DX7 (sa_synth.h): saadet's FM6, unchanged in its maths, on a small instrument of its
  * own. FM6 is eng_fm6.c (with fm6_core.c, fm6_msfa_ops.h, fm6_voice_policy.h: firmware/third_party/saadet-fm6),
  * compiled here against fm6_shim.h, the part of saadet's instrument it reads. This file is the rest of that
@@ -68,18 +69,21 @@ static inline __attribute__((always_inline)) void *sa_memset(void *d, int c, uns
 #define SA_NROM (sizeof FM6_ROM / sizeof FM6_ROM[0])
 _Static_assert(SA_VCED_LEN == FP_SIZE && SA_VMEM_LEN == FM6_PACKED && SA_NFN == FN_ENGINE, "the API's sizes");
 
-static fm6_part_t sa_part SA_POOL;      /* FM6's state of the part: its voices, LFO, controllers, DC filter */
+static fm6_part_t sa_part[NTRK] SA_POOL;   /* FM6's state of a part: its voices, LFO, controllers, DC filter */
 static fm6_part_t *fm6_part(uint32_t part)
 {
-    (void)part;
-    return &sa_part;
+    return &sa_part[part % NTRK];
 }
 
 static struct {
     uint32_t age;                        /* the voices' starts, counted (the oldest is stolen first) */
-    uint8_t rr;                          /* round robin: where the search for a free voice starts */
-    uint8_t pedal;                       /* the sustain pedal is down */
+    uint8_t rr[NTRK];                    /* round robin: where a part's search for a free voice starts */
+    uint8_t pedal;                       /* the sustain pedal is down (part 0's) */
+    uint8_t seen[NTRK], rest[NTRK];      /* a part with nothing sounding is not rendered: the voice's generation it
+                                          * last ran with, and that it has run one block silent since */
+    float level[NTRK];                   /* 1: as rendered */
 } sa;
+static const uint8_t SA_CAP[NTRK] = SA_PART_VOICES;
 
 #define T (&trk[0])
 
@@ -151,37 +155,75 @@ static void sa_batch_run(void)
 /* ------------------------------------------------------------------ the voices --- */
 /* the voice for a new note (saadet's POLY allocation): the same note sounding retriggers its voice; else a free
  * voice, round robin; else the oldest released one; else the oldest held one, but never the lowest held note */
-static voice_t *sa_alloc(uint32_t note)
+static voice_t *sa_alloc(track_t *t, uint32_t note)
 {
-    voice_t *v = T->v;
-    uint32_t i, best = NVOICE, low = NVOICE;
-    for (i = 0; i < NVOICE; i++)
+    voice_t *v = t->v;
+    uint32_t p = (uint32_t)(t - trk), cap = SA_CAP[p], i, best = cap, low = cap;
+    for (i = 0; i < cap; i++)
         if (v[i].active && v[i].note == note)
             return &v[i];
-    for (i = 0; i < NVOICE && best == NVOICE; i++) {
-        uint32_t k = (sa.rr + i) % NVOICE;
+    for (i = 0; i < cap && best == cap; i++) {
+        uint32_t k = (sa.rr[p] + i) % cap;
         if (!v[k].active)
             best = k;
     }
-    sa.rr = (uint8_t)(((best == NVOICE ? sa.rr : best) + 1u) % NVOICE);
-    if (best < NVOICE)
+    sa.rr[p] = (uint8_t)(((best == cap ? sa.rr[p] : best) + 1u) % cap);
+    if (best < cap)
         return &v[best];
-    for (i = 0; i < NVOICE; i++)
-        if (v[i].gate && (low == NVOICE || v[i].note < v[low].note))
+    for (i = 0; i < cap; i++)
+        if (v[i].gate && (low == cap || v[i].note < v[low].note))
             low = i;
-    for (i = 0; i < NVOICE; i++)
-        if (!v[i].gate && v[i].stage != 4u && (best == NVOICE || v[i].age < v[best].age))
+    for (i = 0; i < cap; i++)
+        if (!v[i].gate && v[i].stage != 4u && (best == cap || v[i].age < v[best].age))
             best = i;
-    if (best == NVOICE)
-        for (i = 0; i < NVOICE; i++)
-            if (i != low && (best == NVOICE || v[i].age < v[best].age))
+    if (best == cap)
+        for (i = 0; i < cap; i++)
+            if ((i != low || cap == 1u) && (best == cap || v[i].age < v[best].age))
                 best = i;
-    return &v[best == NVOICE ? 0 : best];
+    return &v[best == cap ? 0 : best];
+}
+
+/* SA_TOTAL: before part p starts a note with that many voices sounding, one is given up (it fades out in a block).
+ * The oldest that was released, of any part; else the oldest held one of the drums, then the chords, then the
+ * player's (while the player has more than half of them, or the note is the player's), then the bass */
+static void sa_room(uint32_t p, uint32_t note)
+{
+    static const uint8_t ORDER[NTRK] = {SA_DRUMS, SA_CHORDS, SA_LEAD, SA_BASS};
+    voice_t *best = 0;
+    uint32_t q, i, total = 0, lead = 0;
+    for (q = 0; q < NTRK; q++)
+        for (i = 0; i < SA_CAP[q]; i++) {
+            voice_t *v = &trk[q].v[i];
+            if (!v->active || v->stage == 4u)
+                continue;
+            if (q == p && v->note == note)
+                return;                  /* (the same note again: its own voice) */
+            total++;
+            lead += q == SA_LEAD;
+            if (!v->gate && (!best || v->age < best->age))
+                best = v;
+        }
+    if (total < SA_TOTAL)
+        return;
+    for (q = 0; q < NTRK && !best; q++) {
+        uint32_t o = ORDER[q];
+        if (o == SA_LEAD && p != SA_LEAD && lead <= SA_TOTAL / 2u)
+            continue;
+        for (i = 0; i < SA_CAP[o]; i++) {
+            voice_t *v = &trk[o].v[i];
+            if (v->active && v->stage != 4u && (!best || v->age < best->age))
+                best = v;
+        }
+    }
+    if (best) {
+        best->gate = best->sus = 0;
+        best->stage = 4;
+    }
 }
 
 /* a note starts on voice v (saadet's voice_start): a voice that was silent ramps up from 0 in its first block, one
  * that sounded goes on from its level (FM6 restarts its envelopes from where they are) */
-static void sa_start(voice_t *v, uint32_t note, uint32_t vel)
+static void sa_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel)
 {
     int sounding = v->active && v->stage != 0;
     voice_was = (uint8_t)(!v->active ? 0u : v->gate ? 2u : 1u);
@@ -193,7 +235,7 @@ static void sa_start(voice_t *v, uint32_t note, uint32_t vel)
     v->age = ++sa.age;
     if (!sounding)
         v->env_out = 0;
-    fm6_note_on(T, v);
+    fm6_note_on(t, v);
 }
 
 static void sa_release(voice_t *v)
@@ -204,9 +246,8 @@ static void sa_release(voice_t *v)
 }
 
 /* one block of SA_CTL frames into out (saadet's track_render for FM6) */
-static void sa_block(int32_t *out)
+static void sa_block(track_t *t, int32_t *out)
 {
-    track_t *t = T;
     uint32_t i, nr = 0, live = 0;
     for (i = 0; i < NVOICE; i++)
         live |= t->v[i].active;
@@ -250,12 +291,18 @@ void sa_synth_init(void)
 {
     fm6_tables_init();
     memset(trk, 0, sizeof trk);
-    memset(&sa_part, 0, sizeof sa_part);
+    memset(sa_part, 0, sizeof sa_part);
     memset(fm6_eff, 0, sizeof fm6_eff);
     memset(&sa, 0, sizeof sa);
     memset(&sa_mn, 0, sizeof sa_mn);
     fm6_init();                          /* Dexed's function settings; the INIT VOICE */
-    T->p[P_VOICE] = V_POLY;
+    {
+        uint32_t p;
+        for (p = 0; p < NTRK; p++) {
+            trk[p].p[P_VOICE] = V_POLY;
+            sa.level[p] = 1.0f;
+        }
+    }
 }
 
 void sa_synth_load_vced(const uint8_t *v) { fm6_put_patch(0, v, 1); }
@@ -301,15 +348,16 @@ void sa_synth_mono(uint32_t on)          /* (the render's context, as the notes)
     T->p[P_VOICE] = on ? V_MONO : V_POLY;
 }
 
-void sa_synth_note_on(uint32_t note, uint32_t vel)
+void sa_synth_part_note_on(uint32_t p, uint32_t note, uint32_t vel)
 {
+    track_t *t = &trk[p %= NTRK];
     if (!vel) {
-        sa_synth_note_off(note);
+        sa_synth_part_note_off(p, note);
         return;
     }
     if (note > 127u)
         return;
-    if (sa_mn.on) {
+    if (!p && sa_mn.on) {
         voice_t *v = &T->v[0];
         sa_mn_drop(note);
         if (sa_mn.n == sizeof sa_mn.note) {
@@ -321,17 +369,21 @@ void sa_synth_note_on(uint32_t note, uint32_t vel)
             v->note = (uint8_t)note;
             fm6_legato(T, v);
         } else {
-            sa_start(v, note, vel > 127u ? 127u : vel);
+            sa_room(p, note);
+            sa_start(t, v, note, vel > 127u ? 127u : vel);
         }
         return;
     }
-    sa_start(sa_alloc(note), note, vel > 127u ? 127u : vel);
+    sa_room(p, note);
+    sa_start(t, sa_alloc(t, note), note, vel > 127u ? 127u : vel);
 }
+void sa_synth_note_on(uint32_t note, uint32_t vel) { sa_synth_part_note_on(0, note, vel); }
 
-void sa_synth_note_off(uint32_t note)
+void sa_synth_part_note_off(uint32_t p, uint32_t note)
 {
+    track_t *t = &trk[p %= NTRK];
     uint32_t i;
-    if (sa_mn.on) {
+    if (!p && sa_mn.on) {
         voice_t *v = &T->v[0];
         sa_mn_drop(note);
         if (!v->gate || v->note != note)
@@ -346,15 +398,42 @@ void sa_synth_note_off(uint32_t note)
         }
         return;
     }
-    for (i = 0; i < NVOICE; i++) {
-        voice_t *v = &T->v[i];
+    for (i = 0; i < SA_CAP[p]; i++) {
+        voice_t *v = &t->v[i];
         if (v->gate && v->note == note) {
-            if (sa.pedal)
+            if (!p && sa.pedal)
                 v->sus = 1;              /* held by the pedal */
             else
                 sa_release(v);
         }
     }
+}
+void sa_synth_note_off(uint32_t note) { sa_synth_part_note_off(0, note); }
+
+void sa_synth_part_all_notes_off(uint32_t p)
+{
+    uint32_t i;
+    if (!(p %= NTRK)) {
+        sa_synth_all_notes_off();
+        return;
+    }
+    for (i = 0; i < SA_CAP[p]; i++)
+        if (trk[p].v[i].gate)
+            sa_release(&trk[p].v[i]);
+}
+
+void sa_synth_part_load_vced(uint32_t p, const uint8_t *v) { fm6_put_patch(p % NTRK, v, 1); }
+void sa_synth_part_level(uint32_t p, uint32_t level)
+{
+    if (p % NTRK)
+        sa.level[p % NTRK] = (float)(level > 127u ? 127u : level) * 0.01f;
+}
+uint32_t sa_synth_part_voices(uint32_t p)
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < SA_CAP[p % NTRK]; i++)
+        n += trk[p % NTRK].v[i].active;
+    return n;
 }
 
 static void sa_pedal(int down)
@@ -406,18 +485,43 @@ void sa_synth_all_sound_off(void)
     uint32_t i;
     sa.pedal = 0;
     sa_mn.n = 0;
-    for (i = 0; i < NVOICE; i++)
-        if (T->v[i].active) {
-            T->v[i].gate = T->v[i].sus = 0;
-            T->v[i].stage = 4;           /* the next block fades it out */
+    for (i = 0; i < NTRK * NVOICE; i++) {
+        voice_t *v = &trk[i / NVOICE].v[i % NVOICE];
+        if (v->active) {
+            v->gate = v->sus = 0;
+            v->stage = 4;                /* the next block fades it out */
         }
+    }
+}
+
+/* a block of every part: part 0 as it is, the others at their levels over it. A part other than 0 with nothing
+ * sounding is left out once it has run a block silent with the voice it has (its LFO then stands still) */
+static void sa_blocks(int32_t *out)
+{
+    int32_t b[CTL];
+    uint32_t p, i;
+    sa_block(&trk[0], out);
+    for (p = 1; p < NTRK; p++) {
+        track_t *t = &trk[p];
+        uint32_t live = 0;
+        float g = sa.level[p];
+        for (i = 0; i < SA_CAP[p]; i++)
+            live |= t->v[i].active;
+        if (!live && sa.rest[p] && sa.seen[p] == fm6_pgen[p])
+            continue;
+        sa.seen[p] = fm6_pgen[p];
+        sa.rest[p] = (uint8_t)!live;
+        sa_block(t, b);
+        for (i = 0; i < (uint32_t)CTL; i++)
+            out[i] += (int32_t)((float)b[i] * g);   /* (a float multiply: no 64-bit one beside the loads) */
+    }
 }
 
 void sa_synth_render_mono(int32_t *out, uint32_t n)
 {
     uint32_t k;
     for (k = 0; k + CTL <= n; k += CTL)
-        sa_block(out + k);
+        sa_blocks(out + k);
     for (; k < n; k++)
         out[k] = 0;                      /* (n not a multiple of SA_CTL: the rest silent) */
 }
@@ -432,7 +536,7 @@ void sa_synth_render(int32_t *lr, uint32_t n, uint32_t gain_q12)
         if (m < (uint32_t)CTL)
             memset(b, 0, sizeof b);
         else
-            sa_block(b);
+            sa_blocks(b);
         for (i = 0; i < m; i++) {
             float f = (float)b[i] * g;
             int32_t y = f > 8388607.0f ? 8388607 : f < -8388607.0f ? -8388607 : (int32_t)f;
@@ -458,9 +562,9 @@ void sa_synth_worker_stats(uint32_t *handed, uint32_t *kept, uint32_t *dropped)
 
 uint32_t sa_synth_voices(void)
 {
-    uint32_t i, n = 0;
-    for (i = 0; i < NVOICE; i++)
-        n += T->v[i].active;
+    uint32_t p, n = 0;
+    for (p = 0; p < NTRK; p++)
+        n += sa_synth_part_voices(p);
     return n;
 }
 
@@ -479,12 +583,13 @@ void sa_synth_rom_name(uint32_t k, char *name)   /* 11 bytes: ten characters, tr
     name[n] = 0;
 }
 
-void sa_synth_load_rom(uint32_t k)
+void sa_synth_part_load_rom(uint32_t p, uint32_t k)
 {
     uint8_t v[FP_SIZE + 1u];
     fm6_rom_patch(&FM6_ROM[k % SA_NROM], v);
-    fm6_put_patch(0, v, 1);
+    fm6_put_patch(p % NTRK, v, 1);
 }
+void sa_synth_load_rom(uint32_t k) { sa_synth_part_load_rom(0, k); }
 
 /* saadet's macros over the loaded voice (eng_fm6.c fm6_eff_build; 0: the voice as it is): 1 feedback, 2 brightness
  * (the modulators' level, -64..63), 3 the modulators' ratio, 4 their envelopes' rates, 5 their velocity, 6 the

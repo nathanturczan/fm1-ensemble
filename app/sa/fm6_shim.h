@@ -3,7 +3,7 @@
  * Portions Copyright (C) 2026 Kerem Kilic (Ellic Studio): clamp, amp_at, audio_dc_decay, VOICE_FS and AUDIO_ONE
  * restate saadet's dsp.c and audio_pcm.h (MPL-2.0) exactly, so that FM6 computes as it does in saadet */
 /* What saadet's eng_fm6.c expects of saadet's instrument (its core.h: track_t, voice_t, vmod_t, the song, the audio
- * batch), reduced to what FM6 reads: one part (track 0), SA_POLY voices, no macros (P_E0..P_E6 stay 0: FM6 plays
+ * batch), reduced to what FM6 reads: SA_PARTS parts (the ensemble firmware's; one upstream), SA_POLY voices each, no macros (P_E0..P_E6 stay 0: FM6 plays
  * the patch as it is), no audio batch, one core. sa_synth.c includes this, then eng_fm6.c, and is the instrument:
  * it allocates the voices, keeps their gates, and calls fm6_note_on, fm6_block, fm6_render, fm6_done, fm6_post the
  * way saadet's voice.c does for an engine with its own envelopes (engine_t.ownenv). */
@@ -21,7 +21,7 @@ int memcmp(const void *a, const void *b, unsigned n);
 
 #define CTL 32                           /* saadet's block (SA_CTL) */
 #define FS FM6_FS
-#define NTRK 1u                          /* one part */
+#define NTRK SA_PARTS                     /* the parts (ensemble firmware: the player's, bass, chords, drums) */
 #define NVOICE SA_POLY
 #define MELODEE_DUAL_CORE 1              /* FM6's kernel with the caller's scratch (fm6_run_into): a voice's job may run
                                           * on either core. Saadet's own pairing (audio_worker) stays off, below */

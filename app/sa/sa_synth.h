@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 RemoteFM1 contributors */
 /* Changed for the ensemble firmware, 2026: sa_synth_rom_count, sa_synth_rom_name, sa_synth_load_rom,
- * sa_synth_macro, sa_synth_carriers, sa_synth_mono. */
+ * sa_synth_macro, sa_synth_carriers, sa_synth_mono; SA_PARTS parts (the sa_synth_part_* calls). */
 /* The standalone instrument's DX7: saadet's FM6 (firmware/third_party/saadet-fm6) behind a small API. sa_synth.c is
  * its own unit (fm1.toml o2: -O2); everything else calls these.
  *
@@ -22,6 +22,10 @@
 #ifndef SA_POLY
 #define SA_POLY 8                        /* voices (sa_config.h: 16 in the bench build) */
 #endif
+#define SA_PARTS 4u                      /* parts: each a voice (a sound) of its own. The calls without a part are part 0's */
+enum { SA_LEAD, SA_BASS, SA_CHORDS, SA_DRUMS };
+#define SA_PART_VOICES {SA_POLY, 1, 4, 3}   /* the most notes a part sounds at once */
+#define SA_TOTAL SA_POLY                 /* .. and all the parts together: past it a voice is given up (sa_synth.c) */
 #define SA_CTL 32u                       /* frames a block */
 #define SA_FS 44100u
 #define SA_VCED_LEN 155u                 /* a DX7 voice, unpacked (VCED: OP6 first, 21 bytes each, then the voice) */
@@ -59,13 +63,23 @@ void sa_synth_cc(uint32_t cc, uint32_t value);         /* 1 wheel, 2 breath, 4 f
                                                         * 121 reset controllers, 123 all notes off */
 void sa_synth_aftertouch(uint32_t value);              /* channel pressure 0..127 */
 void sa_synth_all_notes_off(void);                     /* every key released (the voices ring out), pedal up */
-void sa_synth_all_sound_off(void);                     /* silent now: every voice fades out in one block */
+void sa_synth_all_sound_off(void);                     /* silent now: every voice of every part fades out in one block */
+
+/* the other parts (0 is the one above: these with part 0 are those calls, but MONO, which is part 0's alone).
+ * Context as above: notes with the render, loads from the main loop */
+void sa_synth_part_note_on(uint32_t part, uint32_t note, uint32_t vel);
+void sa_synth_part_note_off(uint32_t part, uint32_t note);
+void sa_synth_part_all_notes_off(uint32_t part);
+void sa_synth_part_load_rom(uint32_t part, uint32_t k);
+void sa_synth_part_load_vced(uint32_t part, const uint8_t *v);
+void sa_synth_part_level(uint32_t part, uint32_t level);   /* 100: as rendered (the default); 0..127. Part 0 has none */
+uint32_t sa_synth_part_voices(uint32_t part);          /* its voices sounding */
 
 void sa_synth_render_mono(int32_t *out, uint32_t n);   /* n frames (a multiple of SA_CTL), 24-bit scale (Q23):
                                                         * FM6's sum after its DC filter, before any gain */
 void sa_synth_render(int32_t *lr, uint32_t n, uint32_t gain_q12);   /* fm1-base's app_render: n stereo frames,
                                                         * interleaved, 24-bit, x gain / 4096, clipped */
-uint32_t sa_synth_voices(void);                        /* voices sounding (held or ringing out) */
+uint32_t sa_synth_voices(void);                        /* voices sounding (held or ringing out), every part's */
 
 /* two cores: sa_synth_cores(2) renders FM6's voices as saadet's batch (each voice a job: its controls and operators,
  * into a buffer of its own), about half of them handed to the worker, which runs fn(arg) elsewhere (fm1-base's
