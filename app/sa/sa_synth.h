@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 RemoteFM1 contributors */
-/* Changed for the ensemble firmware, 2026: sa_synth_rom_count, sa_synth_rom_name, sa_synth_load_rom. */
+/* Changed for the ensemble firmware, 2026: sa_synth_rom_count, sa_synth_rom_name, sa_synth_load_rom,
+ * sa_synth_macro, sa_synth_carriers. */
 /* The standalone instrument's DX7: saadet's FM6 (firmware/third_party/saadet-fm6) behind a small API. sa_synth.c is
  * its own unit (fm1.toml o2: -O2); everything else calls these.
  *
@@ -45,6 +46,8 @@ const uint8_t *sa_synth_init_vmem(void);               /* the DX7's INIT VOICE, 
 uint32_t sa_synth_rom_count(void);                     /* saadet's own built-in voices (eng_fm6_rom.h) */
 void sa_synth_rom_name(uint32_t k, char *name);        /* 11 bytes */
 void sa_synth_load_rom(uint32_t k);                    /* as sa_synth_load_vced */
+void sa_synth_macro(uint32_t i, int32_t value);        /* saadet's macros 1..6 over the loaded voice (sa_synth.c) */
+uint32_t sa_synth_carriers(uint32_t alg);              /* bit k: block k of the 155-byte voice is a carrier */
 void sa_synth_function(uint32_t fn, int32_t value);    /* SA_FN_*, clamped to its range */
 
 void sa_synth_note_on(uint32_t note, uint32_t vel);    /* vel 0: a note off */

@@ -327,26 +327,75 @@ static void sound_name(uint32_t k, char *name)   /* 11 bytes */
     }
 }
 
-static void sound_load(uint32_t k)       /* main loop */
+/* Shaping the loaded voice (ENV, LFO, and EDIT with K1 to K4): each is kept apart from the voice and laid over it,
+ * so 0 is the voice as it was made, and PRESET starts afresh. The envelope's four move the carriers' envelopes
+ * together (the loudness); the LFO's are the voice's own values; the tone's are saadet's macros. */
+enum { TW_ATK, TW_DEC, TW_SUS, TW_REL, TW_LSPD, TW_LDLY, TW_LPIT, TW_LAMP, TW_BRI, TW_FB, TW_RATIO, TW_DET, TW_N };
+static const struct { const char *name; int16_t lo, hi, step; } TW[TW_N] = {
+    {"ATTACK", -60, 60, 3}, {"DECAY", -60, 60, 3}, {"SUSTAIN", -60, 60, 3}, {"RELEASE", -60, 60, 3},
+    {"SPEED", 0, 99, 3}, {"DELAY", 0, 99, 3}, {"PITCH", 0, 99, 3}, {"AMP", 0, 99, 3},
+    {"BRIGHT", -64, 63, 4}, {"FEEDBACK", -7, 7, 1}, {"RATIO", -8, 8, 1}, {"DETUNE", 0, 126, 6}};
+static int16_t tw[TW_N];
+static uint8_t snd_base[SA_VCED_LEN];    /* the voice as loaded */
+
+static void sound_apply(void)            /* main loop: the loaded voice with the algorithm and the shaping over it */
 {
     uint8_t v[SA_VCED_LEN];
+    uint32_t k, car = sa_synth_carriers(snd_alg);
+    memcpy(v, snd_base, sizeof v);
+    v[134] = snd_alg;
+    for (k = 0; k < 6u; k++) {
+        uint8_t *op = v + k * 21u;       /* rates 0..3 (99 fastest), levels 4..7, 14 the LFO's reach into its level */
+        if (!(car >> k & 1u))
+            continue;
+        op[0] = (uint8_t)clamp(op[0] - tw[TW_ATK], 0, 99);
+        op[1] = (uint8_t)clamp(op[1] - tw[TW_DEC], 0, 99);
+        op[2] = (uint8_t)clamp(op[2] - tw[TW_DEC], 0, 99);
+        op[6] = (uint8_t)clamp(op[6] + tw[TW_SUS], 0, 99);
+        op[3] = (uint8_t)clamp(op[3] - tw[TW_REL], 0, 99);
+        if (tw[TW_LAMP] > 0 && !op[14])
+            op[14] = 2;
+    }
+    v[137] = (uint8_t)tw[TW_LSPD];
+    v[138] = (uint8_t)tw[TW_LDLY];
+    v[139] = (uint8_t)tw[TW_LPIT];
+    v[140] = (uint8_t)tw[TW_LAMP];
+    if (tw[TW_LPIT] > 0 && !v[143])      /* a depth with no sensitivity would do nothing */
+        v[143] = 3;
+    sa_synth_edit_vced(v);
+    sa_synth_macro(2, tw[TW_BRI]);
+    sa_synth_macro(1, tw[TW_FB]);
+    sa_synth_macro(3, tw[TW_RATIO]);
+    sa_synth_macro(6, tw[TW_DET]);
+}
+
+static void sound_loaded(void)           /* a voice was given to the engine: the shaping starts from it */
+{
+    uint32_t i;
+    sa_synth_voice(snd_base);
+    snd_alg = snd_base[134];
+    memset(tw, 0, sizeof tw);
+    for (i = 0; i < 4u; i++)
+        tw[TW_LSPD + i] = snd_base[137u + i];
+    for (i = 1; i < 7u; i++)
+        sa_synth_macro(i, 0);
+}
+
+static void sound_load(uint32_t k)       /* main loop */
+{
     if (k < NROM)
         sa_synth_load_rom(k);
     else if (k + 1u < NSOUND)
         sa_synth_load_vmem(&bank[(k - NROM) * SA_VMEM_LEN]);
     else
         sa_synth_load_vmem(sa_synth_init_vmem());
-    sa_synth_voice(v);
-    snd_alg = v[134];
+    sound_loaded();
 }
 
 static void sound_algorithm(int32_t step)   /* main loop: the loaded voice with another algorithm */
 {
-    uint8_t v[SA_VCED_LEN];
-    sa_synth_voice(v);
-    snd_alg = (uint8_t)((v[134] + 32 + step) % 32);
-    v[134] = snd_alg;
-    sa_synth_edit_vced(v);
+    snd_alg = (uint8_t)((snd_alg + 32 + step) % 32);
+    sound_apply();
 }
 
 /* A DX7's SysEx from the computer: a bank of 32 voices (43 0n 09 20 00, 4096 bytes, a checksum) is kept and joins
@@ -408,10 +457,9 @@ static void sysex_take(void)             /* main loop */
             else
                 app_say_fwd("BANK", "LOADED");
         } else {
-            uint8_t v[SA_VCED_LEN];
+            const uint8_t *v = snd_base;
             sa_synth_load_vced(sx_buf + 5);
-            sa_synth_voice(v);
-            snd_alg = v[134];
+            sound_loaded();
             for (i = 0; i < 10u; i++)
                 name[i] = v[145u + i] >= 32u && v[145u + i] < 127u ? (char)v[145u + i] : ' ';
             name[10] = 0;
@@ -672,6 +720,7 @@ int ens_ble_off(void) { return set.ble_off; }
 
 /* --------------------------------------------------------------------- UI --- */
 #define HOST_LOST_MS 15000u
+enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_TONE };
 static struct {
     char msg[2][24];
     uint32_t msg_until;
@@ -685,7 +734,7 @@ static struct {
     uint8_t arp_held, arp_used;          /* ARP is down; a knob was turned under it (so letting go changes nothing) */
     uint32_t alive, alive_at;            /* hs_alive as last seen, and when it last moved */
     uint8_t lost;                        /* a host was there and has sent nothing for HOST_LOST_MS */
-    uint8_t page;                        /* 0 the instrument; 1 the ensembles to choose from (SEL) */
+    uint8_t page;                        /* PG_*: the instrument; the ensembles (SEL); the voice's ENV, LFO, EDIT */
     uint8_t pick;                        /* the list's cursor */
     uint32_t pick_seq, pick_at;          /* rl_seq when the list was asked for, and when */
     uint8_t redraw;
@@ -979,7 +1028,8 @@ static void keys_release(void)           /* before the octave changes or ARP swi
 static void lights(uint32_t btn, uint32_t keys)
 {
     uint32_t k, dim = 0, mid = 0, lit = btn | (set_dirty ? 1u << B_SAVE : 0u) | (arp_on ? 1u << B_ARP : 0u)
-        | (ui.page ? 1u << B_SEL : 0u);
+        | (ui.page == PG_ROOMS ? 1u << B_SEL : 0u) | (ui.page == PG_ENV ? 1u << B_ENV : 0u)
+        | (ui.page == PG_LFO ? 1u << B_LFO : 0u) | (ui.page == PG_TONE ? 1u << B_EDIT : 0u);
     uint32_t beat_ms = 600000u / (hs_bpm10 ? hs_bpm10 : 1200u);
     uint32_t stack = set.fix == FIX_STACK || set.fix == FIX_STACK_WHITE;
     uint32_t root = set.source == SRC_CHORD && hs_chord ? hs_croot : hs_sroot;
@@ -1076,8 +1126,8 @@ static void input(void)
         } else if (k == B_REC && FM1B_BLE) {
             ui.rec_t = plat_ms();
         } else if (k == B_SEL) {             /* SEL: the ensembles; SEL again follows the one under the cursor */
-            if (!ui.page) {
-                ui.page = 1;
+            if (ui.page != PG_ROOMS) {
+                ui.page = PG_ROOMS;
                 ui.pick_seq = rl_seq;
                 ui.pick_at = plat_ms();
                 plat_midi_send(0x0Bu | HS_STATUS << 8 | HS_CC_PICK << 16, TO_USB | TO_BLE);
@@ -1092,6 +1142,9 @@ static void input(void)
                 }
                 ui.page = 0;
             }
+        } else if (k == B_ENV || k == B_LFO || k == B_EDIT) {   /* the voice's pages; again: back */
+            uint8_t pg = k == B_ENV ? PG_ENV : k == B_LFO ? PG_LFO : PG_TONE;
+            ui.page = ui.page == pg ? PG_HOME : pg;
         } else if (k == B_HOME) {
             ui.page = 0;
         } else if (k == B_SAVE) {
@@ -1142,8 +1195,17 @@ static void input(void)
                 app_say("ARP OCTAVES", t);
             }
             changed();
+        } else if (ui.page >= PG_ENV && k >= EN_K1 && k <= EN_K4) {   /* a page of the voice: its four */
+            uint32_t i = (ui.page - PG_ENV) * 4u + (k - EN_K1);
+            char t[8] = "";
+            tw[i] = (int16_t)clamp(tw[i] + clamp(e, -4, 4) * TW[i].step, TW[i].lo, TW[i].hi);
+            sound_apply();
+            if (TW[i].lo < 0 && tw[i] > 0)
+                text_cat(t, "+");
+            int_text(tw[i], t + (t[0] != 0));
+            app_say(TW[i].name, t);
         } else if (k == EN_SELECT) {         /* SELECT: the cursor in the list of ensembles */
-            if (ui.page && rl_n)
+            if (ui.page == PG_ROOMS && rl_n)
                 ui.pick = (uint8_t)(((int32_t)(ui.pick + 8u * rl_n) + clamp(e, -8, 8)) % (int32_t)rl_n);
             ui.redraw = 1;
         } else if (k == EN_K1) {             /* K1: scale or chord */
@@ -1195,7 +1257,8 @@ static void draw(void)
         room[n] = 0;
         /* at the right: how the harmony arrives (USB, BLE, the TRS jack), LOST once the host has gone quiet, SOLO
          * before any host; under it ARP, or BT while something is connected over Bluetooth */
-        cv_text(10, 6, &FONT_B, ui.page ? "ENSEMBLES" : n ? room : APP_NAME, C_WHITE);
+        cv_text(10, 6, &FONT_B, ui.page == PG_ROOMS ? "ENSEMBLES" : ui.page == PG_ENV ? "ENVELOPE" : ui.page == PG_LFO ? "LFO"
+                : ui.page == PG_TONE ? "TONE" : n ? room : APP_NAME, C_WHITE);
         cv_text(200, 3, &FONT_XS, !hs_alive ? "SOLO" : ui.lost ? "LOST" : hs_from & TO_USB ? "USB" : hs_from & TO_BLE ? "BLE" : "TRS",
                 hs_alive && !ui.lost ? C_WHITE : C_DIM);
         if (arp_on)
@@ -1205,7 +1268,33 @@ static void draw(void)
     }
     cv_blit(0, 0);
     cv_begin(240, 132, C_BLACK);
-    if (ui.page) {                       /* the ensembles the bridge can follow: SELECT moves, SEL follows, HOME leaves */
+    if (ui.page >= PG_ENV) {             /* a page of the voice: K1 to K4 over their four values */
+        uint32_t j, base = (ui.page - PG_ENV) * 4u;
+        char name[11];
+        sound_name(set.sound, name);
+        cv_text(10, 2, &FONT_XS, name, C_GRAY);
+        for (j = 0; j < 4u; j++) {
+            static const char *const KN[4] = {"K1", "K2", "K3", "K4"};
+            uint32_t i = base + j;
+            int32_t x = 8 + (int32_t)j * 58, span = TW[i].hi - TW[i].lo, w = 50, zero = TW[i].lo < 0 ? w / 2 : 0;
+            int32_t at = (tw[i] - TW[i].lo) * w / span;
+            cv_text(x, 20, &FONT_XS, KN[j], C_DIM);
+            cv_text(x, 34, &FONT_XS, TW[i].name, C_GRAY);
+            t[0] = 0;
+            if (TW[i].lo < 0 && tw[i] > 0)
+                text_cat(t, "+");
+            int_text(tw[i], t + (t[0] != 0));
+            cv_text(x, 50, &FONT_B, t, C_WHITE);
+            cv_rect(x, 74, w, 3, C_DIM);         /* the value along its range, from 0 where the range has one */
+            if (at >= zero)
+                cv_rect(x + zero, 72, at - zero + 2, 7, C_WHITE);
+            else
+                cv_rect(x + at, 72, zero - at + 2, 7, C_WHITE);
+        }
+        cv_text(10, 96, &FONT_XS, ui.page == PG_ENV ? "loudness over time: 0 is the sound as made"
+                : ui.page == PG_LFO ? "vibrato (PITCH) and tremolo (AMP)" : "0 is the sound as made", C_GRAY);
+        cv_text(10, 118, &FONT_XS, "PRESET starts afresh   HOME back", C_GRAY);
+    } else if (ui.page) {                /* the ensembles the bridge can follow: SELECT moves, SEL follows, HOME leaves */
         if (rl_seq == ui.pick_seq) {
             uint32_t late = plat_ms() - ui.pick_at >= 2000u;
             cv_text(10, 40, &FONT_B, late ? "NO ANSWER" : "ASKING...", C_WHITE);
@@ -1360,12 +1449,17 @@ static void draw(void)
             }
         }
     }
-    cv_text(4, 58, &FONT_XS, "K1", C_GRAY);
-    cv_text(22, 58, &FONT_XS, SRC_NAME[set.source], C_WHITE);
-    cv_text(72, 58, &FONT_XS, "K2", C_GRAY);
-    cv_text(90, 58, &FONT_XS, FIX_NAME[set.fix], C_WHITE);
-    cv_text(166, 58, &FONT_XS, "K3", C_GRAY);
-    cv_text(184, 58, &FONT_XS, "INT", set.interrupt ? C_WHITE : C_DIM);
+    if (ui.page >= PG_ENV) {             /* K1 to K4 are the page's there: what the keys do, without the knobs' names */
+        cv_text(4, 58, &FONT_XS, SRC_NAME[set.source], C_GRAY);
+        cv_text(54, 58, &FONT_XS, FIX_NAME[set.fix], C_GRAY);
+    } else {
+        cv_text(4, 58, &FONT_XS, "K1", C_GRAY);
+        cv_text(22, 58, &FONT_XS, SRC_NAME[set.source], C_WHITE);
+        cv_text(72, 58, &FONT_XS, "K2", C_GRAY);
+        cv_text(90, 58, &FONT_XS, FIX_NAME[set.fix], C_WHITE);
+        cv_text(166, 58, &FONT_XS, "K3", C_GRAY);
+        cv_text(184, 58, &FONT_XS, "INT", set.interrupt ? C_WHITE : C_DIM);
+    }
     {                                    /* the battery: three bars, or a dot when a host powers it */
         int b = plat_battery();
         for (i = 0; i < 3u && b >= 0; i++)
@@ -1441,7 +1535,7 @@ void app_frame(void)
         last_map = map_seq;
         ui.redraw = 1;
     }
-    if (ui.page) {
+    if (ui.page == PG_ROOMS) {
         static uint32_t last_rl, last_late;
         uint32_t late = now - ui.pick_at >= 2000u;
         if (rl_seq != last_rl && rl_seq != ui.pick_seq)
@@ -1491,6 +1585,8 @@ int app_expect(const char *what, int *got)
         *got = set.interrupt;
     else if (!strcmp(what, "sound"))
         *got = set.sound;
+    else if (!strncmp(what, "tw", 2) && what[2] >= 'a' && what[2] < 'a' + (int)TW_N && !what[3])
+        *got = tw[what[2] - 'a'];        /* twa .. twl: the shaping's values, in TW's order */
     else if (!strcmp(what, "page"))
         *got = ui.page;
     else if (!strcmp(what, "pick"))

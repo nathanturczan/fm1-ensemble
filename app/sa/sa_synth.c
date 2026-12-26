@@ -2,7 +2,8 @@
  * Copyright (C) 2026 RemoteFM1 contributors */
 /* Changed for the ensemble firmware, 2026: on the FM-1 the engine's RAM sections go to fm1-base's .app_ram; the
  * pool's section is named apart from them; saadet's own sixteen voices (eng_fm6_rom.h) are built in, with
- * sa_synth_rom_count, sa_synth_rom_name, and sa_synth_load_rom. */
+ * sa_synth_rom_count, sa_synth_rom_name, and sa_synth_load_rom; saadet's macros and an algorithm's carriers are
+ * reachable (sa_synth_macro, sa_synth_carriers). */
 /* The standalone instrument's DX7 (sa_synth.h): saadet's FM6, unchanged in its maths, on a small instrument of its
  * own. FM6 is eng_fm6.c (with fm6_core.c, fm6_msfa_ops.h, fm6_voice_policy.h: firmware/third_party/saadet-fm6),
  * compiled here against fm6_shim.h, the part of saadet's instrument it reads. This file is the rest of that
@@ -420,3 +421,14 @@ void sa_synth_load_rom(uint32_t k)
     fm6_rom_patch(&FM6_ROM[k % SA_NROM], v);
     fm6_put_patch(0, v, 1);
 }
+
+/* saadet's macros over the loaded voice (eng_fm6.c fm6_eff_build; 0: the voice as it is): 1 feedback, 2 brightness
+ * (the modulators' level, -64..63), 3 the modulators' ratio, 4 their envelopes' rates, 5 their velocity, 6 the
+ * carriers' detune apart (0..127) */
+void sa_synth_macro(uint32_t i, int32_t value)
+{
+    if (i >= 1u && i < 7u)
+        T->p[P_E0 + i] = (int16_t)value;
+}
+
+uint32_t sa_synth_carriers(uint32_t alg) { return fm6_carriers(alg & 31u); }   /* bit k: the voice's k-th operator block */

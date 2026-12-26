@@ -432,6 +432,40 @@ wait 30
 expect arp 0
 expect arpnote -1
 expect note -1
+# ENV, LFO, EDIT: pages where K1 to K4 shape the loaded voice; the button again, or HOME, goes back
+tap ENV
+wait 30
+expect page 2
+turn K1 2
+turn K4 -1
+wait 30
+expect twa 6
+expect twd -3
+expect source 0
+shot envelope.ppm
+tap LFO
+wait 30
+expect page 3
+turn K3 1
+wait 30
+expect twg 7
+tap EDIT
+wait 30
+expect page 4
+turn K1 1
+wait 30
+expect twi 4
+shot tone.ppm
+tap EDIT
+wait 30
+expect page 0
+# PRESET starts the shaping afresh
+turn PRESET 1
+wait 30
+expect twa 0
+expect twi 0
+turn PRESET -1
+wait 30
 # a note held over MIDI in counts for the screen's arrows
 midi 90 3C 64
 wait 30
