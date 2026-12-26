@@ -9,7 +9,7 @@ Joins as an anonymous guest, the way strudel-scalenav does, and only reads the r
 room for its state every --every seconds (strudel-scalenav listens instead); a browser bridge is issue #1.
 Pitches between the keys are left out of what is sent (issue #2). Needs mido with python-rtmidi.
 """
-import argparse, json, pathlib, re, sys, time, urllib.error, urllib.request
+import argparse, json, pathlib, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 import snstate
 
@@ -57,7 +57,7 @@ def plain(v):
 
 
 def room(room_id):
-    url = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/rooms/%s" % (PROJECT, room_id)
+    url = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/rooms/%s" % (PROJECT, urllib.parse.quote(room_id, safe=""))
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + guest_token()})
     doc = json.load(urllib.request.urlopen(req, timeout=10))
     return {k: plain(v) for k, v in doc.get("fields", {}).items()}
