@@ -39,3 +39,5 @@ app/build/host/ensemble_host app/tests/seq.txt app/build/host/seq
 # the host's beat: its place in the bar followed (FOLLOW HOST), its bar's length, its start and stop; what comes next
 rm -rf app/build/host/beat && mkdir -p app/build/host/beat
 app/build/host/ensemble_host app/tests/beat.txt app/build/host/beat
+# the bridge's side of the beat and of what comes next: the messages, a DAW's MIDI clock, the room's next fields
+python3 tools/test_bridge.py

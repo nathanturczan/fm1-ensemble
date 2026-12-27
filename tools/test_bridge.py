@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (C) 2026 fm1-ensemble contributors
+"""Checks of the bridge's beat and of what comes next (docs/PROTOCOL.md "The beat", "What comes next"): the
+messages' bytes, the place worked out from a DAW's MIDI clock, the bar the bridge counts itself, and the next
+harmony read from a room's fields. No MIDI port and no network: the sources are made up here."""
+import pathlib, sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import types
+
+import room_bridge as rb
+import snstate
+
+fails = 0
+
+
+def msg(kind, pos=0):                    # a MIDI message as mido gives one (its type, a song position's place)
+    return types.SimpleNamespace(type=kind, pos=pos)
+
+
+def check(ok, what):
+    global fails
+    if not ok:
+        fails += 1
+        print("FAIL", what)
+
+
+def main():
+    # the bytes (the firmware's own check, app/tests/beat.txt, sends these same ones)
+    check(snstate.encode_beat(4, 4, 2, 0) == [(0xBF, 46, 4), (0xBF, 47, 4), (0xBF, 48, 2), (0xBF, 49, 0), (0xBF, 50, 0),
+                                               (0xBF, 51, 0x28)], "a beat's bytes")
+    check(snstate.encode_beat(4, 4, 1, 2.5)[3:5] == [(0xBF, 49, 2), (0xBF, 50, 64)], "half way through the third beat")
+    check(snstate.encode_beat(4, 4, 1, 3.999)[3:5] == [(0xBF, 49, 0), (0xBF, 50, 0)], "a place rounded up to the bar line")
+    check(snstate.encode_beat(0, 0, 2, 7.25)[:5] == [(0xBF, 46, 0), (0xBF, 47, 0), (0xBF, 48, 2), (0xBF, 49, 0),
+                                                      (0xBF, 50, 32)], "no bar known: the place in the beat alone")
+    check(snstate.encode_next() == [(0xBF, 52 + i, 0) for i in range(6)] + [(0xBF, 58, 0x15)], "nothing next")
+    g7 = snstate.mask_of([2, 5, 7, 11])
+    check(snstate.encode_next(0xAB5, 0, g7, 7)[-1] == (0xBF, 58, 0x15 ^ 0x35 ^ 0x15 ^ (g7 & 0x7F) ^ (g7 >> 7) ^ 7),
+          "a next's check")
+
+    # a DAW's MIDI clock, 4/4 at 120 (a clock every 1/48 s)
+    said = []
+    c = rb.Clock(4, 4, lambda n, d, play, beat: said.append((n, d, play, beat)))
+    c.heard(msg("clock"), 0.0)
+    check(said == [], "clocks before a start say nothing")
+    c.heard(msg("start"), 0.0)
+    for i in range(120):
+        c.heard(msg("clock"), i / 48.0)
+    check([s[3] for s in said] == [0, 1, 2, 3, 0], "a beat said on each beat of the bar: %r" % said)
+    check(all(s[:3] == (4, 4, snstate.PLAY_PLAYING) for s in said), "playing, 4/4")
+    check(c.bpm is not None and abs(c.bpm - 120.0) < 0.01, "the tempo from the clocks: %r" % c.bpm)
+    c.heard(msg("stop"), 2.5)
+    check(said[-1] == (4, 4, snstate.PLAY_STOPPED, 1.0), "a stop said with the place: %r" % (said[-1],))
+    c.heard(msg("clock"), 2.6)
+    check(len(said) == 6, "clocks while stopped say nothing")
+    # taken up from the song position: bar 2, beat 3 (24 sixteenths in)
+    del said[:]
+    c.heard(msg("songpos", 24), 3.0)
+    c.heard(msg("continue"), 3.0)
+    c.heard(msg("clock"), 3.0)
+    check(said == [(4, 4, snstate.PLAY_PLAYING, 2)], "continue from a song position: %r" % said)
+    # 6/8: six beats of twelve clocks
+    del said[:]
+    c = rb.Clock(6, 8, lambda n, d, play, beat: said.append(beat))
+    c.heard(msg("start"), 0.0)
+    for i in range(73):
+        c.heard(msg("clock"), i / 48.0)
+    check(said == [0, 1, 2, 3, 4, 5, 0], "6/8: %r" % said)
+
+    # the bar counted by the bridge: 4/4 at 120, looked at every 30 ms
+    own, got = rb.OwnBeat(4, 4), []
+    for i in range(0, 4200, 30):
+        p = own.poll(120.0, i / 1000.0)
+        if p is not None:
+            got.append(p)
+    check([int(p) for p in got] == [0, 1, 2, 3, 0, 1, 2, 3, 0], "the bridge's own bar: %r" % got)
+    check(all(p - int(p) < 0.07 for p in got), "each said within 30 ms of its beat, with how far past it")
+
+    # what comes next, from a room's fields
+    room = {"scaleData": "c_diatonic", "chordData": None,
+            "scaleInfo": {"pitchClasses": [0, 2, 4, 5, 7, 9, 11], "root": 0, "name": "c_diatonic"}}
+    check(rb.next_of(room, ({}, {})) is None, "nothing next")
+    hover = dict(room, hoverChord="g_7-0", hoverChordInfo={"pitchClasses": [7, 11, 2, 5], "root": 7, "name": "_7-0"})
+    check(rb.next_of(hover, ({}, {})) == (0xAB5, 0, g7, 7), "a hovered chord, in the scale there is: %r" % (rb.next_of(hover, ({}, {})),))
+    hover = dict(room, hoverScale="g_diatonic",
+                 hoverScaleInfo={"pitchClasses": [0, 2, 4, 6, 7, 9, 11], "root": 7, "name": "g_diatonic"})
+    check(rb.next_of(hover, ({}, {})) == (snstate.mask_of([0, 2, 4, 6, 7, 9, 11]), 7, 0, 0), "a hovered scale")
+    planned = dict(room, nextScaleData="f_diatonic")
+    check(rb.next_of(planned, ({}, {})) == (snstate.mask_of([0, 2, 4, 5, 7, 9, 10]), 5, 0, 0),
+          "a prewritten piece's next scale, from its id")
+    both = dict(hover, nextScaleData="f_diatonic")
+    check(rb.next_of(both, ({}, {}))[1] == 7, "the hover comes before the planned next")
+    print("bridge: the beat and what comes next, %d failures" % fails)
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

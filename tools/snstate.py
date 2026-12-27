@@ -16,6 +16,9 @@ DATA = pathlib.Path(__file__).resolve().parents[2] / "Ensemble-Jammer" / "src" /
 STATUS, CC_FIRST, CC_COMMIT, CC_NAME, CC_ROOM = 0xBF, 102, 110, 111, 112
 CC_PICK, CC_LIST, CC_LIST_CH, CC_LIST_NAME, CC_LIST_END = 113, 114, 115, 116, 117
 CC_TUNE, CC_SCALE_NAME, CC_EXT_CHECK = 20, 44, 45     # keys bent: 20..43 (two a key), the scale's name, their check
+CC_BEAT, CC_BEAT_END, BEAT_SALT = 46, 51, 0x2A       # the host's beat: 46..50, its commit
+CC_NEXT, CC_NEXT_END, NEXT_SALT = 52, 58, 0x15       # what comes next: 52..57, its commit
+PLAY_STOPPED, PLAY_PLAYING, PLAY_UNKNOWN = 0, 1, 2
 TUNE_ZERO, TUNE_MAX = 8192, 8191                      # a key's tuning in tenths of a cent, as 8192 + tenths
 HALF_FLAT, HALF_SHARP = "<", ">"                      # how a name writes the quarter-tone signs in ASCII
 NAME_MAX, LIST_MAX = 20, 12
@@ -151,6 +154,33 @@ def encode(scale_mask, scale_root, chord_mask=0, chord_root=0, bpm=None, name=""
             + [(STATUS, CC_FIRST + i, v) for i, v in enumerate(vals)] + [(STATUS, CC_NAME, c) for c in chars]
             + [(STATUS, CC_ROOM, c) for c in rchars] + [(STATUS, CC_COMMIT, check)])
 
+
+
+def encode_beat(num=0, den=0, play=PLAY_UNKNOWN, beat=0.0):
+    """The control changes that say where the host is in its bar, now: `beat` is the place in beats of the time
+    signature's lower number, counted from 0 at the bar line (2.5: half way through the third). num 0: the bar's
+    length is not known, and only the place within the beat is said. The receiver takes the place as the moment
+    the last of these arrives, so they are sent together and at once."""
+    num, den = max(0, min(32, int(num))), int(den) if int(den) in (2, 4, 8, 16) else 0
+    beat = float(beat) % num if num else float(beat) % 1.0
+    whole, frac = int(beat), int(round((beat - int(beat)) * 128))
+    if frac == 128:
+        whole, frac = (whole + 1) % num if num else 0, 0
+    vals = [num, den if num else 0, int(play) if int(play) in (0, 1, 2) else PLAY_UNKNOWN, whole, frac]
+    check = BEAT_SALT
+    for v in vals:
+        check ^= v
+    return [(STATUS, CC_BEAT + i, v) for i, v in enumerate(vals)] + [(STATUS, CC_BEAT_END, check)]
+
+
+def encode_next(scale_mask=0, scale_root=0, chord_mask=0, chord_root=0):
+    """The control changes that say what harmony comes next, as keys (the same terms as the state's own). Both sets
+    empty: nothing is next."""
+    vals = [scale_mask & 0x7F, scale_mask >> 7, scale_root % 12, chord_mask & 0x7F, chord_mask >> 7, chord_root % 12]
+    check = NEXT_SALT
+    for v in vals:
+        check ^= v
+    return [(STATUS, CC_NEXT + i, v) for i, v in enumerate(vals)] + [(STATUS, CC_NEXT_END, check)]
 
 
 def encode_list(names, current=None):

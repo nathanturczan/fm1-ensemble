@@ -18,6 +18,17 @@ again follows the one chosen: every FM-1 on this computer then follows it.
 While the Dashboard plugin runs on this computer its scale and chord are taken straight from it (no internet in
 between), and from the room again when it stops.
 
+  tools/room_bridge.py --clock "IAC Driver Bus 1"     the beat too: MIDI clock from a DAW (Ableton: Preferences,
+                                                      Link Tempo MIDI, Sync on for that output). The FM-1s' beat and
+                                                      bar line are the DAW's, its tempo is theirs, and with FOLLOW
+                                                      HOST at PLAY its start and stop are PLAY's. MIDI clock does not
+                                                      say the time signature: --bar 3/4 (4/4 if not given)
+  tools/room_bridge.py --own-beat                     no DAW: the bridge counts the bar itself at the room's tempo,
+                                                      so every FM-1 on it has one downbeat
+
+The harmony the host is about to move to (the Dashboard's hover, or a prewritten piece's next change) is passed on
+as it is seen in the room, so an FM-1's bass can lead into it.
+
 Joins as an anonymous guest, the way strudel-scalenav does, and only reads the room. This first version asks the
 room for its state every --every seconds (strudel-scalenav listens instead); a browser bridge is issue #1.
 Pitches between the keys (quarter tones) go as bent keys: the 12-key rule, tools/twelvekey.py. Needs mido with python-rtmidi.
@@ -237,6 +248,77 @@ class Local:
                               "name": text(304, 400)}}
 
 
+class Clock:
+    """The beat from a DAW's MIDI clock (24 to a quarter note, with start, continue, stop, and the song position):
+    where it is in the bar, whether it plays, and its tempo. `tell(num, den, play, beat)` is called on each beat of
+    the bar, as its clock arrives, and at a stop. MIDI clock carries no time signature: it is given (num, den)."""
+
+    def __init__(self, num, den, tell):
+        self.num, self.den, self.tell = num, den, tell
+        self.count, self.playing, self.times, self.bpm = 0, False, [], None
+
+    def heard(self, m, now=None):
+        now = time.monotonic() if now is None else now
+        per = 24 * 4 // self.den                 # clocks to a beat of the signature
+        if m.type == "start":
+            self.count, self.playing, self.times = 0, True, []
+        elif m.type == "continue":
+            self.playing, self.times = True, []
+        elif m.type == "stop":
+            if self.playing:
+                self.playing = False
+                self.tell(self.num, self.den, snstate.PLAY_STOPPED, (self.count % (per * self.num)) / per)
+        elif m.type == "songpos":
+            self.count = m.pos * 6               # a MIDI beat is a sixteenth: six clocks
+        elif m.type == "clock" and self.playing:
+            self.times = (self.times + [now])[-97:]
+            if len(self.times) >= 25:            # the tempo over the last beats heard (four at most)
+                self.bpm = 60.0 * (len(self.times) - 1) / 24.0 / (self.times[-1] - self.times[0])
+            if self.count % per == 0:
+                self.tell(self.num, self.den, snstate.PLAY_PLAYING, (self.count % (per * self.num)) // per)
+            self.count += 1
+
+
+class OwnBeat:
+    """The bar counted here, at the tempo the FM-1s are given, from the moment the bridge starts: one downbeat for
+    every FM-1 on this bridge. The transport is not said (each player's PLAY is their own)."""
+
+    def __init__(self, num, den):
+        self.num, self.den, self.at, self.beats, self.said = num, den, None, 0.0, -1
+
+    def poll(self, bpm, now=None):
+        """The place to say now, in beats of the bar, when a new beat has begun since the last one said; else None."""
+        now = time.monotonic() if now is None else now
+        if self.at is not None:
+            self.beats += (now - self.at) * (bpm or 120.0) / 60.0 * self.den / 4.0
+        self.at = now
+        if int(self.beats) == self.said:
+            return None
+        self.said = int(self.beats)
+        return self.beats % self.num
+
+
+def next_of(data, tables):
+    """What the room says comes next, as (scale mask, scale root, chord mask, chord root), or None: the host's
+    hover (the Dashboard writes hoverScale / hoverChord while its pointer is over a target), else a prewritten
+    piece's next change (nextScaleData / nextChordData). A next chord alone is in the scale there is."""
+    for sk, ck in (("hoverScale", "hoverChord"), ("nextScaleData", "nextChordData")):
+        sid, cid = data.get(sk), data.get(ck)
+        si = data.get(sk + "Info") if sk.startswith("hover") else None
+        ci = data.get(ck + "Info") if ck.startswith("hover") else None
+        if not (sid or cid or si or ci):
+            continue
+        if not isinstance(sid, str):
+            sid = None
+        if not isinstance(cid, str):
+            cid = None
+        st = state_of({"scaleData": sid or data.get("scaleData"), "chordData": cid,
+                       "scaleInfo": si if (si or sid) else data.get("scaleInfo"), "chordInfo": ci}, tables)
+        if st:
+            return st[:4]
+    return None
+
+
 def numbers(pcs):
     return [p for p in pcs if isinstance(p, (int, float)) and not isinstance(p, bool)]
 
@@ -320,6 +402,12 @@ def main():
                          "a change, and from the room when it does not; the room is still read for the tempo and name")
     ap.add_argument("--room-only", action="store_true",
                     help="never the plugin on this computer: follow the room alone (someone else leads it)")
+    ap.add_argument("--clock", metavar="PORT",
+                    help="the beat from a DAW's MIDI clock on the MIDI input whose name contains PORT: the bar's "
+                         "place, start and stop, and the tempo (which then is the DAW's, not the room's)")
+    ap.add_argument("--own-beat", action="store_true",
+                    help="count the bar here at the room's tempo, so the FM-1s on this bridge share a downbeat")
+    ap.add_argument("--bar", default="4/4", help="the time signature said with the beat (default 4/4)")
     ap.add_argument("--list", action="store_true", help="print the ensembles an FM-1 is offered, and stop")
     a = ap.parse_args()
     if a.list:
@@ -346,19 +434,52 @@ def main():
     def outs():
         return sorted({n for n in mido.get_output_names() if a.port.lower() in n.lower()})
 
-    def send(msgs):
+    import threading
+    opened, gate = {}, threading.Lock()      # the FM-1s' outputs, kept open (a beat is said as it falls)
+
+    def send(msgs, names=None):
         if ble:
             return ble.send(msgs)
-        names = outs()
-        for n in names:
-            with mido.open_output(n) as out:
-                for m in msgs:
-                    out.send(mido.Message.from_bytes(list(m)))
-        return names
+        with gate:
+            names = outs() if names is None else names
+            for n in set(opened) - set(names):   # an FM-1 unplugged
+                opened.pop(n).close()
+            for n in names:
+                try:
+                    if n not in opened:
+                        opened[n] = mido.open_output(n)
+                    for m in msgs:
+                        opened[n].send(mido.Message.from_bytes(list(m)))
+                except (OSError, IOError):
+                    port = opened.pop(n, None)
+                    if port:
+                        port.close()
+            return names
 
-    import threading
+    try:
+        num, den = (int(x) for x in a.bar.split("/"))
+        assert 1 <= num <= 32 and den in (2, 4, 8, 16)
+    except (ValueError, AssertionError):
+        sys.exit("--bar is a time signature: 4/4, 3/4, 6/8 (a lower number of 2, 4, 8, or 16)")
+    known = []                               # the FM-1s' outputs as last looked for (looking is slow)
+
+    def say_beat(n, d, play, beat):          # (from the clock's own thread: at once)
+        send(snstate.encode_beat(n, d, play, beat), None if ble else list(known))
+
+    clock = own = None
+    if a.clock:
+        ports = [n for n in mido.get_input_names() if a.clock.lower() in n.lower()]
+        if not ports:
+            sys.exit("no MIDI input named like %r. The inputs: %s" % (a.clock, ", ".join(mido.get_input_names())))
+        clock = Clock(num, den, say_beat)
+        clock_port = mido.open_input(ports[0], callback=clock.heard)
+        print("the beat is %s's MIDI clock, %d/%d" % (ports[0], num, den), flush=True)
+    elif a.own_beat:
+        own = OwnBeat(num, den)
+        print("the beat is counted here, %d/%d" % (num, den), flush=True)
+    nxt = nxt_sent = None                    # what comes next in the room; as last sent
     local = None if a.room_only else Local()
-    near = near_st = bpm_seen = told_local = None
+    near = near_st = bpm_seen = told_local = tempo = None
     box, reader, cur = {}, None, None        # the room is read on its own thread: a slow or stalled connection must
                                              # not stop the repeats, or the FM-1s say LOST with the bridge running
 
@@ -407,6 +528,7 @@ def main():
                     print("no connection (%s); the FM-1s keep the last harmony" % e, file=sys.stderr, flush=True)
             else:
                 cur = state_of(data, tables)
+                nxt = next_of(data, tables)
                 title = data.get("roomName") if isinstance(data.get("roomName"), str) else rid
                 seen = data.get("bpm") if isinstance(data.get("bpm"), (int, float)) else None
                 if seen != bpm_seen:
@@ -417,14 +539,28 @@ def main():
                     told = "empty"
                     print("%r has no scale yet: waiting for its host" % title, file=sys.stderr, flush=True)
         st = near_st or cur
+        if st and clock and clock.bpm:       # the DAW's tempo is the tempo (to a fifth of a beat a minute, so the
+            if abs(clock.bpm - (tempo or 0)) >= 0.2:     # clock's unevenness does not send the state over and over)
+                tempo = round(clock.bpm, 1)
+            st = st[:4] + (tempo,) + st[5:]
+        if st and own:
+            place = own.poll(st[4])
+            if place is not None:
+                send(snstate.encode_beat(num, den, snstate.PLAY_UNKNOWN, place), None if ble else list(known))
         if st and (st[:8] != last or now - sent_at >= a.repeat):
+            known[:] = [] if ble else outs()
             names = send(snstate.encode(st[0], st[1], st[2], st[3], bpm=st[4], name=st[5], room=title or rid, tuning=st[6],
-                                        scale_name=st[7]))
+                                        scale_name=st[7])
+                         + snstate.encode_next(*(nxt if nxt and nxt != st[:4] else ())), None if ble else list(known))
+            nxt_sent = nxt
             if st[:8] != last or told != tuple(names):
                 print(time.strftime("%H:%M:%S"), title or rid, "|", st[8], "->", ", ".join(names) or "no FM-1 found",
                       flush=True)
                 told = tuple(names)
             last, sent_at = st[:8], now
+        elif st and nxt != nxt_sent:         # what comes next changed, the harmony did not
+            send(snstate.encode_next(*(nxt if nxt and nxt != st[:4] else ())), None if ble else list(known))
+            nxt_sent = nxt
         if due:
             if a.once:
                 return
@@ -456,7 +592,7 @@ def main():
                     print(time.strftime("%H:%M:%S"), "an FM-1 chose", offered[value - 1][1], flush=True)
             except (urllib.error.URLError, TimeoutError) as e:
                 print("no connection (%s): no list" % e, file=sys.stderr, flush=True)
-        time.sleep(0.002 if near is not None else 0.03)
+        time.sleep(0.002 if near is not None or own else 0.03)
 
 
 if __name__ == "__main__":
