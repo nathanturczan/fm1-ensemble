@@ -276,33 +276,54 @@ def main():
                     out.send(mido.Message.from_bytes(list(m)))
         return names
 
+    import threading
+    box, reader, cur = {}, None, None        # the room is read on its own thread: a slow or stalled connection must
+                                             # not stop the repeats, or the FM-1s say LOST with the bridge running
+
+    def read(r):
+        try:
+            box["got"] = (r, room(r), None)
+        except Exception as e:
+            box["got"] = (r, None, e)
+
     while True:
         now = time.time()
-        if now - looked_at >= a.every:       # the room
+        due = now - looked_at >= a.every     # the room
+        if due:
             looked_at = now
-            st = None
-            try:
-                data = room(rid)
-                st = state_of(data, tables)
-                title = data.get("roomName") if isinstance(data.get("roomName"), str) else rid
-                if st is None and told != "empty":
-                    told = "empty"
-                    print("%r has no scale yet: waiting for its host" % title, file=sys.stderr, flush=True)
-            except urllib.error.HTTPError as e:
+            if a.once:
+                read(rid)
+            elif reader is None or not reader.is_alive():
+                reader = threading.Thread(target=read, args=(rid,), daemon=True)
+                reader.start()
+        got = box.pop("got", None)
+        if got and got[0] == rid:
+            _, data, e = got
+            if isinstance(e, urllib.error.HTTPError):
                 if e.code == 404:
                     sys.exit("no ensemble with the id %r. Use the name it has in the Dashboard, or the last part of "
                              "its link." % rid)
                 print("room %r: HTTP %s" % (rid, e.code), file=sys.stderr, flush=True)
-            except (urllib.error.URLError, TimeoutError) as e:
-                print("no connection (%s); the FM-1s keep the last harmony" % e, file=sys.stderr, flush=True)
-            if st and (st[:8] != last or now - sent_at >= a.repeat):
-                names = send(snstate.encode(st[0], st[1], st[2], st[3], bpm=st[4], name=st[5], room=title, tuning=st[6],
-                                            scale_name=st[7]))
-                if st[:8] != last or told != tuple(names):
-                    print(time.strftime("%H:%M:%S"), title, "|", st[8], "->", ", ".join(names) or "no FM-1 found",
-                          flush=True)
-                    told = tuple(names)
-                last, sent_at = st[:8], now
+            elif e is not None:
+                if told != "down":
+                    told = "down"
+                    print("no connection (%s); the FM-1s keep the last harmony" % e, file=sys.stderr, flush=True)
+            else:
+                cur = state_of(data, tables)
+                title = data.get("roomName") if isinstance(data.get("roomName"), str) else rid
+                if cur is None and told != "empty":
+                    told = "empty"
+                    print("%r has no scale yet: waiting for its host" % title, file=sys.stderr, flush=True)
+        st = cur
+        if st and (st[:8] != last or now - sent_at >= a.repeat):
+            names = send(snstate.encode(st[0], st[1], st[2], st[3], bpm=st[4], name=st[5], room=title, tuning=st[6],
+                                        scale_name=st[7]))
+            if st[:8] != last or told != tuple(names):
+                print(time.strftime("%H:%M:%S"), title, "|", st[8], "->", ", ".join(names) or "no FM-1 found",
+                      flush=True)
+                told = tuple(names)
+            last, sent_at = st[:8], now
+        if due:
             if a.once:
                 return
             want = set() if ble else {n for n in mido.get_input_names() if a.port.lower() in n.lower()}
@@ -329,7 +350,7 @@ def main():
                     rid = offered[value - 1][0]
                     CHOICE.parent.mkdir(parents=True, exist_ok=True)
                     CHOICE.write_text(rid + "\n")
-                    last, looked_at = None, 0.0      # its state at once
+                    last, cur, looked_at = None, None, 0.0      # its state at once
                     print(time.strftime("%H:%M:%S"), "an FM-1 chose", offered[value - 1][1], flush=True)
             except (urllib.error.URLError, TimeoutError) as e:
                 print("no connection (%s): no list" % e, file=sys.stderr, flush=True)
