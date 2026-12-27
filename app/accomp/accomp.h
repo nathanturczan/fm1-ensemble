@@ -218,6 +218,9 @@ unsigned acc_step_in(unsigned step, unsigned from_spb, unsigned to_spb);
  * let go is taken again as the new bottom note on the bass's next step. Where the pattern has a hit on that step it
  * is played as written, once. A chord that was not sounding waits for the pattern's next hit. */
 void acc_set_harmony(acc_t *a, const acc_harmony_t *h, const acc_harmony_t *next);
+/* The harmony after this one alone, as it becomes known or stops being (null): the one playing is left as it is,
+ * nothing is struck again, and approach notes and a walk aim at it from here. */
+void acc_set_next(acc_t *a, const acc_harmony_t *next);
 /* The harmony waiting takes effect now, between steps (the caller's clock chooses the moment: at once, or half a
  * step on). What no longer belongs is let go as on a step. For each layer in `strike` (ACC_L_BASS, ACC_L_CHORD) what
  * a step would strike again is struck now: a chord that was held, as the new chord for the steps the old one had

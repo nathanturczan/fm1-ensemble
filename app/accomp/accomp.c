@@ -314,6 +314,14 @@ void acc_set_harmony(acc_t *a, const acc_harmony_t *h, const acc_harmony_t *next
         a->next = *next;
 }
 
+void acc_set_next(acc_t *a, const acc_harmony_t *next)
+{
+    a->has_next = next != 0;
+    if (next)
+        a->next = *next;
+    a->walk_dirty = 1;                   /* (a walk aims again from where it is) */
+}
+
 void acc_stop(acc_t *a)
 {
     bass_off(a);

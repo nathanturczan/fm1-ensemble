@@ -1,0 +1,295 @@
+# The host's beat (issue #5; docs/PROTOCOL.md "The beat"): a host says where it is in its bar, and the FM-1's clock is
+# brought into line. FOLLOW HOST (a row of the settings): OFF, BEAT, BAR (as made), PLAY. ROCK at 120: a beat is
+# 500 ms, a bar 2 s, a step 125 ms. hbin: the clock is within 3 ms of the host's place. hbputs: times the clock was
+# put there with nothing playing. hblines: steps of the FM-1's own made a bar's first to meet the host's line.
+# accflam: a part struck twice under 23 ms apart (never). Then what comes next (issue #31). (Written by a script
+# that keeps the time, so each message says the place a host would be at: a tap is 80 ms, a spin 1.)
+wait 700
+listen
+wait 40
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 60
+expect bpm10 1200
+expect follow 2
+expect hblive 0
+# a message with a wrong check is refused
+midi BF 2E 04
+midi BF 2F 04
+midi BF 30 02
+midi BF 31 00
+midi BF 32 00
+midi BF 33 00
+wait 20
+expect hbrefused 1
+expect hbmsgs 0
+# 4/4, the transport not said, beat 1 now: nothing plays, so the clock is put there
+midi BF 2E 04
+midi BF 2F 04
+midi BF 30 02
+midi BF 31 00
+midi BF 32 00
+midi BF 33 28
+wait 30
+expect hbmsgs 1
+expect hblive 1
+expect hbjumps 1
+expect hbputs 1
+expect hbin 1
+expect meternow 0
+# PLAY waits for the host's bar line, and starts on it
+wait 700
+tap PLAY
+wait 300
+expect accrun 0
+wait 830
+expect accrun 0
+wait 120
+expect accrun 1
+expect hbin 1
+expect hblines 0
+# a message that agrees changes nothing
+wait 450
+midi BF 2E 04
+midi BF 2F 04
+midi BF 30 02
+midi BF 31 01
+midi BF 32 03
+midi BF 33 2A
+wait 40
+expect hbjumps 1
+expect hbin 1
+# one that is 20 ms ahead of where the host was thought to be (uneven arrival): taken a quarter of the way, and the
+# clock runs in, with no step moved
+wait 460
+midi BF 2E 04
+midi BF 2F 04
+midi BF 30 02
+midi BF 31 02
+midi BF 32 08
+midi BF 33 22
+wait 400
+expect hbjumps 1
+expect hblines 0
+expect hbin 1
+expect accflam 0
+# the host jumps (to the middle of its beat 2): the FM-1's step nearest the host's next bar line becomes a bar's
+# first, and what is left is run in
+wait 100
+midi BF 2E 04
+midi BF 2F 04
+midi BF 30 02
+midi BF 31 01
+midi BF 32 40
+midi BF 33 69
+wait 40
+expect hbjumps 2
+expect hblines 0
+wait 1310
+expect hblines 1
+wait 600
+expect hbin 1
+expect accflam 0
+expect accrun 1
+# the host's bar is three beats: the FM-1's is too, from the bar line where that is taken
+midi BF 2E 03
+midi BF 2F 04
+midi BF 30 02
+midi BF 31 00
+midi BF 32 00
+midi BF 33 2F
+wait 4200
+expect meternow 3
+expect hbin 1
+expect accflam 0
+# a bar of the player's own (PLAY held, SELECT: 5 beats) stands; the beat is still the host's
+press PLAY
+wait 40
+spin SELECT 1
+wait 40
+spin SELECT 1
+wait 40
+spin SELECT 1
+wait 40
+spin SELECT 1
+wait 40
+release PLAY
+wait 40
+midi BF 2E 03
+midi BF 2F 04
+midi BF 30 02
+midi BF 31 02
+midi BF 32 73
+midi BF 33 5E
+wait 3200
+expect meternow 5
+expect hbin 1
+expect accflam 0
+press PLAY
+wait 40
+spin SELECT -1
+wait 40
+spin SELECT -1
+wait 40
+spin SELECT -1
+wait 40
+spin SELECT -1
+wait 40
+release PLAY
+wait 40
+tap PLAY
+wait 100
+expect accrun 0
+# FOLLOW HOST at PLAY: the host's start and stop are PLAY's
+tap GLO
+wait 60
+spin SELECT 4
+wait 40
+spin SELECT 4
+wait 40
+spin SELECT 4
+wait 40
+spin SELECT 1
+wait 40
+expect setrow 13
+said FOLLOW HOST
+spin K1 1
+wait 40
+said FOLLOW HOST PLAY
+expect follow 3
+tap HOME
+wait 60
+midi BF 2E 04
+midi BF 2F 04
+midi BF 30 00
+midi BF 31 00
+midi BF 32 00
+midi BF 33 2A
+wait 40
+expect accrun 0
+midi BF 2E 04
+midi BF 2F 04
+midi BF 30 01
+midi BF 31 00
+midi BF 32 00
+midi BF 33 2B
+wait 60
+expect accrun 1
+wait 500
+midi BF 2E 04
+midi BF 2F 04
+midi BF 30 01
+midi BF 31 01
+midi BF 32 0F
+midi BF 33 25
+wait 400
+expect hbin 1
+midi BF 2E 04
+midi BF 2F 04
+midi BF 30 00
+midi BF 31 01
+midi BF 32 76
+midi BF 33 5D
+wait 60
+expect accrun 0
+expect hblive 0
+# FOLLOW HOST at OFF: the clock is its own
+tap GLO
+wait 60
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+said FOLLOW HOST OFF
+expect follow 0
+tap HOME
+wait 60
+expect hbputs 1
+midi BF 2E 04
+midi BF 2F 04
+midi BF 30 02
+midi BF 31 02
+midi BF 32 40
+midi BF 33 6A
+wait 100
+expect hbputs 1
+expect hblive 1
+tap PLAY
+wait 60
+expect accrun 1
+tap PLAY
+wait 60
+# no message for eight seconds: the host's place is let go
+wait 8200
+expect hblive 0
+# ---------------------------------------------------------------- what comes next
+tap PLAY
+wait 300
+expect accrun 1
+expect accnext 0
+# G 7 next (D F G B, root G), in the scale there is
+midi BF 34 35
+midi BF 35 15
+midi BF 36 00
+midi BF 37 24
+midi BF 38 11
+midi BF 39 07
+midi BF 3A 07
+wait 200
+expect nextseq 1
+expect accnext 1
+# the same again changes nothing
+midi BF 34 35
+midi BF 35 15
+midi BF 36 00
+midi BF 37 24
+midi BF 38 11
+midi BF 39 07
+midi BF 3A 07
+wait 100
+expect nextseq 1
+# a wrong check is refused
+midi BF 34 00
+midi BF 35 00
+midi BF 36 00
+midi BF 37 00
+midi BF 38 00
+midi BF 39 00
+midi BF 3A 00
+wait 60
+expect nextrefused 1
+expect accnext 1
+# the change comes (the state is G 7 now): what was next is here, and nothing is next until the host says
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 2B
+wait 300
+expect accnext 0
+# cleared
+midi BF 34 00
+midi BF 35 00
+midi BF 36 00
+midi BF 37 00
+midi BF 38 00
+midi BF 39 00
+midi BF 3A 15
+wait 200
+expect nextseq 2
+expect accnext 0
+tap PLAY
+wait 100

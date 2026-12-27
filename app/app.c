@@ -37,6 +37,19 @@
 #define HS_CC_LIST_NAME 116u             /* the name ends; 1: the ensemble followed now */
 #define HS_CC_LIST_END 117u              /* XOR of every value since the list began */
 #define RL_MAX 12u
+/* the host's beat (docs/PROTOCOL.md "The beat"; issue #5): where the host is in its bar, a few times a bar */
+#define HS_CC_BEAT 46u                   /* 46..50: HB_*; 51 the commit */
+#define HS_CC_BEAT_END 51u
+#define HB_SALT 0x2Au
+enum { HB_NUM, HB_DEN, HB_PLAY, HB_BEAT, HB_FRAC, HB_N };
+/* what comes next (docs/PROTOCOL.md "What comes next"; issue #31): the harmony the host is about to move to */
+#define HS_CC_NEXT 52u                   /* 52..57: scale low, high, root, chord low, high, root; 58 the commit */
+#define HS_CC_NEXT_END 58u
+#define NX_SALT 0x15u
+#define NX_N 6u
+static uint8_t hb_rx[HB_N], hb_have, nx_rx[NX_N], nx_have;
+static void hb_commit(uint32_t v);
+static void nx_commit(uint32_t v);
 enum { HS_SCALE_LO, HS_SCALE_HI, HS_SCALE_ROOT, HS_CHORD_LO, HS_CHORD_HI, HS_CHORD_ROOT, HS_BPM_HI, HS_BPM_LO, HS_N };
 
 static volatile uint16_t hs_scale = 0xAB5u;   /* C diatonic until a host says otherwise */
@@ -108,6 +121,24 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
     if (cc == HS_CC_EXT) {                   /* all twelve keys or none, and the values as they were sent */
         hs_ext_ok = (uint8_t)(hs_ext_seen && v == (hs_ext_sum & 0x7Fu) && (!hs_tune_have || hs_tune_have == 0xFFFFFFu));
         hs_ext_seen = 2;
+        return;
+    }
+    if (cc >= HS_CC_BEAT && cc < HS_CC_BEAT + HB_N) {
+        hb_rx[cc - HS_CC_BEAT] = (uint8_t)v;
+        hb_have |= (uint8_t)(1u << (cc - HS_CC_BEAT));
+        return;
+    }
+    if (cc == HS_CC_BEAT_END) {
+        hb_commit(v);
+        return;
+    }
+    if (cc >= HS_CC_NEXT && cc < HS_CC_NEXT + NX_N) {
+        nx_rx[cc - HS_CC_NEXT] = (uint8_t)v;
+        nx_have |= (uint8_t)(1u << (cc - HS_CC_NEXT));
+        return;
+    }
+    if (cc == HS_CC_NEXT_END) {
+        nx_commit(v);
         return;
     }
     if (cc == HS_CC_NAME) {
@@ -305,6 +336,8 @@ typedef struct {
         uint8_t note[SQ_NPAT][SQ_NSTEP]; /* each step: 0 a rest, else the key's note + 1, as the key gave it: it is
                                           * mapped to the harmony when it plays, as a key's is */
     } sq;
+    uint8_t follow;                      /* how far the host's beat is followed: 0 its bar (also for what an earlier
+                                          * build kept), else FH_* + 1 (the settings' FOLLOW HOST) */
 } settings_t;
 #define VIB_RATE_LO 30u
 #define VIB_RATE_HI 90u
@@ -1303,6 +1336,197 @@ static void acc_levels(void)             /* main loop */
     dr_kit_level((uint32_t)set.acc_level * set.acc_dlevel / 100u);
 }
 
+/* ---------------------------------------------------- the host's beat --- */
+/* A host may say where it is in its bar a few times a bar (docs/PROTOCOL.md "The beat"; issue #5). The FM-1 keeps
+ * its own clock and brings it into line: FOLLOW HOST (the settings) says how far.
+ *   OFF   the clock is its own, as before.
+ *   BEAT  the beat falls with the host's; the bar is the FM-1's own.
+ *   BAR   .. and the bar line is the host's, with the host's number of beats in the bar unless the player has
+ *         chosen a bar of their own (PLAY held, SELECT: then that stands, and only the beat is the host's).
+ *   PLAY  .. and the host's start and stop are PLAY's.
+ * BAR until it is set: an ensemble member's rhythm is in time with the host's, and they still choose when to play.
+ *
+ * hb_pos is the host's place in its bar as it is believed to be now, in the clock's units (CLK_FULL to a tick),
+ * carried on by every block of audio at the tempo; a message corrects it (a quarter of the way when it is near,
+ * since a message's arrival is uneven, wholly when it is far: the host has jumped). The clock is then brought to
+ * it without a step sounded twice or left out:
+ *   a little out (HB_NEAR ticks or half a step): the clock runs up to an eighth faster or slower until it is there;
+ *   further, with nothing playing: the clock is put there;
+ *   further, while something plays: the step of the FM-1's own that falls nearest the host's bar line (BEAT: its
+ *     beat) becomes the first step of a bar, every layer from its start, as at a change of the bar's length; what
+ *     is left, under half a step, is then run off as above.
+ * PLAY pressed while a host is followed starts on the host's next bar line (BEAT: its next beat). After HB_STALE
+ * without a message the clock is its own again. */
+enum { FH_OFF, FH_BEAT, FH_BAR, FH_PLAY, FH_N };
+#define HB_STALE (44100u * 8u)           /* frames */
+#define HB_NEAR 3u                       /* ticks: an eighth of a beat */
+static uint32_t follow_mode(void)        /* FH_*: BAR until it is set */
+{
+    return set.follow >= 1u && set.follow <= FH_N ? set.follow - 1u : FH_BAR;
+}
+#define HB_U 1000                        /* a place is counted in thousandths of a tick here (whole numbers of 32 bits) */
+#define HB_UNIT (CLK_FULL / 1000u)
+static uint32_t hb_tick, hb_acc;         /* the host's place in its bar: its tick, and how far toward the next (of CLK_FULL) */
+static uint32_t hb_bar;                  /* the host's bar in ticks (bar not known: one beat) */
+static uint32_t hb_age = HB_STALE, hb_seen = HB_STALE;   /* frames since a place was given; since any message */
+static uint8_t hb_live;                  /* the host is giving its place (it plays, or does not say) */
+static uint8_t hb_known;                 /* .. and its bar's length with it */
+static uint8_t hb_play = 2;              /* its transport as last said: 0 stopped, 1 playing, 2 not said */
+static volatile uint8_t hb_q;            /* its bar in quarters when that is a whole number METER_LO..METER_HI, else 0 */
+static volatile uint8_t hb_num, hb_den;  /* its time signature as said (0: not said) */
+static uint8_t hb_at_bar, hb_at_beat;    /* this block of audio: the host's bar line, its beat, falls due */
+static uint8_t hb_want;                  /* the clock is further out than it can be run in: wait for the host's line */
+static uint8_t hb_put;                   /* a message has just put the host's place (not yet carried on) */
+static uint32_t hb_msgs, hb_refused, hb_jumps, hb_lines, hb_puts;   /* (the tests) */
+static int32_t hb_err;                   /* (the tests) the host's place past the clock's, in thousandths of a tick */
+
+static int32_t hb_wrap(int32_t e, int32_t span)   /* e taken the short way round a span */
+{
+    e %= span;
+    if (e < 0)
+        e += span;
+    return e > span / 2 ? e - span : e;
+}
+
+static int32_t hb_place(void)            /* the host's place in its bar, thousandths of a tick */
+{
+    return (int32_t)(hb_tick * HB_U + hb_acc / HB_UNIT);
+}
+
+static void hb_commit(uint32_t v)        /* audio interrupt: a beat message whole */
+{
+    uint32_t i, sum = HB_SALT, num = hb_rx[HB_NUM], den = hb_rx[HB_DEN], play = hb_rx[HB_PLAY], bt, bar;
+    int32_t at, span, e;
+    for (i = 0; i < HB_N; i++)
+        sum ^= hb_rx[i];
+    i = hb_have;
+    hb_have = 0;
+    if (i != (1u << HB_N) - 1u || sum != v || num > 32u || play > 2u || hb_rx[HB_BEAT] > 31u
+        || (den != 0u && den != 2u && den != 4u && den != 8u && den != 16u) || (num && hb_rx[HB_BEAT] >= num)) {
+        hb_refused++;
+        return;
+    }
+    hb_msgs++;
+    hb_seen = 0;
+    bt = CLK_PPQ * 4u / (den ? den : 4u);
+    bar = num ? num * bt : CLK_PPQ;
+    hb_num = (uint8_t)num;
+    hb_den = (uint8_t)(num ? (den ? den : 4u) : 0u);
+    hb_q = (uint8_t)(num && bar % CLK_PPQ == 0u && bar / CLK_PPQ >= METER_LO && bar / CLK_PPQ <= METER_HI
+                     ? bar / CLK_PPQ : 0u);
+    if (follow_mode() == FH_PLAY) {          /* the host's start and stop are PLAY's */
+        if (play == 1u && hb_play != 1u)
+            acc_want = 1;
+        else if (play == 0u && hb_play == 1u)
+            acc_want = 0;
+    }
+    hb_play = (uint8_t)play;
+    if (play == 0u || (num && bar % CLK_PPQ)) {   /* stopped, or a bar that is not whole beats of ours (7/8): its
+                                                   * place is not followed */
+        hb_live = 0;
+        return;
+    }
+    span = (int32_t)bar * HB_U;
+    at = num ? (int32_t)(hb_rx[HB_BEAT] * bt) * HB_U : 0;
+    at += (int32_t)(hb_rx[HB_FRAC] * bt) * HB_U / 128;
+    at %= span;
+    e = hb_wrap(at - hb_place(), span);
+    if (!hb_live || bar != hb_bar || hb_known != (num != 0u) || e > (int32_t)HB_NEAR * HB_U
+        || e < -(int32_t)HB_NEAR * HB_U) {
+        hb_jumps++;                          /* the first, or the host has jumped */
+        hb_put = 1;
+    } else {
+        at = (hb_place() + e / 4 + span) % span;   /* (a message's arrival is uneven: a quarter of the way) */
+    }
+    hb_tick = (uint32_t)(at / HB_U);
+    hb_acc = (uint32_t)(at % HB_U) * HB_UNIT;
+    hb_bar = bar;
+    hb_known = (uint8_t)(num != 0u);
+    hb_live = 1;
+    hb_age = 0;
+}
+
+/* Before the clock is advanced: the host's place carried on by this block (inc: the block in the clock's units),
+ * and whether its bar line and its beat fall due in it. A place a message has just put within HB_NEAR ticks past a
+ * line counts as the line falling due (the host started, and said so a moment later). */
+static void hb_run(uint32_t n, uint32_t inc)   /* audio interrupt */
+{
+    hb_at_bar = hb_at_beat = 0;
+    hb_seen = hb_seen >= HB_STALE ? HB_STALE : hb_seen + n;
+    hb_age = hb_age >= HB_STALE ? HB_STALE : hb_age + n;
+    if (hb_seen >= HB_STALE)
+        hb_q = hb_num = hb_den = 0;
+    if (hb_age >= HB_STALE)
+        hb_live = 0;
+    if (!hb_live) {
+        hb_put = 0;
+        return;
+    }
+    if (hb_put) {                            /* put there by a message since the last block */
+        hb_put = 0;
+        if (hb_tick < HB_NEAR)
+            hb_at_bar = hb_at_beat = 1;
+        else if (hb_tick % CLK_PPQ < HB_NEAR)
+            hb_at_beat = 1;
+    }
+    hb_acc += inc;
+    while (hb_acc >= CLK_FULL) {
+        hb_acc -= CLK_FULL;
+        if (++hb_tick >= hb_bar) {
+            hb_tick = 0;
+            hb_at_bar = 1;
+        }
+        if (hb_tick % CLK_PPQ == 0u)
+            hb_at_beat = 1;
+    }
+    if (!hb_known)
+        hb_at_bar = 0;
+}
+
+static uint32_t hb_following(void)       /* FH_*: how far the host is followed now (FH_OFF: no host, or not asked) */
+{
+    return hb_live ? follow_mode() : FH_OFF;
+}
+
+/* The bar's length in the style's beats as it should be now, and what has it: the player's own choice, else the
+ * host's bar while it is followed to the bar, else the style's own (0). */
+static uint32_t meter_eff(uint32_t *tgt)
+{
+    *tgt = mtgt_want % PT_N;
+    if (!meter_want && hb_q && follow_mode() >= FH_BAR) {
+        *tgt = PT_ALL;
+        return hb_q;
+    }
+    return meter_want;
+}
+
+/* What comes next (docs/PROTOCOL.md "What comes next"; issue #31): the harmony the host is about to move to, as
+ * keys. The accompaniment's bass aims its approach notes and a fill-in's run at it (accomp.h). Nothing next: both
+ * sets empty. */
+static volatile uint16_t nx_scale, nx_chord;
+static volatile uint8_t nx_sroot, nx_croot;
+static volatile uint32_t nx_seq;         /* nexts that changed something */
+static uint32_t nx_refused, acc_nx_seq;
+
+static void nx_commit(uint32_t v)        /* audio interrupt */
+{
+    uint32_t i, sum = NX_SALT, have = nx_have;
+    uint16_t scale = (uint16_t)(nx_rx[0] | nx_rx[1] << 7), chord = (uint16_t)(nx_rx[3] | nx_rx[4] << 7);
+    for (i = 0; i < NX_N; i++)
+        sum ^= nx_rx[i];
+    nx_have = 0;
+    if (have != (1u << NX_N) - 1u || sum != v || nx_rx[1] > 31u || nx_rx[4] > 31u || nx_rx[2] > 11u || nx_rx[5] > 11u) {
+        nx_refused++;
+        return;
+    }
+    if (scale != nx_scale || chord != nx_chord || nx_rx[2] != nx_sroot || nx_rx[5] != nx_croot)
+        nx_seq++;
+    nx_scale = scale;
+    nx_chord = chord;
+    nx_sroot = nx_rx[2];
+    nx_croot = nx_rx[5];
+}
+
 static uint32_t bar_steps(void)          /* the clock's bar, in the style's steps */
 {
     return meter_now && mtgt_now == PT_ALL ? (uint32_t)meter_now * acc.style->steps_per_beat : acc.style->steps;
@@ -1310,8 +1534,9 @@ static uint32_t bar_steps(void)          /* the clock's bar, in the style's step
 
 static void meter_take(void)             /* audio interrupt: what was asked for is in effect from here (a bar line) */
 {
-    meter_now = meter_want;
-    mtgt_now = (uint8_t)(mtgt_want % PT_N);
+    uint32_t tgt;
+    meter_now = (uint8_t)meter_eff(&tgt);
+    mtgt_now = (uint8_t)tgt;
     acc_set_bar(&acc, ACC_L_ALL, 0);
     if (meter_now)
         acc_set_bar(&acc, PT_LAYERS[mtgt_now], (uint32_t)meter_now * acc.style->steps_per_beat);
@@ -1329,11 +1554,31 @@ static void acc_harmony(void)            /* audio interrupt: the ensemble's harm
         acc.chroma = ACC_CHROMA_OFF;
     acc_set_harmony(&acc, &h, 0);
     acc_hs_seq = hs_seq;
+    acc_nx_seq = nx_seq - 1u;            /* (the next, below, against this harmony) */
+}
+
+static void acc_next(void)               /* audio interrupt: what the host says comes next, for the engine to aim at */
+{
+    acc_harmony_t h;
+    acc_nx_seq = nx_seq;
+    h.scale = nx_scale & 0xFFFu;
+    h.scale_root = nx_sroot % 12u;
+    h.chord = nx_chord & 0xFFFu;
+    h.chord_root = nx_croot % 12u;
+    h.bass_pc = ACC_NO_BASS;
+    if (!h.scale)                        /* a next chord alone: in the scale there is */
+        h.scale = hs_scale & 0xFFFu, h.scale_root = hs_sroot % 12u;
+    /* nothing next, or what is already here (the change has come and the host has not yet cleared it) */
+    if ((!nx_scale && !nx_chord)
+        || (h.scale == (hs_scale & 0xFFFu) && h.chord == (hs_chord & 0xFFFu) && h.chord_root == hs_croot % 12u))
+        acc_set_next(&acc, 0);
+    else
+        acc_set_next(&acc, &h);
 }
 
 /* Before the clock is advanced: what the main loop asked for is taken up. 1 when a bar starts now (PLAY): the clock
  * then starts with it. */
-static int acc_ready(void)               /* audio interrupt */
+static int acc_ready(int hold)           /* audio interrupt */
 {
     uint32_t want = acc_want, style = acc_style_want % ACC_NSTYLES, boct = acc_boct_want % ACC_NBOCT, start = 0;
     const acc_bass_t *bass = acc_bass_want % ACC_NBASSES ? &ACC_BASSES[acc_bass_want % ACC_NBASSES] : 0;
@@ -1373,6 +1618,8 @@ static int acc_ready(void)               /* audio interrupt */
         return 0;
     }
     if (!acc_running) {                      /* PLAY: the bar starts now */
+        if (hold)                            /* .. or on the host's next line (FOLLOW HOST) */
+            return 0;
         acc_running = 1;
         acc_harmony();
         acc.has_pending = 0;
@@ -1382,6 +1629,8 @@ static int acc_ready(void)               /* audio interrupt */
     }
     if (acc_hs_seq != hs_seq)
         acc_harmony();
+    if (acc_nx_seq != nx_seq)
+        acc_next();
     if (acc_bottom_done != acc_bottom_seq) {
         acc_bottom_done = acc_bottom_seq;
         acc_set_bottom(&acc, (int)acc_bottom_want - 1);
@@ -1551,14 +1800,20 @@ static void style_switch(void)           /* audio interrupt, on a beat, before i
  * grid is stepped from its ticks. */
 static void beat_run(uint32_t n)         /* audio interrupt */
 {
-    uint32_t t, bpm = hs_bpm10 ? hs_bpm10 : 1200u, fb = n, fp = n, bar, per;
-    int start = acc_ready(), arp = arp_ready();
+    uint32_t t, bpm = hs_bpm10 ? hs_bpm10 : 1200u, ck = bpm, fb = n, fp = n, bar, per, fh;
+    int start, arp;
     const uint32_t takes0 = acc.takes;
+    hb_run(n, n * bpm * CLK_PPQ);
+    fh = hb_following();
+    /* PLAY with a host followed: on its next bar line (its beat, where only the beat is followed or it says no bar) */
+    start = acc_ready(fh != FH_OFF && !(fh >= FH_BAR && hb_known ? hb_at_bar : hb_at_beat));
+    arp = arp_ready();
     acc_at += n;
     acc_since[0] = acc_since[0] > 0x7FFFFFFFu ? acc_since[0] : acc_since[0] + n;
     acc_since[1] = acc_since[1] > 0x7FFFFFFFu ? acc_since[1] : acc_since[1] + n;
     chg_took = 0;
-    if (start || (arp && !acc_running)) {
+    if (start || (arp && !acc_running && fh == FH_OFF)) {   /* (a host followed: the clock is in its time already,
+                                                             * and the arp's first note waits for its step) */
         clk_start(&clk);
         clk_starts++;
         beat_n = 0;
@@ -1577,14 +1832,50 @@ static void beat_run(uint32_t n)         /* audio interrupt */
     }
     bar = CLK_PPQ * bar_steps() / acc.style->steps_per_beat;
     per = CLK_PPQ / acc.style->steps_per_beat;
+    hb_want = 0;
+    hb_err = 0;
+    if (fh != FH_OFF) {                      /* the clock against the host's place */
+        const int barwise = fh >= FH_BAR && hb_known && hb_bar == bar;
+        const int32_t span = (int32_t)(barwise ? bar : CLK_PPQ) * HB_U, inc = (int32_t)(n * bpm * CLK_PPQ / HB_UNIT);
+        const int32_t mine = (int32_t)(clk.tick % bar) * HB_U + (int32_t)(clk.acc / HB_UNIT) - HB_U;
+        const int32_t near = (int32_t)(per / 2u + 1u > HB_NEAR ? per / 2u + 1u : HB_NEAR) * HB_U;
+        /* (the host's place is already a block on, and the clock is about to be: both as before this block) */
+        int32_t e = hb_wrap(hb_place() - inc - mine, span);
+        hb_err = e;
+        if (start) {
+            ;                                /* (started on the line: the clock is at its first tick, above) */
+        } else if (e > near || e < -near) {
+            if (acc_running || arp_going) {
+                hb_want = (uint8_t)(barwise ? 2 : 1);
+            } else {                         /* nothing plays: the clock is put there */
+                int32_t all = (int32_t)bar * HB_U, to = ((mine + e) % all + all) % all;
+                clk_phase(&clk, (uint32_t)(to / HB_U) + 1u, (uint32_t)(to % HB_U) * HB_UNIT);
+                hb_puts++;
+            }
+        } else if (e > inc / 4 || e < -inc / 4) {   /* run in: up to an eighth faster or slower */
+            uint32_t d = (uint32_t)(e < 0 ? -e : e) * HB_UNIT / (n * CLK_PPQ);
+            if (d > bpm / 8u)
+                d = bpm / 8u;
+            ck = e < 0 ? bpm - d : bpm + d;
+        }
+    }
     rg_frames += n;
     rg_blk = n;
-    beat_blk = n * bpm * CLK_PPQ;
+    beat_blk = n * ck * CLK_PPQ;
     arp_frames(n);
     sq_frames(n);
     beat_at += beat_blk;
-    while (clk_advance(&clk, fb, bpm, &t)) {
+    while (clk_advance(&clk, fb, ck, &t)) {
+        int line = 0;
         fb = 0;
+        if (hb_want && t % per == 0) {       /* the step of ours nearest the host's line: a bar's first from here */
+            const int32_t d = hb_wrap(hb_place(), (int32_t)(hb_want == 2 ? bar : CLK_PPQ) * HB_U);
+            if (d <= (int32_t)per * (HB_U / 2) && d > -(int32_t)per * (HB_U / 2)) {
+                line = 1;
+                hb_want = 0;
+                hb_lines++;
+            }
+        }
         if (t % CLK_PPQ == 0) {              /* (the tests: the beat is where the start put it) */
             uint64_t due = (uint64_t)beat_n * CLK_PPQ * CLK_FULL;
             if (beat_at < due || (beat_n && beat_at - beat_blk >= due))
@@ -1609,9 +1900,10 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         }
         if (t % CLK_PPQ == 0 && poly_layers() != ACC_L_ALL)
             clk_beat_at = plat_ms();
-        if (t % bar == 0) {
-            int change = poly_now != poly_want % NPOLY || ptgt_now != ptgt_want % PT_N || meter_now != meter_want
-                         || mtgt_now != mtgt_want % PT_N || pfeel_now != pfeel_want % PF_N;
+        if (t % bar == 0 || line) {
+            uint32_t mt, mn = meter_eff(&mt);
+            int change = poly_now != poly_want % NPOLY || ptgt_now != ptgt_want % PT_N || meter_now != mn
+                         || mtgt_now != mt || pfeel_now != pfeel_want % PF_N || line;
             if (acc_running)
                 clk_bar_at = plat_ms();
             rg_bar_frames = rg_frames;       /* (the tests: the bar's length, to a block) */
@@ -1655,7 +1947,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         if (chg_mode() == CH_32ND && per > 1u && t % per == per / 2u && !(poly_layers() & ACC_L_CHORD))
             chg_take(bpm, per, bar);     /* half a step on, by the clock the chords go by */
     }
-    while (clk_rate_advance(&poly, fp, bpm, &t)) {
+    while (clk_rate_advance(&poly, fp, ck, &t)) {
         fp = 0;
         if (!poly_layers())
             continue;
@@ -1970,6 +2262,7 @@ static void settings_defaults(void)
     set.channel = 0;
     set.bend_up = set.bend_dn = 0;
     set.vib_depth = set.vib_rate = set.pressure = set.gliss = 0;
+    set.follow = 0;
     set.transpose = 0;
     set.mono = 0;
     set.glide = 0;
@@ -2118,6 +2411,8 @@ void app_init(void)
         set.vib_rate = 0;
     if (set.pressure > 1u)
         set.pressure = 0;
+    if (set.follow > FH_N)
+        set.follow = 0;
     if (set.gliss > GLISS_MAX)
         set.gliss = 0;
     if (set.transpose < -TRANSPOSE_MAX || set.transpose > TRANSPOSE_MAX)
@@ -2949,6 +3244,16 @@ static void tempo_note(char *t, uint32_t brief)
             text_cat(t, " OF ");
             text_cat(t, MT_NAME[set.acc_mtgt % PT_N]);
         }
+    } else if (hb_q && hb_num && follow_mode() >= FH_BAR) {   /* the bar is the host's (FOLLOW HOST): its signature */
+        if (t[0])
+            text_cat(t, brief ? " " : "  ");
+        if (!brief)
+            text_cat(t, "HOST ");
+        int_text(hb_num, v);
+        text_cat(t, v);
+        text_cat(t, "/");
+        int_text(hb_den, v);
+        text_cat(t, v);
     }
 }
 
@@ -3034,10 +3339,11 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"FILTER AND FX", "FX", PG_FILTER},  /* the filter's rows, then the effects' (SELECT) */
 };
 enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_ARP_MODE, ST_CHANGE, ST_LISTEN, ST_CHANNEL,
-       ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_RESET, ST_N };
+       ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_FOLLOW, ST_RESET, ST_N };
 static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "ARP RATE", "ARP OCTAVES",
                                          "ARP PATTERN", "CHANGE ON", "LISTEN TO", "MIDI CHANNEL", "BEND UP",
-                                         "BEND DOWN", "PRESSURE", "RESET EVERYTHING"};
+                                         "BEND DOWN", "PRESSURE", "FOLLOW HOST", "RESET EVERYTHING"};
+static const char *const FH_NAME[FH_N] = {"OFF", "BEAT", "BAR", "PLAY"};
 static const char *const LS_NAME[LS_N] = {"ANY", "USB", "BLUETOOTH", "TRS", "NONE"};
 static const char *const CH_NAME[CH_N] = {"NOW", "32ND", "STEP", "BEAT", "BAR"};
 static const char *const BOCT_NAME[ACC_NBOCT] = {"LOW", "MIDDLE", "HIGH", "HIGHEST"};   /* the bass's octave, as drawn and said */
@@ -3136,6 +3442,8 @@ static void setup_text(uint32_t row, char *t)   /* 16 bytes: a setting's value a
         int_text(bend_range(row == ST_BEND_DN), t);
     else if (row == ST_PRESSURE)
         text_cat(t, set.pressure ? "VIBRATO" : "OFF");
+    else if (row == ST_FOLLOW)
+        text_cat(t, FH_NAME[follow_mode()]);
     else
         text_cat(t, ui.reset_arm ? "YES" : "NO");
 }
@@ -3240,6 +3548,8 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
         sa_synth_function(SA_FN_PBDN, bend_range(1));
     } else if (row == ST_PRESSURE) {
         set.pressure = (uint8_t)(e > 0);
+    } else if (row == ST_FOLLOW) {
+        set.follow = (uint8_t)(clamp((int32_t)follow_mode() + (e > 0 ? 1 : -1), 0, (int32_t)FH_N - 1) + 1);
     }
     changed();
     setup_text(row, t);
@@ -5351,6 +5661,35 @@ int app_expect(const char *what, int *got)
         *got = (int)vib_depth();
     else if (!strcmp(what, "listen"))    /* LISTEN TO: LS_* */
         *got = (int)set.listen;
+    else if (!strcmp(what, "follow"))    /* FOLLOW HOST: FH_* */
+        *got = (int)follow_mode();
+    else if (!strcmp(what, "hbmsgs"))    /* the host's beat: messages taken, refused; times its place was put anew */
+        *got = (int)hb_msgs;
+    else if (!strcmp(what, "hbrefused"))
+        *got = (int)hb_refused;
+    else if (!strcmp(what, "hbjumps"))
+        *got = (int)hb_jumps;
+    else if (!strcmp(what, "hblive"))
+        *got = (int)hb_live;
+    else if (!strcmp(what, "hblines"))   /* steps of ours made a bar's first to meet the host's line */
+        *got = (int)hb_lines;
+    else if (!strcmp(what, "hbputs"))    /* times the clock was put at the host's place with nothing playing */
+        *got = (int)hb_puts;
+    else if (!strcmp(what, "hberr"))     /* the host's place past the clock's, ms at the tempo (the last block) */
+        *got = (int)((long long)hb_err * 600 / (int)(hs_bpm10 ? hs_bpm10 : 1200u) / (int)CLK_PPQ);
+    else if (!strcmp(what, "hbin")) {    /* .. and within 3 ms */
+        long long ms10 = (long long)hb_err * 6000 / (int)(hs_bpm10 ? hs_bpm10 : 1200u) / (int)CLK_PPQ;
+        *got = ms10 <= 30 && ms10 >= -30;
+    } else if (!strcmp(what, "hbtick"))    /* the host's tick of its bar */
+        *got = (int)hb_tick;
+    else if (!strcmp(what, "clktick"))   /* the clock's next tick of its bar */
+        *got = (int)(clk.tick % (CLK_PPQ * bar_steps() / acc.style->steps_per_beat));
+    else if (!strcmp(what, "nextseq"))   /* nexts that changed something; refused */
+        *got = (int)nx_seq;
+    else if (!strcmp(what, "nextrefused"))
+        *got = (int)nx_refused;
+    else if (!strcmp(what, "accnext"))   /* the engine has a harmony to aim at after this one */
+        *got = (int)acc.has_next;
     else if (!strcmp(what, "hsdeaf")) {  /* harmony messages not listened to since the last asking */
         *got = (int)hs_deaf;
         hs_deaf = 0;

@@ -36,3 +36,6 @@ app/build/host/ensemble_host app/tests/fx.txt app/build/host/fx
 # the step sequencer: its page (SEQ twice), entering steps, playing with PLAY in the harmony, the patterns kept
 rm -rf app/build/host/seq && mkdir -p app/build/host/seq
 app/build/host/ensemble_host app/tests/seq.txt app/build/host/seq
+# the host's beat: its place in the bar followed (FOLLOW HOST), its bar's length, its start and stop; what comes next
+rm -rf app/build/host/beat && mkdir -p app/build/host/beat
+app/build/host/ensemble_host app/tests/beat.txt app/build/host/beat

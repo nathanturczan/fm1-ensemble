@@ -80,12 +80,80 @@ the mark with the accidental before it into one of the four standard signs (Stei
 A bent key keeps the letter the scale spells it with, and its sign is that letter's own accidental with the bend
 added: key A flat 50 cents flat is A three quarters flat, key G 50 cents sharp is G a quarter sharp.
 
+## The beat
+
+The tempo is a number; this says where the beat is. A host that knows its place in the bar sends it a few times a
+bar (each beat is plenty), and at once when it starts, stops, or jumps. It is a message of its own, apart from the
+state, so it stays small and can be sent as its moment falls:
+
+| CC | Value |
+|---|---|
+| 46 | the time signature's upper number: beats in a bar, 1–32; 0: the bar's length is not known |
+| 47 | its lower number: the beat's note value, 2, 4, 8, or 16; 0 with 46 at 0 |
+| 48 | transport: 0 stopped, 1 playing, 2 not said (a source with a beat and no start or stop) |
+| 49 | the beat of the bar now, counted from 0 at the bar line (0 when the bar is not known) |
+| 50 | how far through that beat, in 128ths (0–127) |
+| 51 | commit: the XOR of the five values, XOR `2A` |
+
+The place is where the host is at the moment the commit arrives, so the six go together and nothing is put between
+them. All five values must have come since the last commit and the check must match, or the message is dropped.
+The tempo is the state's (108, 109), in quarter notes a minute whatever the signature. Example: 4/4, playing, half
+way through the third beat is `tools/snstate.py`'s `encode_beat(4, 4, 1, 2.5)`: `BF 2E 04`, `BF 2F 04`, `BF 30 01`,
+`BF 31 02`, `BF 32 40`, `BF 33 69`.
+
+It is not a stream of clock ticks: over Bluetooth those arrive in bursts. The FM-1 keeps its own clock and brings
+it into line (`app/app.c`, "the host's beat"), as far as its FOLLOW HOST setting says:
+
+- **OFF**: its clock is its own.
+- **BEAT**: its beat falls with the host's; its bar is its own.
+- **BAR** (as made): its bar line is the host's too, and its bar has the host's number of beats. A bar length the
+  player has chosen (PLAY held, SELECT) stands against the host's; then only the beat is the host's. A signature
+  whose bar is not a whole number of quarter notes from 2 to 9 (7/8, 12/4) is not followed to the bar, and one that
+  is not whole quarters at all (7/8) is not followed.
+- **PLAY**: and the host's start and stop are PLAY's.
+
+How the clock is brought in: a message's arrival is uneven, so one that says a place within an eighth of a beat of
+where the host was thought to be moves that belief a quarter of the way; one further off is taken as it stands (the
+host jumped). The FM-1's clock then runs up to an eighth faster or slower until it is there. When it is further out
+than half a step while something plays, the step of its own nearest the host's bar line becomes the first step of a
+bar, so no step is struck twice or left out, and the rest is run in. PLAY pressed while a host is followed starts on
+the host's next bar line. After eight seconds without a message the clock is its own again. A stopped host's place
+is not followed.
+
+Sources today: `tools/room_bridge.py --clock PORT` (a DAW's MIDI clock: place, start and stop, tempo; the signature
+from `--bar`), and `--own-beat` (the bridge counts the bar, so its FM-1s share a downbeat). The room, the Dashboard
+plugin's shared memory, and the iPhone app carry no beat yet (Dashboard issues 485 and 488).
+
+## What comes next
+
+The harmony the host is about to move to, so a bass can lead into it. Also a message of its own, in the same
+twelve-key terms as the state:
+
+| CC | Value |
+|---|---|
+| 52 | next scale, pitch classes 0–6 |
+| 53 | next scale, pitch classes 7–11 (both 0: the scale stays) |
+| 54 | next scale root, 0–11 |
+| 55 | next chord, pitch classes 0–6 |
+| 56 | next chord, pitch classes 7–11 (both 0: no chord named) |
+| 57 | next chord root, 0–11 |
+| 58 | commit: the XOR of the six values, XOR `15` |
+
+Both sets empty means nothing is next: a host sends that when a hover ends. A next that equals the harmony in
+force is ignored, so the moment between the change arriving and the host clearing it does no harm. It is a guess,
+not a promise: the FM-1 only aims at it (the accompaniment's approach notes, a walking bass's line, the run of a
+fill-in) and plays nothing from it. A next scale's bent keys are not carried: it is read on the twelve keys.
+
+Sources today: `tools/room_bridge.py` passes on the room's `hoverScale` / `hoverChord` (the Dashboard's pointer over
+a target) and `nextScaleData` / `nextChordData` (a prewritten piece), as often as it looks at the room, so a hover
+shorter than that is missed. The plugin's shared memory and the iPhone app carry no next.
+
 ## Not carried yet
 
 - Scale ids (the FM-1 names the 7 scale classes itself from the pitches and the root; octatonic, hexatonic, and
   whole tone have no root and show their first two pitch classes).
 - Chord voicings.
-- Beat phase: the tempo is a number, the FM-1's beat light is not in time with the host.
+- When a change is meant to land (a beat to take it on), and when a next harmony is due.
 
 ## Choosing an ensemble
 
