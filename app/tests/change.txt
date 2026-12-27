@@ -1354,7 +1354,9 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
-expect setrow 12
+spin SELECT 4
+wait 40
+expect setrow 13
 spin K1 1
 wait 40
 tap SEL

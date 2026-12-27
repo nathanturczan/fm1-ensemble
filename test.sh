@@ -25,3 +25,6 @@ app/build/host/ensemble_host app/tests/more.txt app/build/host/more
 # MIDI in: pitch bend and its range, the notes' channel, the wheel, channel pressure, the pedal
 rm -rf app/build/host/midi && mkdir -p app/build/host/midi
 app/build/host/ensemble_host app/tests/midi.txt app/build/host/midi
+# a vibrato and a glissando to play with: LFO held, PRESSURE, the run between two keys
+rm -rf app/build/host/play && mkdir -p app/build/host/play
+app/build/host/ensemble_host app/tests/play.txt app/build/host/play

@@ -286,8 +286,18 @@ typedef struct {
                                           * every channel listened to that is not another part's (MIDI CHANNEL) */
     uint8_t bend_up, bend_dn;            /* pitch bend's range in semitones + 1, up and down: 1..13; 0: 2 semitones
                                           * (BEND UP, BEND DOWN) */
+    uint8_t vib_depth;                   /* the played vibrato's depth, 1..127; 0: 64 (LFO held, K3) */
+    uint8_t vib_rate;                    /* .. and its speed, tenths of a hertz, 30..90; 0: 5.5 Hz (LFO held, K1) */
+    uint8_t pressure;                    /* 1: leaning on a held key is that vibrato (the settings' PRESSURE) */
+    uint8_t gliss;                       /* a glissando between two keys: 0 off, else its speed 1..9 (EDIT, PIT, K3) */
 } settings_t;
+#define VIB_RATE_LO 30u
+#define VIB_RATE_HI 90u
+#define GLISS_MAX 9
 #define BEND_MAX 12                      /* (the engine's most: a DX7's) */
+#define LFO_TAP_MS 300u                  /* LFO let go sooner is a tap (its page) */
+#define LFO_HOLD_MS 150u                 /* .. and held this long, the vibrato begins */
+#define PRESS_REST 24u                   /* a key's pressure up to here is a hand at rest: no vibrato */
 #define METER_LO 2u
 #define METER_HI 9u
 #define TRANSPOSE_MAX 12
@@ -635,6 +645,7 @@ typedef struct {
     int16_t orig, mapped;                /* orig -1: free; mapped -1: silent */
     int16_t snd;                         /* the note it sounds: mapped, moved by the transpose; -1: none */
     uint8_t vel, to, src;                /* to: where it is passed on (TO_*); src: 0 the keys, 1 MIDI in */
+    uint32_t at;                         /* fr_now when it started */
 } act_t;
 /* The transpose (issue #45): semitones added to what the player's part sounds, after the mapping. The keys, the
  * arp and notes from MIDI in are mapped to the harmony as ever, and the note that results is moved: so in a mode
@@ -657,6 +668,17 @@ static int ch_taken(uint32_t ch)         /* 0..15: another part's, or the harmon
 }
 /* A vibrato from outside: the wheel (CC 1) and channel pressure, 0..127 each; the larger is its depth. */
 static uint8_t vib_mw, vib_at;
+/* .. and one played here (issue #38): LFO held, or a key leaned on (PRESSURE). Main loop: its depth 0..127 and its
+ * speed in tenths of a hertz. */
+static volatile uint8_t vib_ui, vib_rate_now = 55;
+static uint32_t vib_set_depth(void)
+{
+    return set.vib_depth >= 1u && set.vib_depth <= 127u ? set.vib_depth : 64u;
+}
+static uint32_t vib_set_rate(void)
+{
+    return set.vib_rate >= VIB_RATE_LO && set.vib_rate <= VIB_RATE_HI ? set.vib_rate : 55u;
+}
 static int16_t bend_in;                  /* pitch bend as it came in, -8192..8191 (the tests) */
 static uint32_t act_hs_seq, act_map_seq;
 static volatile uint32_t act_in_seq;     /* notes from MIDI in started or ended: the screen's arrows */
@@ -690,12 +712,120 @@ static void sound_off(act_t *a)          /* unless another held note sounds the 
     plat_midi_send(0x08u | (0x80u | ch_out()) << 8 | (uint32_t)n << 16, a->to);
 }
 
+/* A glissando to play with (issue #38; EDIT, PIT, K3: off, or its speed). With it on, a key pressed while another
+ * is held does not sound at once: the notes of the harmony that lie between the two are run through first, from the
+ * held note to the new one, each struck in turn, and the new note sounds at the end of the run and is held. The
+ * notes are the ones K1 on the harmony view chooses, the scale's or the chord's, so the run is always in the
+ * harmony: a harp's glissando and not a slide. Keys struck together (within GL_CHORD frames) are a chord and sound
+ * as ever; the new key let go ends the run. One run at a time: a third key runs on from where the second was going.
+ * Run in the notes as mapped, before the transpose, which moves them with everything else. */
+#define GL_MAX 24u
+#define GL_CHORD 2646u                   /* frames: 60 ms */
+static volatile uint8_t gl_speed;        /* main loop: set.gliss */
+static uint32_t fr_now;                  /* frames rendered */
+static struct {
+    act_t *a;                            /* the note the run ends on (it sounds then); 0: no run */
+    uint8_t note[GL_MAX], n, i, vel;
+    int16_t cur;                         /* the run's note sounding, or -1 */
+    uint32_t left;                       /* frames it has left */
+} gl = {0, {0}, 0, 0, 0, -1, 0};
+static uint32_t gl_struck;               /* (the tests) the run's notes struck */
+
+static void gl_quiet(void)               /* the run's note sounding ends */
+{
+    if (gl.cur >= 0) {
+        if (!act_shared(gl.cur, 0)) {
+            voice_off(gl.cur);
+            plat_midi_send(0x08u | (0x80u | ch_out()) << 8 | (uint32_t)gl.cur << 16, gl.a ? gl.a->to : 0u);
+        }
+        gl.cur = -1;
+    }
+}
+
+static int gl_start(act_t *a)            /* a new note: 1 when a run to it has begun (it sounds at the run's end) */
+{
+    act_t *from = 0;
+    uint32_t i, mask, n = 0, skip;
+    int32_t f, t, k, dir;
+    if (!gl_speed || a->mapped < 0)
+        return 0;
+    if (gl.a) {                          /* a run under way: on from the note it was going to */
+        from = gl.a;
+        gl_quiet();
+        gl.a = 0;
+        if (from == a)
+            return 0;
+        sound_on(from);
+    } else {
+        for (i = 0; i < NACT; i++)
+            if (&act[i] != a && act[i].orig >= 0 && act[i].snd >= 0 && (!from || act[i].at - from->at < 0x80000000u))
+                from = &act[i];
+        if (!from || fr_now - from->at < GL_CHORD)
+            return 0;
+    }
+    f = from->mapped;
+    t = a->mapped;
+    if (f < 0 || f == t)
+        return 0;
+    dir = t > f ? 1 : -1;
+    mask = source_mask() & 0xFFFu;
+    for (k = f + dir; k != t; k += dir)
+        n += (!mask || (mask >> ((uint32_t)k % 12u) & 1u)) && k + tr_now >= 0 && k + tr_now <= 127;
+    if (!n)
+        return 0;
+    skip = n > GL_MAX ? n - GL_MAX : 0u; /* (a long way: the notes nearest the new one) */
+    gl.n = 0;
+    for (k = f + dir; k != t; k += dir)
+        if ((!mask || (mask >> ((uint32_t)k % 12u) & 1u)) && k + tr_now >= 0 && k + tr_now <= 127) {
+            if (skip)
+                skip--;
+            else
+                gl.note[gl.n++] = (uint8_t)(k + tr_now);
+        }
+    gl.a = a;
+    gl.i = 0;
+    gl.left = 0;
+    gl.vel = (uint8_t)(a->vel * 3u / 4u ? a->vel * 3u / 4u : 1u);
+    a->snd = -1;
+    return 1;
+}
+
+static void gl_run(uint32_t n)           /* with the render, n frames on */
+{
+    fr_now += n;
+    if (!gl.a)
+        return;
+    if (gl.left > n) {
+        gl.left -= n;
+        return;
+    }
+    gl_quiet();
+    if (gl.i < gl.n) {
+        int32_t note = gl.note[gl.i++];
+        if (!act_shared(note, 0)) {      /* (a note already held is not struck over) */
+            voice_on(note, gl.vel);
+            plat_midi_send(0x09u | (0x90u | ch_out()) << 8 | (uint32_t)note << 16 | (uint32_t)gl.vel << 24, gl.a->to);
+            gl.cur = (int16_t)note;
+            gl_struck++;
+        }
+        gl.left = (140u - 13u * (gl_speed > GLISS_MAX ? GLISS_MAX : gl_speed)) * 441u / 10u;   /* 127 .. 23 ms a note */
+    } else {
+        act_t *a = gl.a;
+        gl.a = 0;
+        sound_on(a);
+    }
+}
+
 static void in_off(int32_t orig, uint32_t src)
 {
     uint32_t i;
     act_in_seq += src;
     for (i = 0; i < NACT; i++)
         if (act[i].orig == orig && act[i].src == src) {
+            if (gl.a == &act[i]) {       /* let go in its run: the run ends */
+                gl_quiet();
+                gl.a = 0;
+            }
             sound_off(&act[i]);
             act[i].orig = -1;
         }
@@ -713,7 +843,9 @@ static void in_on(int32_t orig, uint32_t vel, uint32_t to, uint32_t src)
             act[i].vel = (uint8_t)vel;
             act[i].to = (uint8_t)to;
             act[i].src = (uint8_t)src;
-            sound_on(&act[i]);
+            act[i].at = fr_now;
+            if (!gl_start(&act[i]))
+                sound_on(&act[i]);
             return;
         }
 }
@@ -726,6 +858,10 @@ static void in_remap(void)               /* the harmony or the mapping changed: 
         if (act[i].orig < 0)
             continue;
         m = map_note(act[i].orig);
+        if (gl.a == &act[i]) {           /* (a run's end moves with the harmony; it sounds when the run gets there) */
+            act[i].mapped = (int16_t)m;
+            continue;
+        }
         if (m == act[i].mapped && act[i].snd == (m < 0 || m + tr_now < 0 || m + tr_now > 127 ? -1 : m + tr_now))
             continue;                    /* (the same note still: nothing to move) */
         sound_off(&act[i]);
@@ -1563,7 +1699,8 @@ static uint32_t fx_measure(const int32_t *b, uint32_t n, uint32_t *dif)
 
 static uint32_t vib_depth(void)          /* 0..127: the vibrato to play now */
 {
-    return vib_mw > vib_at ? vib_mw : vib_at;
+    uint32_t v = vib_mw > vib_at ? vib_mw : vib_at;
+    return v > vib_ui ? v : vib_ui;
 }
 
 #ifdef PLAT_HOST
@@ -1600,10 +1737,11 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         memset(snd_gate, 0, sizeof snd_gate);
     }
     midi_in();
+    gl_run(n);
     beat_run(n);
     if (n > APP_BLOCK)
         n = APP_BLOCK;
-    sa_synth_vibrato(vib_depth(), 55);
+    sa_synth_vibrato(vib_depth(), vib_rate_now);
     sa_synth_render_mono(snd_mono, n);
 #ifdef PLAT_HOST
     for (i = 0; i < n; i++) {                /* the pitch that sounds: where the wave goes up through 0 */
@@ -1665,6 +1803,7 @@ static void settings_defaults(void)
     set.listen = LS_ANY;
     set.channel = 0;
     set.bend_up = set.bend_dn = 0;
+    set.vib_depth = set.vib_rate = set.pressure = set.gliss = 0;
     set.transpose = 0;
     set.mono = 0;
     set.glide = 0;
@@ -1702,6 +1841,8 @@ static void settings_apply(void)         /* main loop: the settings as they are,
     for (i = 0; i < DR_N; i++)
         dr_par[i] = set.drum[i];
     tr_now = set.transpose;
+    gl_speed = set.gliss;
+    vib_rate_now = (uint8_t)vib_set_rate();
     acc_style_want = set.acc_style;
     acc_pat_want = set.acc_pat;
     acc_bass_want = set.acc_bass;
@@ -1793,6 +1934,14 @@ void app_init(void)
         set.bend_up = 0;
     if (set.bend_dn > BEND_MAX + 1u)
         set.bend_dn = 0;
+    if (set.vib_depth > 127u)
+        set.vib_depth = 0;
+    if (set.vib_rate && (set.vib_rate < VIB_RATE_LO || set.vib_rate > VIB_RATE_HI))
+        set.vib_rate = 0;
+    if (set.pressure > 1u)
+        set.pressure = 0;
+    if (set.gliss > GLISS_MAX)
+        set.gliss = 0;
     if (set.transpose < -TRANSPOSE_MAX || set.transpose > TRANSPOSE_MAX)
         set.transpose = 0;
     if (set.arp_mode >= ARP_NMODE)
@@ -1834,7 +1983,7 @@ enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_EDIT, PG_STYLES, PG_MENU, PG_SOUNDS
  * switch the voices. SELECT moves through an operator's three rows. */
 enum { SC_OP1, SC_PIT = 6, SC_GLO, SC_N };
 static const uint8_t EDIT_KEY[10] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22};   /* the labelled black keys, left to right */
-enum { PK_NONE, PK_TW, PK_OP, PK_VOICE, PK_GLIDE };
+enum { PK_NONE, PK_TW, PK_OP, PK_VOICE, PK_GLIDE, PK_GLISS };
 typedef struct {
     const char *name;
     uint8_t kind, at;                    /* PK_TW: tw[at]; PK_OP: byte `at` of the operator; PK_VOICE: of the voice */
@@ -1852,7 +2001,7 @@ static const par_t PAR_FLT[2][4] = {     /* the filter's page (FX): what is hear
     {{"KEY TRACK", PK_TW, TW_FKEY, 0, 100, 0, 5}, {"ENV ATK", PK_TW, TW_FATK, 0, 99, 0, 3},
      {"ENV DEC", PK_TW, TW_FDEC, 0, 99, 0, 3}, {0, PK_NONE, 0, 0, 0, 0, 0}}};
 static const par_t PAR_PIT[4] = {{"TRANSPOSE", PK_VOICE, 144, 0, 48, 24, 1}, {"GLIDE", PK_GLIDE, 0, 0, 99, 0, 3},
-    {0, PK_NONE, 0, 0, 0, 0, 0}, {0, PK_NONE, 0, 0, 0, 0, 0}};
+    {"GLISS", PK_GLISS, 0, 0, GLISS_MAX, 0, 1}, {0, PK_NONE, 0, 0, 0, 0, 0}};
 static const par_t PAR_OP[3][4] = {      /* an operator's: its level and pitch; its envelope (99 fastest); the rest */
     {{"LEVEL", PK_OP, 16, 0, 99, 0, 3}, {"RATIO", PK_OP, 18, 0, 31, 0, 1}, {"FINE", PK_OP, 19, 0, 99, 0, 3},
      {"DETUNE", PK_OP, 20, 0, 14, 7, 1}},
@@ -1877,6 +2026,8 @@ static struct {
     uint8_t arp_mode_set;                /* .. and the pattern the list was made for */
     uint8_t arp_latch;
     uint8_t arp_held, arp_used;          /* ARP is down; a knob was turned under it (so letting go changes nothing) */
+    uint8_t lfo_held, lfo_used;          /* LFO the same: held, it is the vibrato; K1 and K3 under it set it */
+    uint32_t lfo_t;                      /* .. and when it went down */
     uint8_t oct_held;                    /* bit 0 OCT- is down, bit 1 OCT+; bit 2: it was used held (no octave step) */
     uint8_t play_held, play_used;        /* PLAY the same: K1 under it is the accompaniment's level */
     uint8_t acc_part;                    /* SEQ's page: what PRESET sets there: 0 the bass's sound, 1 the chords', 2 the
@@ -1914,7 +2065,8 @@ static uint8_t *par_byte(const par_t *p)  /* the voice's byte (the operators are
 
 static int32_t par_get(const par_t *p)
 {
-    return p->kind == PK_TW ? tw[p->at] : p->kind == PK_GLIDE ? set.glide : *par_byte(p);
+    return p->kind == PK_TW ? tw[p->at] : p->kind == PK_GLIDE ? set.glide : p->kind == PK_GLISS ? set.gliss
+        : *par_byte(p);
 }
 
 static void changed(void);
@@ -1926,6 +2078,11 @@ static void par_set(const par_t *p, int32_t v)
     } else if (p->kind == PK_GLIDE) {
         set.glide = (uint8_t)v;
         voice_mode();
+        changed();
+        return;
+    } else if (p->kind == PK_GLISS) {
+        set.gliss = (uint8_t)v;
+        gl_speed = set.gliss;
         changed();
         return;
     } else {
@@ -1940,6 +2097,10 @@ static void par_text(const par_t *p, char *t)   /* its value as shown: signed wh
     t[0] = 0;
     if (p->kind == PK_TW && p->at == TW_FCUT && v >= (int32_t)FLT_OPEN) {
         text_cat(t, "OPEN");
+        return;
+    }
+    if (p->kind == PK_GLISS && !v) {
+        text_cat(t, "OFF");
         return;
     }
     if ((p->lo - p->bias) < 0 && v > 0)
@@ -2635,10 +2796,10 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"FILTER", "FX", PG_FILTER},         /* (FX for now: the printed word is the effects', issue #30) */
 };
 enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_ARP_MODE, ST_CHANGE, ST_LISTEN, ST_CHANNEL,
-       ST_BEND_UP, ST_BEND_DN, ST_RESET, ST_N };
+       ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_RESET, ST_N };
 static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "ARP RATE", "ARP OCTAVES",
                                          "ARP PATTERN", "CHANGE ON", "LISTEN TO", "MIDI CHANNEL", "BEND UP",
-                                         "BEND DOWN", "RESET EVERYTHING"};
+                                         "BEND DOWN", "PRESSURE", "RESET EVERYTHING"};
 static const char *const LS_NAME[LS_N] = {"ANY", "USB", "BLUETOOTH", "TRS", "NONE"};
 static const char *const CH_NAME[CH_N] = {"NOW", "32ND", "STEP", "BEAT", "BAR"};
 static const char *const BOCT_NAME[ACC_NBOCT] = {"LOW", "MIDDLE", "HIGH", "HIGHEST"};   /* the bass's octave, as drawn and said */
@@ -2733,6 +2894,8 @@ static void setup_text(uint32_t row, char *t)   /* 16 bytes: a setting's value a
             text_cat(t, "ANY");
     } else if (row == ST_BEND_UP || row == ST_BEND_DN)
         int_text(bend_range(row == ST_BEND_DN), t);
+    else if (row == ST_PRESSURE)
+        text_cat(t, set.pressure ? "VIBRATO" : "OFF");
     else
         text_cat(t, ui.reset_arm ? "YES" : "NO");
 }
@@ -2835,6 +2998,8 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
         *b = (uint8_t)(clamp(bend_range(row == ST_BEND_DN) + (e > 0 ? 1 : -1), 0, BEND_MAX) + 1);
         sa_synth_function(SA_FN_PBUP, bend_range(0));    /* (the notes sound on) */
         sa_synth_function(SA_FN_PBDN, bend_range(1));
+    } else if (row == ST_PRESSURE) {
+        set.pressure = (uint8_t)(e > 0);
     }
     changed();
     setup_text(row, t);
@@ -3054,8 +3219,12 @@ static void input(void)
                 }
                 ui.page = 0;
             }
-        } else if (k == B_ENV || k == B_LFO || k == B_EDIT) {   /* the voice's pages; again: back */
-            uint8_t pg = k == B_ENV ? PG_ENV : k == B_LFO ? PG_LFO : PG_EDIT;
+        } else if (k == B_LFO) {             /* acts when let go: held, it is the vibrato (K1 its speed, K3 its depth) */
+            ui.lfo_held = 1;
+            ui.lfo_used = 0;
+            ui.lfo_t = plat_ms();
+        } else if (k == B_ENV || k == B_EDIT) {   /* the voice's pages; again: back */
+            uint8_t pg = k == B_ENV ? PG_ENV : PG_EDIT;
             ui.page = ui.page == pg ? PG_HOME : pg;
         } else if (k == B_FX) {              /* FX: the filter's page (the effects' button, until there are effects) */
             ui.page = ui.page == PG_FILTER ? PG_HOME : PG_FILTER;
@@ -3121,6 +3290,27 @@ static void input(void)
             app_say("ARP", st == 2u ? "LATCH" : ONOFF[arp_on]);
         }
     }
+    if (ui.lfo_held && !(btn >> B_LFO & 1u)) {   /* LFO let go: a tap is its page (again: back); held, it was the
+                                                  * vibrato, and nothing more */
+        ui.lfo_held = 0;
+        if (!ui.lfo_used && plat_ms() - ui.lfo_t < LFO_TAP_MS) {
+            ui.page = ui.page == PG_LFO ? PG_HOME : PG_LFO;
+            ui.redraw = 1;
+        }
+    }
+    {                                        /* the vibrato to play: LFO held past a tap, at the depth set; a key
+                                              * leaned on (PRESSURE), by how hard, up to that depth */
+        uint32_t d = ui.lfo_held && (ui.lfo_used || plat_ms() - ui.lfo_t >= LFO_HOLD_MS) ? vib_set_depth() : 0u;
+        if (set.pressure && !arp_on) {
+            uint32_t pr = 0;
+            for (k = 0; k < NKEYS; k++)
+                if ((keys >> k & 1u) && touch_sensed(k) && touch_down(k) && touch_pressure(k) > pr)
+                    pr = touch_pressure(k);
+            pr = pr > PRESS_REST ? (pr - PRESS_REST) * vib_set_depth() / (127u - PRESS_REST) : 0u;
+            d = pr > d ? pr : d;
+        }
+        vib_ui = (uint8_t)d;
+    }
     if (ui.home_dn) {                        /* HOME let go: what HOME does; held a second: Bluetooth off or on */
         if (!(btn >> B_HOME & 1u)) {
             ui.home_dn = 0;
@@ -3172,6 +3362,25 @@ static void input(void)
             }
             transpose_text(t);
             app_say("TRANSPOSE", t);
+        } else if (ui.lfo_held && (k == EN_K1 || k == EN_K3)) {   /* LFO held: K3 the vibrato's depth, K1 its speed
+                                                                   * (the knobs the LFO's page has them on) */
+            char t[12];
+            ui.lfo_used = 1;
+            if (k == EN_K3) {
+                set.vib_depth = (uint8_t)clamp((int32_t)vib_set_depth() + clamp(e, -4, 4) * 4, 1, 127);
+                int_text(set.vib_depth, t);
+                app_say("VIBRATO DEPTH", t);
+            } else {
+                uint32_t r;
+                set.vib_rate = (uint8_t)clamp((int32_t)vib_set_rate() + clamp(e, -4, 4) * 5, (int32_t)VIB_RATE_LO,
+                                              (int32_t)VIB_RATE_HI);
+                vib_rate_now = set.vib_rate;
+                r = set.vib_rate;
+                int_text((int32_t)(r / 10u), t);
+                text_cat(t, r % 10u ? ".5 HZ" : " HZ");
+                app_say("VIBRATO SPEED", t);
+            }
+            changed();
         } else if (ui.arp_held && (k == EN_K4 || k == EN_SELECT)) {   /* ARP held: K4 its gate, SELECT its swing */
             char t[8];
             ui.arp_used = 1;
@@ -3814,7 +4023,7 @@ static void draw(void)
             cv_text(x, 95, &FONT_B, t, p->lo - p->bias < 0 && !v ? C_GRAY : C_WHITE);
         }
         cv_text(10, 118, &FONT_XS, ui.page == PG_ENV ? "0: as made (the thin line)   HOME back"
-                : ui.page == PG_LFO ? "vibrato (K3) and tremolo (K4)   HOME back"
+                : ui.page == PG_LFO ? "the sound's own   hold LFO: a vibrato to play"
                 : ui.frow & 1u ? "SELECT: cutoff and drive   HOME back" : "SELECT: key and envelope   HOME back", C_GRAY);
     } else if (PG_VOICE(ui.page)) {      /* EDIT: K1 to K4 over their four values */
         uint32_t j;
@@ -4552,6 +4761,18 @@ int app_expect(const char *what, int *got)
         hz_n = 0;
     } else if (!strcmp(what, "hzspread"))    /* .. and how far its period moved, frames (asked before hz10) */
         *got = hz_n > 2u ? (int)(hz_hi - hz_lo) : 0;
+    else if (!strcmp(what, "gliss"))     /* the glissando: 0 off, else its speed */
+        *got = (int)set.gliss;
+    else if (!strcmp(what, "glrun"))     /* a run is under way */
+        *got = gl.a != 0;
+    else if (!strcmp(what, "glstruck"))  /* the notes runs struck, since asked last */
+        *got = (int)gl_struck, gl_struck = 0;
+    else if (!strcmp(what, "vibdepth"))  /* the played vibrato's depth and speed, as set */
+        *got = (int)vib_set_depth();
+    else if (!strcmp(what, "vibrate"))
+        *got = (int)vib_set_rate();
+    else if (!strcmp(what, "pressure"))
+        *got = (int)set.pressure;
     else if (!strcmp(what, "channel"))   /* MIDI CHANNEL: 0 ANY */
         *got = (int)set.channel;
     else if (!strcmp(what, "bendup"))

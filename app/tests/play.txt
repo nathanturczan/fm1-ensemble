@@ -1,0 +1,244 @@
+# A vibrato and a glissando to play with (issue #38). From a first start of its own (./test.sh).
+wait 700
+listen
+wait 40
+# LFO tapped is its page still, and again is back
+tap LFO
+wait 60
+expect page 3
+tap LFO
+wait 60
+expect page 0
+# LFO held is the vibrato: it begins after a moment, at the depth set (64 at a first start), and ends when the
+# button is let go; the page stays where it was
+key 7 down
+wait 100
+expect note 60
+expect vibrato 0
+expect hz10 >0
+wait 500
+expect hzspread <2
+press LFO
+wait 100
+expect vibrato 0
+wait 150
+expect vibrato 64
+expect vibdepth 64
+expect hz10 >0
+wait 1000
+expect hzspread >2
+release LFO
+wait 60
+expect vibrato 0
+expect page 0
+key 7 up
+wait 60
+# LFO held, K3: its depth; K1: its speed. Kept with the settings
+press LFO
+wait 30
+turn K3 1
+wait 40
+said VIBRATO DEPTH 68
+expect vibrato 68
+turn K1 1
+wait 40
+said VIBRATO SPEED 6 HZ
+turn K1 1
+wait 40
+said VIBRATO SPEED 6.5 HZ
+expect vibrate 65
+turn K1 -4
+wait 40
+turn K1 -4
+wait 40
+turn K1 -4
+wait 40
+said VIBRATO SPEED 3 HZ
+turn K1 1
+wait 40
+turn K1 1
+wait 40
+turn K1 1
+wait 40
+turn K1 1
+wait 40
+turn K1 1
+wait 40
+said VIBRATO SPEED 5.5 HZ
+turn K3 -1
+wait 40
+expect vibdepth 64
+release LFO
+wait 60
+expect page 0
+expect vibrato 0
+expect dirty 1
+# PRESSURE (a row of the settings): leaning on a held key is the vibrato, by how hard; a hand at rest is none
+tap GLO
+wait 60
+spin SELECT 4
+wait 40
+spin SELECT 4
+wait 40
+spin SELECT 4
+wait 40
+expect setrow 12
+said PRESSURE
+expect pressure 0
+key 7 down 100 100
+wait 100
+expect vibrato 0
+key 7 up
+wait 60
+spin K1 1
+wait 40
+said PRESSURE VIBRATO
+expect pressure 1
+shot settings_play.png
+tap GLO
+wait 60
+expect page 0
+key 7 down 100 0
+wait 100
+expect vibrato 0
+key 7 up
+wait 60
+key 7 down 100 100
+wait 500
+expect vibrato >40
+key 7 up
+wait 60
+expect vibrato 0
+tap GLO
+wait 60
+spin K1 -1
+wait 40
+said PRESSURE OFF
+tap GLO
+wait 60
+# the glissando: EDIT, PIT (the black key), K3. Off at a first start: a second key just sounds
+expect gliss 0
+key 7 down
+wait 200
+key 14 down
+wait 30
+expect glrun 0
+expect voices 2
+key 7 up
+key 14 up
+wait 60
+tap EDIT
+wait 60
+expect page 4
+key 15 down
+wait 40
+key 15 up
+wait 40
+said EDIT PITCH
+turn K3 1
+wait 40
+said GLISS 1
+turn K3 4
+wait 40
+said GLISS 5
+expect gliss 5
+shot edit_pit.png
+tap EDIT
+wait 60
+expect page 0
+# C held, then G: the scale's notes between them (D, E, F) are run through, 75 ms each, and G sounds at the end
+key 7 down
+wait 200
+expect note 60
+out
+key 14 down
+wait 30
+expect glrun 1
+expect high 62
+wait 75
+expect high 64
+wait 75
+expect high 65
+expect_out USB 90 3E 4B
+expect_out USB 90 40 4B
+expect_out USB 80 3E 00
+wait 120
+expect glrun 0
+expect glstruck 3
+expect high 67
+expect note 60
+expect voices 2
+expect_out USB 90 43 64
+key 14 up
+wait 60
+expect voices 1
+# .. and down again from G to C
+key 7 up
+wait 60
+key 14 down
+wait 200
+key 7 down
+wait 30
+expect glrun 1
+expect note 65
+wait 300
+expect glrun 0
+expect glstruck 3
+expect note 60
+expect high 67
+key 7 up
+key 14 up
+wait 60
+expect voices 0
+# keys struck together are a chord: no run
+key 7 down
+key 11 down
+key 14 down
+wait 60
+expect glrun 0
+expect glstruck 0
+expect voices 3
+key 7 up
+key 11 up
+key 14 up
+wait 60
+# the new key let go in its run: the run ends, the held note goes on
+key 7 down
+wait 200
+key 21 down
+wait 100
+expect glrun 1
+key 21 up
+wait 30
+expect glrun 0
+expect voices 1
+expect note 60
+wait 600
+expect voices 1
+expect glstruck >0
+key 7 up
+wait 60
+# neighbours in the scale have nothing between them: the note sounds at once
+key 7 down
+wait 200
+key 9 down
+wait 30
+expect glrun 0
+expect high 62
+expect glstruck 0
+key 7 up
+key 9 up
+wait 60
+# a note from outside the same
+midi 90 3C 64
+wait 200
+midi 90 43 64
+wait 30
+expect glrun 1
+wait 300
+expect glrun 0
+expect glstruck 3
+midi 80 3C 00
+midi 80 43 00
+wait 60
+expect inheld 0
