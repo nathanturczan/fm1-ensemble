@@ -13,6 +13,10 @@ again follows the one chosen: every FM-1 on this computer then follows it.
 
   tools/room_bridge.py --ble                          without the cable: over Bluetooth MIDI to every FM-1 in range
                                                       (needs bleak; the FM-1 must not be connected to another host)
+  tools/room_bridge.py --room-only                    the room alone, with the Dashboard plugin open on this computer
+
+While the Dashboard plugin runs on this computer its scale and chord are taken straight from it (no internet in
+between), and from the room again when it stops.
 
 Joins as an anonymous guest, the way strudel-scalenav does, and only reads the room. This first version asks the
 room for its state every --every seconds (strudel-scalenav listens instead); a browser bridge is issue #1.
@@ -170,10 +174,20 @@ class Local:
     NAME, MAGIC, SIZE = "ScaleNavigatorScaleMessage", 0x534E534D, 784
 
     def __init__(self):
+        self.mem, self.seq, self.tried = None, None, 0.0
+
+    def drop(self):
+        """Let go of the memory (a plugin loaded again makes a new one), and read the next message as new."""
+        if self.mem is not None:
+            try:
+                self.mem.close()
+            except (OSError, BufferError):
+                pass
         self.mem, self.seq = None, None
 
     def open(self):
-        if self.mem is None:
+        if self.mem is None and time.time() - self.tried >= 1.0:      # no plugin: look again once a second
+            self.tried = time.time()
             try:
                 from multiprocessing import shared_memory, resource_tracker
                 m = shared_memory.SharedMemory(name=self.NAME)
@@ -189,7 +203,10 @@ class Local:
 
     def alive(self):
         """The plugin wrote its clock within the last ten seconds."""
-        return self.open() and abs(time.time() * 1000 - struct.unpack_from("<Q", self.mem.buf, 16)[0]) < 10000
+        if self.open() and abs(time.time() * 1000 - struct.unpack_from("<Q", self.mem.buf, 16)[0]) < 10000:
+            return True
+        self.drop()
+        return False
 
     def changed(self):
         """The message as a room's fields when it is new since the last call, else None."""
@@ -298,8 +315,11 @@ def main():
     ap.add_argument("--once", action="store_true", help="send the room's state once and stop")
     ap.add_argument("--ble", action="store_true", help="over Bluetooth MIDI and not the cable (needs bleak)")
     ap.add_argument("--local", action="store_true",
-                    help="take the scale and chord from the Dashboard plugin running on this computer (its shared "
-                         "memory), within milliseconds of a change; the room is still read for the tempo and name")
+                    help="kept for old command lines: this is what happens anyway. While the Dashboard plugin runs "
+                         "on this computer, the scale and chord come from its shared memory, within milliseconds of "
+                         "a change, and from the room when it does not; the room is still read for the tempo and name")
+    ap.add_argument("--room-only", action="store_true",
+                    help="never the plugin on this computer: follow the room alone (someone else leads it)")
     ap.add_argument("--list", action="store_true", help="print the ensembles an FM-1 is offered, and stop")
     a = ap.parse_args()
     if a.list:
@@ -337,7 +357,7 @@ def main():
         return names
 
     import threading
-    local = Local() if a.local else None
+    local = None if a.room_only else Local()
     near = near_st = bpm_seen = told_local = None
     box, reader, cur = {}, None, None        # the room is read on its own thread: a slow or stalled connection must
                                              # not stop the repeats, or the FM-1s say LOST with the bridge running
@@ -436,7 +456,7 @@ def main():
                     print(time.strftime("%H:%M:%S"), "an FM-1 chose", offered[value - 1][1], flush=True)
             except (urllib.error.URLError, TimeoutError) as e:
                 print("no connection (%s): no list" % e, file=sys.stderr, flush=True)
-        time.sleep(0.002 if local else 0.03)
+        time.sleep(0.002 if near is not None else 0.03)
 
 
 if __name__ == "__main__":
