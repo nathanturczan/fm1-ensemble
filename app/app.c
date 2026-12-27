@@ -464,22 +464,89 @@ static void acc_sounds(void);
 /* A DX7-compatible six-operator voice: saadet's FM6 behind sa/sa_synth.h (third_party/saadet-fm6). PRESET picks one
  * of the built-in voices, ALGO changes the algorithm of the one loaded. Notes go to the engine from the audio
  * interrupt; a voice is loaded from the main loop (the engine takes it at its next block). */
+/* The sounds: 128 places, as a DX7's four banks of 32 (A 1 to 32, B 33 to 64, C 65 to 96, D 97 to 128). A place
+ * holds what the player kept there (SAVE held: the voice as edited, its shaping and filter, and the effects) or what
+ * a bank sent from a computer put there (the voice alone). A place nothing is kept in is as made: saadet's sixteen
+ * voices in the first sixteen, the DX7's INIT VOICE in the rest; it is that again once restored (the settings'
+ * FACTORY SOUNDS). PRESET's list is the places that hold something and the first that holds nothing (INIT VOICE: a
+ * blank to start from). Kept sixteen to a stored object (app.h OBJ_SND0). */
+#define SLOT_N 128u
+#define SLOT_OBJ 16u                     /* the places in a stored object */
+#define SLOT_TW 20u                      /* room for the shaping (TW_N of them now) */
 #define BANK_N 32u                       /* a DX7 bank: 32 packed voices of 128 bytes */
-static uint8_t bank[BANK_N * SA_VMEM_LEN] PLAT_POOL;   /* the player's own, sent as SysEx (tools/dx7_bank.py), kept */
-static uint8_t bank_have;
-/* saadet's voices, then the player's bank if there is one, then the DX7's INIT VOICE */
-#define NROM sa_synth_rom_count()
-#define NSOUND (NROM + (bank_have ? BANK_N : 0u) + 1u)
+enum { SLOT_MADE, SLOT_VOICE, SLOT_KEPT };   /* as made; a voice alone (a bank's); a sound as the player kept it */
+typedef struct {
+    uint8_t vmem[SA_VMEM_LEN];           /* the voice, packed as a bank has it */
+    int8_t tw[SLOT_TW];                  /* the shaping over it (SLOT_KEPT) */
+    fx_par_t fx;                         /* the effects as they were (SLOT_KEPT) */
+    uint8_t state;                       /* SLOT_* */
+    uint8_t rsv;
+} slot_t;
+_Static_assert(sizeof(slot_t) * SLOT_OBJ <= PLAT_STORE_MAX, "sixteen sounds fit one stored object");
+static slot_t slot[SLOT_N] PLAT_POOL;
+#define NROM sa_synth_rom_count()        /* saadet's voices: the first places as made */
 static uint32_t snd_gate[4];             /* the notes held on the engine, a bit each */
 static int32_t snd_mono[APP_BLOCK];
 static uint8_t snd_alg;                  /* the algorithm now, 0..31 */
 
+static uint32_t slot_holds(uint32_t k)   /* a sound is there: one kept, or one of the first as made */
+{
+    return k < SLOT_N && (slot[k].state != SLOT_MADE || k < NROM);
+}
+
+static uint32_t slot_blank(void)         /* the first place that holds nothing; SLOT_N: none */
+{
+    uint32_t k;
+    for (k = 0; k < SLOT_N && slot_holds(k); k++)
+        ;
+    return k;
+}
+
+static uint32_t sound_listed(uint32_t k) /* PRESET reaches it */
+{
+    return slot_holds(k) || (k < SLOT_N && k == slot_blank());
+}
+
+static uint32_t sound_count(void)        /* how many PRESET reaches */
+{
+    uint32_t k, n = 0;
+    for (k = 0; k < SLOT_N; k++)
+        n += slot_holds(k);
+    return n + (n < SLOT_N);
+}
+
+static uint32_t sound_step(uint32_t k, int32_t dir)   /* the next one PRESET reaches, round and round */
+{
+    uint32_t i;
+    for (i = 0; i < SLOT_N; i++) {
+        k = (k + (dir > 0 ? 1u : SLOT_N - 1u)) % SLOT_N;
+        if (sound_listed(k))
+            break;
+    }
+    return k;
+}
+
+static uint32_t sound_index(uint32_t k)  /* where place k is in PRESET's list */
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < k && i < SLOT_N; i++)
+        n += sound_listed(i);
+    return n;
+}
+
+static uint32_t sound_at(uint32_t i)     /* .. and the place that is i-th there */
+{
+    uint32_t k;
+    for (k = 0; k < SLOT_N; k++)
+        if (sound_listed(k) && !i--)
+            return k;
+    return 0;
+}
+
 static void sound_name(uint32_t k, char *name)   /* 11 bytes */
 {
-    if (k < NROM) {
-        sa_synth_rom_name(k, name);
-    } else if (k + 1u < NSOUND) {
-        const uint8_t *v = &bank[(k - NROM) * SA_VMEM_LEN + 118u];
+    if (k < SLOT_N && slot[k].state != SLOT_MADE) {
+        const uint8_t *v = &slot[k].vmem[118];
         uint32_t i, n = 0;
         for (i = 0; i < 10u; i++) {
             name[i] = v[i] >= 32u && v[i] < 127u ? (char)v[i] : ' ';
@@ -487,6 +554,8 @@ static void sound_name(uint32_t k, char *name)   /* 11 bytes */
                 n = i + 1u;
         }
         name[n] = 0;
+    } else if (k < NROM) {
+        sa_synth_rom_name(k, name);
     } else {
         memcpy(name, "INIT VOICE", 11);
     }
@@ -498,9 +567,10 @@ static void sound_name(uint32_t k, char *name)   /* 11 bytes */
 enum { TW_ATK, TW_DEC, TW_SUS, TW_REL, TW_LSPD, TW_LDLY, TW_LPIT, TW_LAMP, TW_BRI, TW_FB, TW_RATIO, TW_DET,
        TW_FCUT, TW_FRES, TW_FENV, TW_FDRV, TW_FKEY, TW_FATK, TW_FDEC,   /* the filter's (filter.h), as its page has them */
        TW_N };
+_Static_assert(TW_N <= SLOT_TW, "a kept sound has room for the shaping");
 #define FLT_DECAY_MADE 48                /* its envelope's fall as a sound starts with it: a quarter of a second or so */
 static int16_t tw[TW_N];
-static uint8_t snd_base[SA_VCED_LEN];    /* the voice as loaded */
+static uint8_t snd_base[SA_VCED_LEN];    /* the voice as loaded, and as EDIT changes it */
 
 static void sound_apply(void)            /* main loop: the loaded voice with the algorithm and the shaping over it */
 {
@@ -559,15 +629,28 @@ static void sound_loaded(void)           /* a voice was given to the engine: the
     flt_init();
 }
 
-static void sound_load(uint32_t k)       /* main loop */
+/* main loop: the sound of place k. One the player kept comes with its shaping and filter, and with its effects when
+ * `fx` (PRESET's turn; at a start the effects are the settings') */
+static void sound_load(uint32_t k, uint32_t fx)
 {
-    if (k < NROM)
+    const slot_t *s = &slot[k < SLOT_N ? k : 0u];
+    if (k < SLOT_N && s->state != SLOT_MADE)
+        sa_synth_load_vmem(s->vmem);
+    else if (k < NROM)
         sa_synth_load_rom(k);
-    else if (k + 1u < NSOUND)
-        sa_synth_load_vmem(&bank[(k - NROM) * SA_VMEM_LEN]);
     else
         sa_synth_load_vmem(sa_synth_init_vmem());
     sound_loaded();
+    if (k < SLOT_N && s->state == SLOT_KEPT) {
+        uint32_t i;
+        for (i = 0; i < TW_N; i++)
+            tw[i] = s->tw[i];
+        if (fx && fx_valid(&s->fx)) {
+            set.fx = s->fx;
+            fx_set(&set.fx);
+        }
+        sound_apply();
+    }
 }
 
 static void sound_algorithm(int32_t step)   /* main loop: the loaded voice with another algorithm */
@@ -576,69 +659,226 @@ static void sound_algorithm(int32_t step)   /* main loop: the loaded voice with 
     sound_apply();
 }
 
-/* A DX7's SysEx from the computer: a bank of 32 voices (43 0n 09 20 00, 4096 bytes, a checksum) is kept and joins
- * PRESET's list (a bank of zeros removes it); one voice (43 0n 00 01 1B, 155 bytes, a checksum) is loaded to play now. The USB interrupt collects
- * the bytes between F0 and F7, the main loop takes a whole frame. */
+static void vmem_of_vced(const uint8_t *v, uint8_t *b)   /* a voice packed as a bank has it (155 bytes -> 128) */
+{
+    uint32_t k;
+    for (k = 0; k < 6u; k++) {
+        const uint8_t *o = v + k * 21u;
+        uint8_t *p = b + k * 17u;
+        memcpy(p, o, 11);                /* the envelope's rates and levels, the break point, the two depths */
+        p[11] = (uint8_t)((o[11] & 3u) | (o[12] & 3u) << 2);      /* the curves, left and right */
+        p[12] = (uint8_t)((o[13] & 7u) | (o[20] & 15u) << 3);     /* rate scaling, detune */
+        p[13] = (uint8_t)((o[14] & 3u) | (o[15] & 7u) << 2);      /* the LFO's reach, velocity */
+        p[14] = o[16];                   /* level */
+        p[15] = (uint8_t)((o[17] & 1u) | (o[18] & 31u) << 1);     /* fixed, coarse */
+        p[16] = o[19];                   /* fine */
+    }
+    memcpy(b + 102, v + 126, 9);         /* the pitch envelope, the algorithm */
+    b[111] = (uint8_t)((v[135] & 7u) | (v[136] & 1u) << 3);       /* feedback, oscillator sync */
+    memcpy(b + 112, v + 137, 4);         /* the LFO's speed, delay, and two depths */
+    b[116] = (uint8_t)((v[141] & 1u) | (v[142] & 7u) << 1 | (v[143] & 7u) << 4);   /* its sync, wave, pitch reach */
+    b[117] = v[144];                     /* transpose */
+    memcpy(b + 118, v + 145, 10);        /* the name */
+}
+
+static int slots_save(uint32_t obj)      /* a stored object's sixteen places: 0 kept (one that holds nothing is emptied) */
+{
+    uint32_t i, any = 0;
+    for (i = 0; i < SLOT_OBJ; i++)
+        any |= slot[obj * SLOT_OBJ + i].state;
+    return plat_store_save(OBJ_SND0 + obj, &slot[obj * SLOT_OBJ], any ? sizeof(slot_t) * SLOT_OBJ : 1u);
+}
+
+static int sound_keep(uint32_t k)        /* main loop: the sound as it plays now into place k; 0 kept */
+{
+    uint8_t v[SA_VCED_LEN];
+    slot_t was;
+    uint32_t i;
+    if (k >= SLOT_N)
+        return -1;
+    was = slot[k];
+    memcpy(v, snd_base, sizeof v);
+    v[134] = snd_alg;
+    memset(&slot[k], 0, sizeof slot[k]);
+    vmem_of_vced(v, slot[k].vmem);
+    for (i = 0; i < TW_N; i++)
+        slot[k].tw[i] = (int8_t)tw[i];
+    slot[k].fx = set.fx;
+    slot[k].state = SLOT_KEPT;
+    if (slots_save(k / SLOT_OBJ)) {
+        slot[k] = was;
+        return -1;
+    }
+    return 0;
+}
+
+static void acc_sounds(void);
+static void sounds_mend(uint32_t lo, uint32_t hi)   /* places lo .. hi - 1 changed: what plays from them plays the new */
+{
+    uint32_t was = set.sound;
+    if (!sound_listed(set.sound))
+        set.sound = 0;
+    if (set.sound != was || (was >= lo && was < hi))
+        sound_load(set.sound, 0);
+    if (!sound_listed(set.acc_bsound))
+        set.acc_bsound = ACC_BASS_SOUND;
+    if (!sound_listed(set.acc_csound))
+        set.acc_csound = ACC_CHORD_SOUND;
+    acc_sounds();
+}
+
+static int sounds_made(uint32_t lo, uint32_t hi)   /* places lo .. hi - 1 as made again; 0 kept */
+{
+    uint32_t k, o;
+    int bad = 0;
+    for (k = lo; k < hi && k < SLOT_N; k++)
+        memset(&slot[k], 0, sizeof slot[k]);
+    for (o = lo / SLOT_OBJ; o * SLOT_OBJ < hi && o * SLOT_OBJ < SLOT_N; o++)
+        bad |= slots_save(o);
+    sounds_mend(lo, hi);
+    return bad;
+}
+
+/* A DX7's SysEx: a bank of 32 voices (43 0n 09 20 00, 4096 bytes, a checksum) goes into one of the four banks of
+ * places, asked for on the screen (a bank of zeros empties it); one voice (43 0n 00 01 1B, 155 bytes, a checksum)
+ * is loaded to play now, and SAVE held keeps it; a parameter change (43 1n, as a DX7 editor sends while a knob is
+ * turned) edits the loaded voice. A dump that is too long, too short, or fails its checksum is refused, and said.
+ * From USB (its interrupt gives the bytes) and from Bluetooth (the MIDI input's SysEx packets); the main loop takes a
+ * whole frame. The platform's reader of the TRS jack leaves SysEx out, so none comes from there. */
 #define SX_BANK (5u + 4096u + 1u)
 #define SX_VOICE (5u + 155u + 1u)
 static uint8_t sx_buf[SX_BANK] PLAT_POOL;
 static volatile uint32_t sx_n;
-static volatile uint8_t sx_on, sx_ready;
+static volatile uint8_t sx_on, sx_ready, sx_src, sx_long;
+static uint8_t bank_ask;                 /* a bank is in sx_buf, waiting to be told its place (the screen asks) */
+static uint8_t bank_to = 1;              /* .. the bank under the cursor, 0..3 (A..D): B until another is chosen */
+static uint8_t bank_pick;                /* tools/dx7_bank.py --bank: the next bank goes to bank_pick - 1, unasked */
+static uint32_t bank_pick_at;
+static uint32_t sx_refused;              /* (the tests) */
 static void app_say_fwd(const char *a, const char *b);
 
-void app_sysex_byte(uint8_t b)
+static void sx_byte(uint8_t b, uint8_t src)   /* a byte of a frame from one input; another's meanwhile is left out */
 {
     if (b == 0xF0u) {
+        if (sx_on && sx_src != src)
+            return;
         sx_on = (uint8_t)!sx_ready;
-        if (sx_on)
+        if (sx_on) {
             sx_n = 0;
-    } else if (!sx_on) {
+            sx_src = src;
+        }
+    } else if (!sx_on || sx_src != src) {
         return;
     } else if (b == 0xF7u) {
         sx_on = 0;
-        sx_ready = sx_n == SX_BANK || sx_n == SX_VOICE;
+        /* Yamaha's, or the bank's place (7D 53 4E 42 n); anything else is someone else's */
+        sx_ready = sx_n >= 5u && (sx_buf[0] == 0x43u || (sx_n == 5u && sx_buf[0] == 0x7Du && sx_buf[1] == 0x53u
+                                                         && sx_buf[2] == 0x4Eu && sx_buf[3] == 0x42u));
+    } else if (b & 0x80u) {
+        sx_on = 0;
     } else if (sx_n < SX_BANK) {
         sx_buf[sx_n++] = b;
     } else {
         sx_on = 0;
+        if (sx_buf[0] == 0x43u && !(sx_buf[1] & 0x70u))
+            sx_long = 1;
     }
+}
+
+void app_sysex_byte(uint8_t b)           /* USB interrupt */
+{
+    sx_byte(b, 0);
+}
+
+static void sx_packet(uint32_t pkt)      /* audio interrupt: a SysEx packet of the MIDI input (Bluetooth's) */
+{
+    uint32_t cin = pkt & 15u, k = cin == 4u || cin == 7u ? 3u : cin - 4u, i;
+    for (i = 0; i < k; i++)
+        sx_byte((uint8_t)(pkt >> (8u + 8u * i)), 1);
+}
+
+static void bank_take(uint32_t b)        /* main loop: the bank in sx_buf into bank b's 32 places */
+{
+    static const char *const NAME[4] = {"BANK A", "BANK B", "BANK C", "BANK D"};
+    uint32_t i, any = 0, lo = (b & 3u) * BANK_N;
+    int bad;
+    for (i = 5; i < 5u + BANK_N * SA_VMEM_LEN; i++)
+        any |= sx_buf[i];
+    for (i = 0; i < BANK_N; i++) {
+        memset(&slot[lo + i], 0, sizeof slot[0]);
+        if (any) {
+            memcpy(slot[lo + i].vmem, sx_buf + 5u + i * SA_VMEM_LEN, SA_VMEM_LEN);
+            slot[lo + i].state = SLOT_VOICE;
+        }
+    }
+    bad = slots_save(lo / SLOT_OBJ) | slots_save(lo / SLOT_OBJ + 1u);
+    sounds_mend(lo, lo + BANK_N);
+    app_say_fwd(NAME[b & 3u], bad ? "NOT KEPT" : any ? "LOADED" : "EMPTIED");
+}
+
+static void bank_answer(int keep)        /* main loop: the screen's answer; keep 0: the bank is dropped */
+{
+    if (!bank_ask)
+        return;
+    bank_ask = 0;
+    if (keep)
+        bank_take(bank_to);
+    else
+        app_say_fwd("BANK", "DROPPED");
+    sx_ready = 0;
+}
+
+static void sx_refuse(const char *why)
+{
+    sx_refused++;
+    app_say_fwd("DX7 DATA REFUSED", why);
 }
 
 static void sysex_take(void)             /* main loop */
 {
-    uint32_t i, n = sx_n, sum = 0, bulk = n == SX_BANK;
+    uint32_t i, n = sx_n, sum = 0, bulk, one;
     char name[11];
-    if (!sx_ready)
+    if (sx_long) {
+        sx_long = 0;
+        sx_refuse("TOO LONG");
+    }
+    if (!sx_ready || bank_ask)
         return;
-    for (i = 5; i < n; i++)
-        sum += sx_buf[i];
-    if (sx_buf[0] == 0x43u && (sx_buf[1] & 0x70u) == 0 && !(sum & 0x7Fu)
-        && (bulk ? sx_buf[2] == 9u && sx_buf[3] == 0x20u && sx_buf[4] == 0
-                 : sx_buf[2] == 0 && sx_buf[3] == 1u && sx_buf[4] == 0x1Bu)) {
-        uint32_t any = 0;
-        for (i = 5; bulk && i < 5u + sizeof bank; i++)
-            any |= sx_buf[i];
-        if (bulk && !any) {              /* a bank of zeros takes the kept bank away (tools/dx7_bank.py --clear) */
-            bank_have = 0;
-            plat_store_save(OBJ_BANK_A, bank, 1);
-            plat_store_save(OBJ_BANK_B, bank, 1);
-            if (set.sound >= NSOUND) {
-                set.sound = 0;
-                sound_load(0);
-            }
-            if (set.acc_bsound >= NSOUND || set.acc_csound >= NSOUND) {   /* a part had a sound of the bank */
-                set.acc_bsound = set.acc_bsound >= NSOUND ? ACC_BASS_SOUND : set.acc_bsound;
-                set.acc_csound = set.acc_csound >= NSOUND ? ACC_CHORD_SOUND : set.acc_csound;
-                acc_sounds();
-            }
-            app_say_fwd("BANK", "REMOVED");
-        } else if (bulk) {
-            memcpy(bank, sx_buf + 5, sizeof bank);
-            bank_have = 1;
-            if (plat_store_save(OBJ_BANK_A, bank, 2048) || plat_store_save(OBJ_BANK_B, bank + 2048, 2048))
-                app_say_fwd("BANK", "NOT KEPT");
+    if (sx_buf[0] == 0x7Du) {            /* the place of the bank that follows, within ten seconds */
+        if (sx_buf[4] < 4u) {
+            bank_pick = (uint8_t)(sx_buf[4] + 1u);
+            bank_pick_at = plat_ms();
+        }
+    } else if ((sx_buf[1] & 0x70u) == 0x10u) {   /* a parameter change: 43 1n 0000 00pp 0ppppppp 0vvvvvvv */
+        uint32_t par = (sx_buf[2] & 3u) << 7 | sx_buf[3];
+        if (n == 5u && !(sx_buf[2] >> 2) && par < SA_VCED_LEN) {
+            if (par == 134u)
+                snd_alg = (uint8_t)(sx_buf[4] & 31u);
             else
-                app_say_fwd("BANK", "LOADED");
+                snd_base[par] = sx_buf[4];
+            sound_apply();
+        }
+    } else if (!(sx_buf[1] & 0x70u)) {   /* a dump */
+        bulk = sx_buf[2] == 9u && sx_buf[3] == 0x20u && sx_buf[4] == 0;
+        one = sx_buf[2] == 0 && sx_buf[3] == 1u && sx_buf[4] == 0x1Bu;
+        for (i = 5; i < n; i++)
+            sum += sx_buf[i];
+        if (!bulk && !one) {
+            sx_refuse("NOT A DX7 VOICE");
+        } else if (n != (bulk ? SX_BANK : SX_VOICE)) {
+            sx_refuse(n < (bulk ? SX_BANK : SX_VOICE) ? "TOO SHORT" : "TOO LONG");
+        } else if (sum & 0x7Fu) {
+            sx_refuse("BAD CHECKSUM");
+        } else if (bulk) {
+            if (bank_pick && plat_ms() - bank_pick_at < 10000u) {
+                bank_take(bank_pick - 1u);
+            } else {
+                bank_ask = 1;            /* the screen asks which bank; the frame waits in sx_buf (sx_ready stays) */
+                bank_pick = 0;
+                app_say_fwd("BANK RECEIVED", "CHOOSE A TO D");
+                return;
+            }
+            bank_pick = 0;
         } else {
             const uint8_t *v = snd_base;
             sa_synth_load_vced(sx_buf + 5);
@@ -650,6 +890,34 @@ static void sysex_take(void)             /* main loop */
         }
     }
     sx_ready = 0;
+}
+
+static void sounds_boot(void)            /* at a start: the kept sounds; an earlier build's one bank moves in */
+{
+    uint32_t o, k, got = 0;
+    for (o = 0; o < SLOT_N / SLOT_OBJ; o++) {
+        if (plat_store_load(OBJ_SND0 + o, &slot[o * SLOT_OBJ], sizeof(slot_t) * SLOT_OBJ)
+            == (int)(sizeof(slot_t) * SLOT_OBJ))
+            got = 1;
+        else
+            memset(&slot[o * SLOT_OBJ], 0, sizeof(slot_t) * SLOT_OBJ);
+    }
+    for (k = 0; k < SLOT_N; k++)
+        if (slot[k].state > SLOT_KEPT)
+            memset(&slot[k], 0, sizeof slot[k]);
+    /* the bank of the build before (PRESET had it after the sixteen): places 17 to 48, so a sound chosen from it,
+     * for the player or a part, is the same sound still */
+    if (!got && plat_store_load(OBJ_BANK_A, sx_buf, 2048) == 2048
+        && plat_store_load(OBJ_BANK_B, sx_buf + 2048, 2048) == 2048) {
+        for (k = 0; k < BANK_N; k++) {
+            memcpy(slot[NROM + k].vmem, sx_buf + k * SA_VMEM_LEN, SA_VMEM_LEN);
+            slot[NROM + k].state = SLOT_VOICE;
+        }
+        if (!(slots_save(NROM / SLOT_OBJ) | slots_save(NROM / SLOT_OBJ + 1u) | slots_save(NROM / SLOT_OBJ + 2u))) {
+            plat_store_save(OBJ_BANK_A, sx_buf, 1);
+            plat_store_save(OBJ_BANK_B, sx_buf, 1);
+        }
+    }
 }
 
 static volatile uint8_t mode_seq;        /* MONO or POLY changed: the render tells the engine (the notes' context) */
@@ -1315,11 +1583,14 @@ static void acc_emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_
 static void part_sound(uint32_t part, uint32_t k)   /* main loop: a part's sound, of all the sounds PRESET has */
 {
     uint8_t v[SA_VCED_LEN];
-    if (k < NROM) {
+    if (k < SLOT_N && slot[k].state != SLOT_MADE) {   /* (a kept sound's voice: its shaping and effects are the player's) */
+        sa_synth_vced_of_vmem(slot[k].vmem, v);
+    } else if (k < NROM) {
         sa_synth_part_load_rom(part, k);
         return;
+    } else {
+        sa_synth_vced_of_vmem(sa_synth_init_vmem(), v);
     }
-    sa_synth_vced_of_vmem(k + 1u < NSOUND ? &bank[(k - NROM) * SA_VMEM_LEN] : sa_synth_init_vmem(), v);
     sa_synth_part_load_vced(part, v);
 }
 
@@ -1997,6 +2268,12 @@ static void midi_in(void)                /* audio interrupt */
     }
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
+        if ((pkt & 15u) >= 4u && (pkt & 15u) <= 7u) {   /* SysEx: a DX7's voices over Bluetooth (USB's come by its
+                                                         * interrupt: app_sysex_byte) */
+            if (plat_midi_in_from() & TO_BLE)
+                sx_packet(pkt);
+            continue;
+        }
         if (st == HS_STATUS) {
             /* LISTEN TO: the harmony from one input only (or none: the last one stays). Notes still play. */
             uint32_t from = plat_midi_in_from(), ls = set.listen;
@@ -2301,13 +2578,13 @@ static void settings_apply(void)         /* main loop: the settings as they are,
 {
     uint32_t i;
     colours_make();
-    if (set.sound >= NSOUND)
+    if (!sound_listed(set.sound))
         set.sound = 0;
-    sound_load(set.sound);               /* (the shaping and the filter start afresh with it) */
+    sound_load(set.sound, 0);            /* (as made, or as it was kept; the effects are the settings') */
     voice_mode();
-    if (set.acc_bsound >= NSOUND)
+    if (!sound_listed(set.acc_bsound))
         set.acc_bsound = ACC_BASS_SOUND;
-    if (set.acc_csound >= NSOUND)
+    if (!sound_listed(set.acc_csound))
         set.acc_csound = ACC_CHORD_SOUND;
     for (i = 0; i < DR_N; i++)
         dr_par[i] = set.drum[i];
@@ -2440,7 +2717,7 @@ void app_init(void)
         || set.acc_bass >= ACC_NBASSES || set.acc_chroma > 3u || set.acc_boct >= ACC_NBOCT || set.acc_move > 3u
         || set.acc_dlevel > 125u || set.acc_ratio >= NPOLY || set.acc_ptgt >= PT_N)
         settings_defaults();
-    bank_have = plat_store_load(OBJ_BANK_A, bank, 2048) == 2048 && plat_store_load(OBJ_BANK_B, bank + 2048, 2048) == 2048;
+    sounds_boot();
     clk_start(&clk);
     beat_n = 0;
     beat_at = 0;
@@ -2455,8 +2732,9 @@ int ens_ble_off(void) { return set.ble_off; }
 /* The pages. PG_HOME is the harmony view, where the FM-1 starts and HOME returns; PG_MENU is the home screen, the list
  * of all of them (HOME from the harmony view). */
 enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_EDIT, PG_STYLES, PG_MENU, PG_SOUNDS, PG_DRUMS, PG_SETUP, PG_FILTER,
-       PG_DESIGN, PG_SEQ };              /* (PG_DESIGN: the sound design's four pages, listed from the home screen;
-                                          * PG_SEQ: the step sequencer, SEQ twice) */
+       PG_DESIGN, PG_SEQ, PG_BANK };     /* (PG_DESIGN: the sound design's four pages, listed from the home screen;
+                                          * PG_SEQ: the step sequencer, SEQ twice; PG_BANK: a bank came in from a
+                                          * computer and the screen asks where it goes) */
 #define PG_LIST(p) ((p) == PG_MENU || (p) == PG_SOUNDS || (p) == PG_DESIGN)
 #define PG_OWN_KNOBS(p) ((p) >= PG_ENV && !PG_LIST(p))   /* K1 to K4 are the page's there */
 #define TITLE_MS 1800u                   /* the title at switch-on stays this long, unless something is touched */
@@ -2538,6 +2816,12 @@ static struct {
     uint8_t pick;                        /* the list's cursor */
     uint8_t sect, row;                   /* EDIT: SC_*, and the operator's row */
     uint8_t reset_arm;                   /* RESET EVERYTHING turned to YES: SEL does it (left by any other move) */
+    uint8_t fact_arm;                    /* FACTORY SOUNDS turned to THIS SOUND (1) or ALL SOUNDS (2): SEL does it */
+    uint8_t save_dn, save_pick;          /* SAVE is down, its press not yet acted; held long enough, or PRESET turned
+                                          * with it: letting go keeps the sound */
+    uint8_t save_to;                     /* .. in this place */
+    uint32_t save_t;                     /* .. since then */
+    uint8_t bank_back;                   /* the page the bank's question took the place of */
     uint8_t boot_home;                   /* HOME held at switch-on: 1 watched, 2 over */
     uint32_t boot_at, boot_t0;
     uint8_t menu, drum, setrow;          /* the cursors of the home screen, the drums' page, and the settings' */
@@ -3349,10 +3633,12 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"FILTER AND FX", "FX", PG_FILTER},  /* the filter's rows, then the effects' (SELECT) */
 };
 enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_ARP_MODE, ST_CHANGE, ST_LISTEN, ST_CHANNEL,
-       ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_FOLLOW, ST_RESET, ST_N };
+       ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_FOLLOW, ST_FACTORY, ST_RESET, ST_N };
 static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "ARP RATE", "ARP OCTAVES",
                                          "ARP PATTERN", "CHANGE ON", "LISTEN TO", "MIDI CHANNEL", "BEND UP",
-                                         "BEND DOWN", "PRESSURE", "FOLLOW HOST", "RESET EVERYTHING"};
+                                         "BEND DOWN", "PRESSURE", "FOLLOW HOST", "FACTORY SOUNDS",
+                                         "RESET EVERYTHING"};
+static const char *const FACT_NAME[3] = {"NO", "THIS SOUND", "ALL SOUNDS"};
 static const char *const FH_NAME[FH_N] = {"OFF", "BEAT", "BAR", "PLAY"};
 static const char *const LS_NAME[LS_N] = {"ANY", "USB", "BLUETOOTH", "TRS", "NONE"};
 static const char *const CH_NAME[CH_N] = {"NOW", "32ND", "STEP", "BEAT", "BAR"};
@@ -3454,6 +3740,8 @@ static void setup_text(uint32_t row, char *t)   /* 16 bytes: a setting's value a
         text_cat(t, set.pressure ? "VIBRATO" : "OFF");
     else if (row == ST_FOLLOW)
         text_cat(t, FH_NAME[follow_mode()]);
+    else if (row == ST_FACTORY)
+        text_cat(t, FACT_NAME[ui.fact_arm % 3u]);
     else
         text_cat(t, ui.reset_arm ? "YES" : "NO");
 }
@@ -3461,7 +3749,8 @@ static void setup_text(uint32_t row, char *t)   /* 16 bytes: a setting's value a
 /* RESET EVERYTHING (the settings' last row, K1 to YES and then SEL; or HOME held at switch-on): every setting as it
  * was at the first start: the keys' mapping, the sound and its shaping and filter, the accompaniment and its sounds,
  * the levels, the polyrhythm and the bar, the drums as made, the arp, Bluetooth on. The accompaniment and the arp
- * stop. A DX7 bank sent from a computer is kept (it is not a setting). Kept at once. */
+ * stop. The sounds kept in the 128 places stay (they are not settings: FACTORY SOUNDS, the row above, is theirs).
+ * Kept at once. */
 static void reset_everything(void)
 {
     keys_release();
@@ -3487,6 +3776,32 @@ static void reset_everything(void)
     app_say("RESET", "EVERYTHING");
 }
 
+/* FACTORY SOUNDS (the settings' row above the last; K1 to THIS SOUND or ALL SOUNDS, then SEL): the place of the sound
+ * loaded now, or every place, as made again: saadet's voice in the first sixteen, nothing in the rest. What was
+ * kept there is gone. */
+static void factory_sounds(void)
+{
+    uint32_t all = ui.fact_arm == 2u;
+    int bad;
+    keys_release();
+    bad = all ? sounds_made(0, SLOT_N) : sounds_made(set.sound, set.sound + 1u);
+    changed();
+    ui.fact_arm = 0;
+    ui.redraw = 1;
+    app_say(all ? "ALL SOUNDS" : "THIS SOUND", bad ? "NOT KEPT" : "AS MADE");
+}
+
+#define SAVE_HOLD_MS 700u                /* SAVE held this long keeps the sound (a press keeps the settings) */
+static void save_say(void)               /* SAVE held: where the sound will be kept, and what is there now */
+{
+    char t[24] = "", name[11];
+    int_text((int32_t)ui.save_to + 1, t);
+    text_cat(t, " ");
+    sound_name(ui.save_to, name);
+    text_cat(t, slot_holds(ui.save_to) ? name : "EMPTY");
+    app_say("LET GO: KEEP IN", t);
+}
+
 /* HOME: the harmony view; from there, the home screen (and back) */
 static void home_go(void)
 {
@@ -3510,6 +3825,13 @@ static int batt_now(void)
 static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
 {
     char t[16];
+    if (row == ST_FACTORY) {             /* armed only, as RESET EVERYTHING is */
+        ui.fact_arm = (uint8_t)clamp((int32_t)ui.fact_arm + (e > 0 ? 1 : -1), 0, 2);
+        ui.redraw = 1;
+        app_say(ui.fact_arm == 1u ? "THIS SOUND AS MADE?" : ui.fact_arm ? "ALL SOUNDS AS MADE?" : "FACTORY SOUNDS",
+                ui.fact_arm ? "SEL CONFIRMS" : "NO");
+        return;
+    }
     if (row == ST_RESET) {               /* armed only: SEL does it (nothing is changed or kept by the turn) */
         ui.reset_arm = (uint8_t)(e > 0);
         ui.redraw = 1;
@@ -3759,7 +4081,10 @@ static void input(void)
         if (!(btn & bit) || (ui.btn & bit))
             continue;
         acted = 1;
-        if (k == B_OCTDN || k == B_OCTUP) {  /* acts when let go: held, ALGORITHM is the transpose; with the other
+        if (bank_ask && (k == B_SEL || k == B_HOME)) {   /* the bank's question: SEL keeps it in the bank under the
+                                                          * cursor, HOME drops it */
+            bank_answer(k == B_SEL);
+        } else if (k == B_OCTDN || k == B_OCTUP) {  /* acts when let go: held, ALGORITHM is the transpose; with the other
                                               * OCT button down too, the octave and the transpose go back to 0 */
             if (ui.oct_held & 3u) {
                 ui.oct_held |= 4u;
@@ -3808,6 +4133,11 @@ static void input(void)
         } else if (k == B_SEL && ui.page == PG_DESIGN) {   /* .. and in the sound design's list */
             page_open(DESIGN[ui.design & 3u].page);
             app_say(DESIGN[ui.design & 3u].name, "");
+        } else if (k == B_SEL && ui.page == PG_SETUP && ui.setrow == ST_FACTORY) {
+            if (ui.fact_arm)
+                factory_sounds();
+            else
+                app_say("FACTORY SOUNDS", "K1 TO CHOOSE FIRST");
         } else if (k == B_SEL && ui.page == PG_SETUP && ui.setrow == ST_RESET) {   /* RESET EVERYTHING: only once YES */
             if (ui.reset_arm)
                 reset_everything();
@@ -3837,6 +4167,9 @@ static void input(void)
             ui.page = ui.page == pg ? PG_HOME : pg;
         } else if (k == B_FX) {              /* FX: the filter's and the effects' page; again: back */
             ui.page = ui.page == PG_FILTER ? PG_HOME : PG_FILTER;
+        } else if (k == B_HOME && ui.save_dn && ui.save_pick) {   /* HOME with SAVE held: not kept after all */
+            ui.save_dn = 0;
+            app_say("SOUND", "NOT KEPT");
         } else if (k == B_HOME && FM1B_BLE) {    /* acts when let go: held a second, it is Bluetooth's switch */
             ui.home_t = plat_ms();
             ui.home_dn = 1;
@@ -3848,13 +4181,43 @@ static void input(void)
             app_say("EDIT", "GLOBAL");
         } else if (k == B_GLO) {             /* GLO: the settings; again: back */
             ui.page = ui.page == PG_SETUP ? PG_HOME : PG_SETUP;
-        } else if (k == B_SAVE) {
-            if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
-                set_dirty = 0;
-                app_say("SAVED", "");
-            } else {
-                app_say("SAVE", "FAILED");
+        } else if (k == B_SAVE) {            /* acts when let go: the settings kept; held, or PRESET turned with
+                                              * it: the sound kept in a place */
+            ui.save_dn = 1;
+            ui.save_pick = 0;
+            ui.save_to = set.sound;
+            ui.save_t = plat_ms();
+        }
+    }
+    if (ui.save_dn) {
+        if (!(btn >> B_SAVE & 1u)) {
+            ui.save_dn = 0;
+            if (!ui.save_pick) {             /* a press: the settings */
+                if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
+                    set_dirty = 0;
+                    app_say("SAVED", "");
+                } else {
+                    app_say("SAVE", "FAILED");
+                }
+            } else {                         /* the sound as it plays now, into its place: PRESET's from now on */
+                char t[24] = "";
+                int_text((int32_t)ui.save_to + 1, t);
+                if (sound_keep(ui.save_to) == 0) {
+                    char name[11];
+                    set.sound = ui.save_to;
+                    changed();
+                    sound_name(set.sound, name);
+                    text_cat(t, " ");
+                    text_cat(t, name);
+                    app_say("SOUND KEPT IN", t);
+                } else {
+                    app_say("SOUND NOT KEPT IN", t);
+                }
+                ui.redraw = 1;
             }
+        } else if (!ui.save_pick && plat_ms() - ui.save_t >= SAVE_HOLD_MS) {
+            ui.save_pick = 1;
+            save_say();
         }
     }
     if (ui.play_held && !(btn >> B_PLAY & 1u)) {   /* PLAY let go: the accompaniment starts, or stops */
@@ -3982,7 +4345,16 @@ static void input(void)
         if ((e = plat_enc((int)k)) == 0)
             continue;
         acted = 1;
-        if ((ui.oct_held & 3u) && k == EN_ALGO) {   /* OCT- or OCT+ held, ALGORITHM: the transpose */
+        if (bank_ask) {                      /* a bank waits for its place: any knob moves the cursor over A to D */
+            static const char *const NAME[4] = {"A: 1 TO 32", "B: 33 TO 64", "C: 65 TO 96", "D: 97 TO 128"};
+            bank_to = (uint8_t)clamp((int32_t)bank_to + (e > 0 ? 1 : -1), 0, 3);
+            ui.redraw = 1;
+            app_say("KEEP IN BANK", NAME[bank_to]);
+        } else if (ui.save_dn && k == EN_PRESET) {   /* SAVE held, PRESET: the place the sound is kept in, of all 128 */
+            ui.save_pick = 1;
+            ui.save_to = (uint8_t)(((int32_t)ui.save_to + (int32_t)SLOT_N + clamp(e, -8, 8)) % (int32_t)SLOT_N);
+            save_say();
+        } else if ((ui.oct_held & 3u) && k == EN_ALGO) {   /* OCT- or OCT+ held, ALGORITHM: the transpose */
             char t[8];
             int32_t v = clamp(set.transpose + (e > 0 ? 1 : -1), -TRANSPOSE_MAX, TRANSPOSE_MAX);
             ui.oct_held |= 4u;               /* (letting go does not step the octave) */
@@ -4132,7 +4504,7 @@ static void input(void)
         } else if (ui.page == PG_STYLES && k == EN_PRESET) {   /* .. or that part's sound (the player's stays) */
             uint8_t *v = ui.acc_part ? &set.acc_csound : &set.acc_bsound;
             char name[11];
-            *v = (uint8_t)((*v + (e > 0 ? 1u : NSOUND - 1u)) % NSOUND);
+            *v = (uint8_t)sound_step(*v, e);
             acc_sounds();
             changed();
             acc_sound_name(ui.acc_part, name);
@@ -4197,6 +4569,7 @@ static void input(void)
         } else if (ui.page == PG_SETUP && k == EN_SELECT) {   /* the settings: SELECT the row, K1 its value */
             ui.setrow = (uint8_t)clamp((int32_t)ui.setrow + clamp(e, -4, 4), 0, (int32_t)ST_N - 1);
             ui.reset_arm = 0;
+            ui.fact_arm = 0;
             ui.redraw = 1;
             app_say("SETTING", ST_NAME[ui.setrow]);
         } else if (ui.page == PG_SETUP && k == EN_K1) {
@@ -4248,8 +4621,8 @@ static void input(void)
         } else if (k == EN_PRESET || (k == EN_SELECT && ui.page == PG_SOUNDS)) {   /* PRESET: the sound (and SELECT
                                                                                     * in the list of them) */
             char name[11];
-            set.sound = (uint8_t)((set.sound + (e > 0 ? 1u : NSOUND - 1u)) % NSOUND);
-            sound_load(set.sound);
+            set.sound = (uint8_t)sound_step(set.sound, e);
+            sound_load(set.sound, 1);
             changed();
             sound_name(set.sound, name);
             app_say("SOUND", name);
@@ -4637,22 +5010,26 @@ static void draw(void)
         cv_text(170, 120, &FONT_XS, MT_NAME[set.acc_mtgt % PT_N], set.acc_meter ? C_WHITE : C_GRAY);
     } else if (PG_LIST(ui.page)) {       /* a list: the home screen's places, the sound design's pages, or the sounds */
         uint32_t menu = ui.page == PG_MENU, des = ui.page == PG_DESIGN;
-        uint32_t n = menu ? (uint32_t)MENU_N : des ? 4u : NSOUND, at = menu ? ui.menu : des ? ui.design : set.sound;
+        uint32_t n = menu ? (uint32_t)MENU_N : des ? 4u : sound_count();
+        uint32_t at = menu ? ui.menu : des ? ui.design : sound_index(set.sound);
         uint32_t rows = 6, top = at < 3u || n <= rows ? 0u : at - 2u, r;
         if (n > rows && top > n - rows)
             top = n - rows;
         for (r = 0; r < rows && top + r < n; r++) {
             uint32_t k = top + r, dim = menu && !MENU[k].there;
             int32_t y = 3 + (int32_t)r * 19;
-            char name[11], num[8];
+            char name[11], num[12];
             const char *by = num;
             if (menu)
                 by = MENU[k].by;
             else if (des)
                 by = DESIGN[k].by;
-            else {
-                sound_name(k, name);
-                int_text((int32_t)k + 1, num);
+            else {                           /* a sound: its name, and its place of the 128 */
+                uint32_t pl = sound_at(k);
+                sound_name(pl, name);
+                int_text((int32_t)pl + 1, num);
+                if (slot[pl].state == SLOT_KEPT)
+                    text_cat(num, " kept");
             }
             if (k == at)
                 cv_rect(4, y - 2, 232, 19, dim ? C_DIM : C_WHITE);
@@ -4762,6 +5139,41 @@ static void draw(void)
         cv_text(170, 89, &FONT_XS, "AS MADE", C_GRAY);
         cv_text(10, 103, &FONT_XS, "the white keys play the drums, from the left", C_GRAY);
         cv_text(10, 117, &FONT_XS, "kept with the settings   HOME back", C_GRAY);
+    } else if (ui.page == PG_BANK) {     /* a bank from a computer: which of the four banks of places takes it */
+        static const char *const RANGE[4] = {"1-32", "33-64", "65-96", "97-128"};
+        uint32_t b, i, any = 0;
+        char name[11], t[40] = "";
+        for (i = 5; i < 5u + BANK_N * SA_VMEM_LEN; i++)
+            any |= sx_buf[i];
+        cv_text(10, 3, &FONT_B, "DX7 BANK RECEIVED", C_WHITE);
+        if (any) {
+            for (i = 0; i < 10u; i++)
+                name[i] = sx_buf[5u + 118u + i] >= 32u && sx_buf[5u + 118u + i] < 127u ? (char)sx_buf[5u + 118u + i] : ' ';
+            name[10] = 0;
+            text_cat(t, "32 voices, the first: ");
+            text_cat(t, name);
+        } else {
+            text_cat(t, "an empty bank: its places are emptied");
+        }
+        cv_text(10, 24, &FONT_XS, t, C_GRAY);
+        cv_text(10, 40, &FONT_XS, "KEEP IN", C_DIM);
+        for (b = 0; b < 4u; b++) {
+            static const char *const LETTER[4] = {"A", "B", "C", "D"};
+            int32_t x = 8 + (int32_t)b * 57;
+            uint32_t held = 0;
+            char n[12] = "";
+            for (i = 0; i < BANK_N; i++)
+                held += slot[b * BANK_N + i].state != SLOT_MADE;
+            if (b == bank_to)
+                cv_rect(x - 2, 52, 53, 46, C_WHITE);
+            cv_text(x + 4, 54, &FONT_B, LETTER[b], b == bank_to ? C_BLACK : C_WHITE);
+            cv_text(x + 4, 74, &FONT_XS, RANGE[b], b == bank_to ? C_BLACK : C_GRAY);
+            int_text((int32_t)held, n);
+            text_cat(n, " kept");
+            cv_text(x + 4, 85, &FONT_XS, held ? n : "free", b == bank_to ? C_BLACK : C_DIM);
+        }
+        cv_text(10, 103, &FONT_XS, "what a bank's places kept is replaced", C_GRAY);
+        cv_text(10, 117, &FONT_XS, "any knob: the bank   SEL keep   HOME drop", C_GRAY);
     } else if (ui.page == PG_SETUP) {    /* the settings without a page of their own: SELECT the row, K1 its value */
         uint32_t r;
         char v[16];
@@ -4779,7 +5191,9 @@ static void draw(void)
         }
         cv_text(10, 103, &FONT_XS, "FIRMWARE", C_DIM);
         cv_text(150, 103, &FONT_XS, APP_VERSION, C_DIM);
-        cv_text(10, 117, &FONT_XS, ui.setrow != ST_RESET ? "SELECT turn   K1 change   HOME back"
+        cv_text(10, 117, &FONT_XS, ui.setrow == ST_FACTORY ? (ui.fact_arm ? "SEL: as made again   K1 back to NO"
+                                                                           : "K1 to choose, then SEL   HOME back")
+                : ui.setrow != ST_RESET ? "SELECT turn   K1 change   HOME back"
                 : ui.reset_arm ? "SEL resets everything   K1 back to NO" : "K1 to YES, then SEL   HOME back", C_GRAY);
     } else if (ui.page == PG_ENV || ui.page == PG_LFO || ui.page == PG_FILTER) {
         /* a page of the voice with a picture: the shape across the top, drawn from the values; under it K1 to K4
@@ -5113,7 +5527,7 @@ void app_frame(void)
             text_cat(t, ". TITLE");
         if (ui.page) {
             static const char *const PAGE[] = {"", "ENSEMBLES", "ENVELOPE", "LFO", "EDIT", "ACCOMPANIMENT", "HOME", "SOUNDS",
-                                               "DRUMS", "SETTINGS", "FILTER", "SOUND DESIGN", "SEQUENCER"};
+                                               "DRUMS", "SETTINGS", "FILTER", "SOUND DESIGN", "SEQUENCER", "BANK RECEIVED"};
             text_cat(t, ". PAGE ");
             text_cat(t, ui.page == PG_FILTER && ui.frow >= 2u ? "EFFECTS" : PAGE[ui.page]);
             s[0] = 0;
@@ -5134,6 +5548,12 @@ void app_frame(void)
             }
             else if (ui.page == PG_SOUNDS)
                 sound_name(set.sound, s);
+            else if (ui.page == PG_BANK) {
+                static const char BANK[5] = "ABCD";
+                char b[2] = {BANK[bank_to & 3u], 0};
+                text_cat(s, "KEEP IN BANK ");
+                text_cat(s, b);
+            }
             else if (ui.page == PG_SEQ) {    /* the pattern, its length, the step under the cursor and what is there */
                 char v[8];
                 uint32_t nv = set.sq.note[set.sq.pat % SQ_NPAT][ui.sq_cur % SQ_NSTEP];
@@ -5232,6 +5652,14 @@ void app_frame(void)
         ui.redraw = 1;
     }
     sysex_take();
+    if (bank_ask && ui.page != PG_BANK) {    /* a bank came in: the screen asks where it goes, whatever page it was */
+        ui.bank_back = ui.page;
+        ui.page = PG_BANK;
+        ui.redraw = 1;
+    } else if (!bank_ask && ui.page == PG_BANK) {
+        ui.page = ui.bank_back;
+        ui.redraw = 1;
+    }
     if (hs_seq != ui.seq || ui.keys != last_keys || map_seq != last_map || arp_note != last_arp || act_in_seq != last_in) {
         last_in = act_in_seq;
         last_arp = arp_note;
@@ -5737,7 +6165,46 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "arpoct"))
         *got = set.arp_oct;
     else if (!strcmp(what, "sounds"))
-        *got = (int)NSOUND;
+        *got = (int)sound_count();
+    else if (!strcmp(what, "place"))     /* the place of the sound loaded, 1..128 */
+        *got = set.sound + 1;
+    else if (!strcmp(what, "slotstate")) /* .. and what it holds: SLOT_* */
+        *got = slot[set.sound % SLOT_N].state;
+    else if (!strcmp(what, "kept")) {    /* the places that hold something kept (a bank's voice or the player's) */
+        *got = 0;
+        for (i = 0; i < SLOT_N; i++)
+            *got += slot[i].state != SLOT_MADE;
+    } else if (!strcmp(what, "bankask"))
+        *got = bank_ask;
+    else if (!strcmp(what, "bankto"))
+        *got = bank_to;
+    else if (!strcmp(what, "sxrefused"))
+        *got = (int)sx_refused;
+    else if (!strcmp(what, "saveto"))    /* SAVE held: the place under it, 1..128; 0: SAVE is not held so */
+        *got = ui.save_dn && ui.save_pick ? ui.save_to + 1 : 0;
+    else if (!strcmp(what, "packok")) {  /* the voice as edited, packed as a bank has it and unpacked, is itself */
+        uint8_t m[SA_VMEM_LEN], v[SA_VCED_LEN], w[SA_VCED_LEN];
+        memcpy(w, snd_base, sizeof w);
+        w[134] = snd_alg;
+        vmem_of_vced(w, m);
+        sa_synth_vced_of_vmem(m, v);
+        *got = !memcmp(v, w, sizeof v);
+    } else if (!strcmp(what, "oldbank")) {   /* the store as an earlier build left it: the bank now in sx_buf as that
+                                              * build's one bank, and no sounds kept (answers 1 when written) */
+        uint8_t none = 0;
+        *got = !plat_store_save(OBJ_BANK_A, sx_buf + 5, 2048) && !plat_store_save(OBJ_BANK_B, sx_buf + 5 + 2048, 2048);
+        for (i = 0; i < SLOT_N / SLOT_OBJ; i++)
+            plat_store_save(OBJ_SND0 + i, &none, 1);
+    } else if (!strncmp(what, "sxpkt", 5)) {   /* sxpktCCB0B1B2: a SysEx packet as Bluetooth's MIDI input gives it
+                                                * (CIN, then its three bytes, hex); answers 1 */
+        uint32_t b[4] = {0, 0, 0, 0};
+        for (i = 0; i < 8u && what[5u + i]; i++) {
+            char c = what[5u + i];
+            b[i / 2u] = b[i / 2u] << 4 | (uint32_t)(c <= '9' ? c - '0' : (c | 32) - 'a' + 10);
+        }
+        sx_packet(b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24);
+        *got = 1;
+    }
     else if (!strcmp(what, "inheld")) {
         *got = 0;
         for (i = 0; i < NACT; i++)

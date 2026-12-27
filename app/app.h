@@ -15,8 +15,11 @@ void app_splash(void);
 #define APP_BLE_AT_BOOT (!ens_ble_off()) /* Bluetooth at power-on: as the player left it (REC held) */
 int ens_ble_off(void);
 
-enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BLE, OBJ_BANK_A, OBJ_BANK_B, OBJ_NOBJ };   /* the bank: a DX7's 32 voices in halves */
-#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u, 0xD8000u, 0xDA000u}
+/* OBJ_BANK_A, _B: the one bank of 32 voices an earlier build kept, in halves (moved into the sounds at a start).
+ * OBJ_SND0 .. +7: the 128 sounds, sixteen to an object (app.c slot_t) */
+enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BLE, OBJ_BANK_A, OBJ_BANK_B, OBJ_SND0, OBJ_SND_LAST = OBJ_SND0 + 7, OBJ_NOBJ };
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u, 0xD8000u, 0xDA000u, \
+                       0xC8000u, 0xCA000u, 0xCC000u, 0xCE000u, 0xD0000u, 0xD2000u, 0xD4000u, 0xD6000u}
 #define APP_SYSEX_BYTE                   /* a DX7's voices from the computer (app.c sysex_take) */
 void app_sysex_byte(uint8_t b);
 
