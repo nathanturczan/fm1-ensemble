@@ -18,7 +18,7 @@ Joins as an anonymous guest, the way strudel-scalenav does, and only reads the r
 room for its state every --every seconds (strudel-scalenav listens instead); a browser bridge is issue #1.
 Pitches between the keys (quarter tones) go as bent keys: the 12-key rule, tools/twelvekey.py. Needs mido with python-rtmidi.
 """
-import argparse, json, pathlib, re, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, json, pathlib, re, struct, sys, time, urllib.error, urllib.parse, urllib.request
 
 import snstate
 import twelvekey
@@ -163,6 +163,63 @@ class Ble:
         return sorted(n for _, n in self.links.values())
 
 
+class Local:
+    """The Dashboard plugin's scale message on this computer's shared memory (Dashboard-Plugin, ScaleMessageShm.h;
+    spec: harmony-core#1): the scale and chord as decimal pitches, written the moment the plugin changes them. Read
+    here it reaches an FM-1 in milliseconds, with no internet in between; the room is still read for the tempo."""
+    NAME, MAGIC, SIZE = "ScaleNavigatorScaleMessage", 0x534E534D, 784
+
+    def __init__(self):
+        self.mem, self.seq = None, None
+
+    def open(self):
+        if self.mem is None:
+            try:
+                from multiprocessing import shared_memory, resource_tracker
+                m = shared_memory.SharedMemory(name=self.NAME)
+                try:                          # (ours to read, never to remove)
+                    resource_tracker.unregister(m._name, "shared_memory")
+                except Exception:
+                    pass
+                if m.size >= self.SIZE and struct.unpack_from("<I", m.buf, 0)[0] == self.MAGIC:
+                    self.mem = m
+            except (OSError, ValueError):
+                pass
+        return self.mem is not None
+
+    def alive(self):
+        """The plugin wrote its clock within the last ten seconds."""
+        return self.open() and abs(time.time() * 1000 - struct.unpack_from("<Q", self.mem.buf, 16)[0]) < 10000
+
+    def changed(self):
+        """The message as a room's fields when it is new since the last call, else None."""
+        if not self.open():
+            return None
+        for _ in range(8):                    # a sequence lock: odd, or moved while we read: again
+            a = struct.unpack_from("<Q", self.mem.buf, 8)[0]
+            b = bytes(self.mem.buf[:self.SIZE])
+            if a % 2 == 0 and struct.unpack_from("<Q", self.mem.buf, 8)[0] == a:
+                break
+        else:
+            return None
+        if a == self.seq:
+            return None
+        self.seq = a
+        text = lambda lo, hi: b[lo:hi].split(b"\0")[0].decode("utf-8", "replace")
+        sroot, _, n, _ = struct.unpack_from("<ddii", b, 24)
+        croot, cn, _ = struct.unpack_from("<dii", b, 464)
+        n, cn = max(0, min(n, 32)), max(0, min(cn, 16))
+        if not n:
+            return None
+        cname = text(608, 672)
+        chord = {"pitchClasses": list(struct.unpack_from("<%dd" % cn, b, 480)), "name": cname} if cn else {}
+        if cn and re.search(r"-\d+$", cname):      # "_m7-42": a chord of the Dashboard's own, which has a root
+            chord["root"] = croot
+        return {"scaleData": text(400, 464), "chordData": None, "chordInfo": chord,
+                "scaleInfo": {"pitchClasses": list(struct.unpack_from("<%dd" % n, b, 48)), "root": sroot,
+                              "name": text(304, 400)}}
+
+
 def numbers(pcs):
     return [p for p in pcs if isinstance(p, (int, float)) and not isinstance(p, bool)]
 
@@ -240,6 +297,9 @@ def main():
     ap.add_argument("--data", type=pathlib.Path, default=snstate.DATA)
     ap.add_argument("--once", action="store_true", help="send the room's state once and stop")
     ap.add_argument("--ble", action="store_true", help="over Bluetooth MIDI and not the cable (needs bleak)")
+    ap.add_argument("--local", action="store_true",
+                    help="take the scale and chord from the Dashboard plugin running on this computer (its shared "
+                         "memory), within milliseconds of a change; the room is still read for the tempo and name")
     ap.add_argument("--list", action="store_true", help="print the ensembles an FM-1 is offered, and stop")
     a = ap.parse_args()
     if a.list:
@@ -277,6 +337,8 @@ def main():
         return names
 
     import threading
+    local = Local() if a.local else None
+    near = near_st = bpm_seen = told_local = None
     box, reader, cur = {}, None, None        # the room is read on its own thread: a slow or stalled connection must
                                              # not stop the repeats, or the FM-1s say LOST with the bridge running
 
@@ -296,6 +358,21 @@ def main():
             elif reader is None or not reader.is_alive():
                 reader = threading.Thread(target=read, args=(rid,), daemon=True)
                 reader.start()
+        if local:                            # the plugin on this computer: its harmony, at once
+            if local.alive():
+                fresh = local.changed()
+                if fresh:
+                    near = fresh
+                    near_st = state_of(dict(near, bpm=bpm_seen), tables)
+                    if told_local != "on":
+                        told_local = "on"
+                        print(time.strftime("%H:%M:%S"), "the Dashboard plugin on this computer leads", flush=True)
+            elif near is not None:
+                near = near_st = None
+                last = None
+                if told_local != "off":
+                    told_local = "off"
+                    print(time.strftime("%H:%M:%S"), "the plugin went quiet: the room leads", flush=True)
         got = box.pop("got", None)
         if got and got[0] == rid:
             _, data, e = got
@@ -311,15 +388,20 @@ def main():
             else:
                 cur = state_of(data, tables)
                 title = data.get("roomName") if isinstance(data.get("roomName"), str) else rid
+                seen = data.get("bpm") if isinstance(data.get("bpm"), (int, float)) else None
+                if seen != bpm_seen:
+                    bpm_seen = seen
+                    if near is not None:
+                        near_st = state_of(dict(near, bpm=bpm_seen), tables)
                 if cur is None and told != "empty":
                     told = "empty"
                     print("%r has no scale yet: waiting for its host" % title, file=sys.stderr, flush=True)
-        st = cur
+        st = near_st or cur
         if st and (st[:8] != last or now - sent_at >= a.repeat):
-            names = send(snstate.encode(st[0], st[1], st[2], st[3], bpm=st[4], name=st[5], room=title, tuning=st[6],
+            names = send(snstate.encode(st[0], st[1], st[2], st[3], bpm=st[4], name=st[5], room=title or rid, tuning=st[6],
                                         scale_name=st[7]))
             if st[:8] != last or told != tuple(names):
-                print(time.strftime("%H:%M:%S"), title, "|", st[8], "->", ", ".join(names) or "no FM-1 found",
+                print(time.strftime("%H:%M:%S"), title or rid, "|", st[8], "->", ", ".join(names) or "no FM-1 found",
                       flush=True)
                 told = tuple(names)
             last, sent_at = st[:8], now
@@ -354,7 +436,7 @@ def main():
                     print(time.strftime("%H:%M:%S"), "an FM-1 chose", offered[value - 1][1], flush=True)
             except (urllib.error.URLError, TimeoutError) as e:
                 print("no connection (%s): no list" % e, file=sys.stderr, flush=True)
-        time.sleep(0.03)
+        time.sleep(0.002 if local else 0.03)
 
 
 if __name__ == "__main__":
