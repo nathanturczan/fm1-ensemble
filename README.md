@@ -81,9 +81,10 @@ switch-on (it then plays in C diatonic).
 - **Play in the harmony.** On the harmony view K1 chooses the scale or the chord, K2 what happens to a key outside
   it (CORRECTIVE, FILTER, STACK, STACK WHITE), and K3 whether held notes move with the harmony. The chord's name is large, with its notes
   under it. The keyboard on the screen shows which note every key will sound.
-- **Sounds.** PRESET chooses among sixteen FM sounds, and your own DX7 bank (`tools/dx7_bank.py BANK.syx`). ENV,
-  LFO, FX (a filter with drive), and EDIT (the operators, on the labelled black keys, with MONO and POLY) shape the
-  loaded one. FX also has a chorus, a delay that follows the tempo, and a reverb, each switched on by itself.
+- **Sounds.** PRESET chooses among sixteen FM sounds and your own, in 128 places: DX7 banks and voices sent as SysEx
+  over USB or Bluetooth (`tools/dx7_bank.py BANK.syx`), and sounds kept with SAVE held. ENV, LFO, FX (a filter with
+  drive), and EDIT (every value of the DX7 voice, on the labelled black keys, with MONO and POLY) shape the loaded
+  one. FX also has a chorus, a delay that follows the tempo, and a reverb, each switched on by itself.
 - **The accompaniment.** PLAY starts and stops it. SEQ opens its page: thirteen styles, the chords' rhythm, and the
   bass line, which may be the style's own, a walking bass worked out every bar, one of a bank, or one of twenty
   four-bar lines kept only as a rhythm and a shape. The lowest twelve keys choose the chord's bottom note. REC is a

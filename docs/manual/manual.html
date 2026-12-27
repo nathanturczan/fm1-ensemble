@@ -289,18 +289,37 @@ in the project's <code>docs/PROTOCOL.md</code>.</p>
 <div>
 <p><b class="k">PRESET</b> changes the sound from anywhere. There are sixteen built in: TINE EP, BRASS SECT, SOLID
 BASS, BELLS, MARIMBA, CLAVINET, DRAWBARS, STRINGS, GLASS PAD, SYNC LEAD, HARP, KALIMBA, FLUTE, STEEL DRUM, SAW BASS,
-and TUBULAR. After them comes your own bank, if you have sent one, and last the DX7's INIT VOICE, a plain starting
-point for building a sound.</p>
+and TUBULAR. They sit in the first sixteen of 128 places for sounds. PRESET goes through the places that hold
+something, and after them the first empty place, which plays the DX7's INIT VOICE, a plain starting point for
+building a sound.</p>
 <p>To see them as a list, open SOUNDS from the home screen. <b class="k">SELECT</b> or <b class="k">PRESET</b> moves
 through it, and each sound is loaded as it is reached, so you can hold a key and audition as you go.</p>
-<p><b class="k">ALGO</b> changes the loaded sound's FM algorithm, 1 to 32, until the next sound is chosen.</p>
+<p><b class="k">ALGO</b> changes the loaded sound's FM algorithm, 1 to 32.</p>
+<h3>Keeping a sound: SAVE held</h3>
+<p>Hold <b class="k">SAVE</b> for most of a second and the screen names the place the sound will be kept in; let go
+and it is kept there: the whole voice as edited, with its envelope, LFO, and tone shaping, its filter, and its
+effects. To keep it somewhere else, turn <b class="k">PRESET</b> while SAVE is held, to any of the 128 places, and
+let go. <b class="k">HOME</b> while SAVE is held keeps nothing. A kept sound is marked "kept" in the list, and
+choosing it with PRESET brings back its effects as well. A short press of SAVE keeps the settings, as before.</p>
+<p><b>FACTORY SOUNDS</b>, on the settings page, puts places back as they were made: <b class="k k1">K1</b> to THIS
+SOUND or ALL SOUNDS, then <b class="k">SEL</b>. A built-in sound returns to its place, and any other place is empty
+again.</p>
 <h3>Your own DX7 sounds</h3>
-<p>The synthesizer reads DX7 voices. From the computer, <code>python3 tools/dx7_bank.py BANK.syx</code> sends a bank
-of 32 voices over USB, which the FM-1 keeps until a new bank replaces it. A file holding a single voice is loaded to
-play at once. No voices of Yamaha's come with the firmware.</p>
+<p>The synthesizer reads DX7 voices, sent as SysEx over USB or Bluetooth by any DX7 librarian, or from the computer
+with <code>python3 tools/dx7_bank.py BANK.syx</code>. The places are four banks of 32: A is 1 to 32 (the built-in
+sounds are its first sixteen), B 33 to 64, C 65 to 96, and D 97 to 128. When a bank of 32 voices arrives the screen
+asks where it goes: any knob chooses A to D, <b class="k">SEL</b> keeps it there in place of what those 32 places
+held, and <b class="k">HOME</b> drops it. A single voice is loaded to play at once, and SAVE held keeps it. A
+DX7 editor's parameter changes move the loaded sound as they are sent. Data that is cut short, too long, of another
+kind, or with a wrong checksum is refused, the screen says why, and nothing is changed. No voices of Yamaha's come
+with the firmware.</p>
 </div>
+<div class="stack">
 <figure><img src="../img/sounds.png" alt="The list of sounds"><figcaption>SOUNDS, from the home
 screen.</figcaption></figure>
+<figure><img src="../img/bank.png" alt="The screen asking which bank takes the 32 voices received"><figcaption>A bank
+has arrived: a knob to choose, SEL to keep.</figcaption></figure>
+</div>
 </div>
 </section>
 
@@ -310,8 +329,8 @@ screen.</figcaption></figure>
 <p>Four pages shape the loaded sound. Each has its own button, and SOUND DESIGN on the home screen lists all four.
 On every one of them <b class="k">K1</b> to <b class="k">K4</b> are the four values shown, and the button again, or
 <b class="k">HOME</b>, goes back.</p>
-<p class="note">A shaped sound is not kept yet. Choosing a sound with PRESET starts the shaping afresh: the
-envelope, the LFO, the edits, and the filter all return to the sound as it was made.</p>
+<p class="note">A shaped sound lasts until the next sound is chosen with PRESET. To keep it, hold
+<b class="k">SAVE</b> (chapter 6).</p>
 
 <div class="with-screen">
 <div>
@@ -330,7 +349,9 @@ release.</figcaption></figure>
 <h3>LFO</h3>
 <p>The slow wave that makes vibrato and tremolo, drawn at its speed: <b class="k k1">K1</b> speed,
 <b class="k k2">K2</b> the delay before it comes in, <b class="k k3">K3</b> how deep the vibrato is, and
-<b class="k k4">K4</b> how deep the tremolo is.</p>
+<b class="k k4">K4</b> how deep the tremolo is. <b class="k">SELECT</b> turns to its second row: <b class="k k1">K1</b>
+the wave (triangle, saw down, saw up, square, sine, or sample and hold), <b class="k k2">K2</b> whether each key
+starts it again, and <b class="k k3">K3</b> how far it reaches the pitch, 0 to 7.</p>
 <p>That vibrato belongs to the sound and is always there. For one you play, hold <b class="k">LFO</b> on any page:
 the notes sounding begin to waver a moment after the button goes down and stop when you let it go. While it is held,
 <b class="k k3">K3</b> is how deep it goes (up to half a semitone either way) and <b class="k k1">K1</b> is its
@@ -390,14 +411,19 @@ dotted eighth at 120 beats a minute.</figcaption></figure>
 and do not sound; they glow, and the chosen one glows brighter. The white keys still play, so you can hear what you
 are doing.</p>
 <table class="def">
-<tr><th>OP1 to OP6</th><td>One of the six operators. <b class="k k1">K1</b> level, <b class="k k2">K2</b> ratio,
-<b class="k k3">K3</b> fine, <b class="k k4">K4</b> detune. <b class="k">SELECT</b> turns to the operator's
-envelope (attack rate, decay rate, sustain level, release rate), and then to its velocity, key rate, LFO reach, and
-fixed pitch. The page says whether the operator is a carrier or a modulator in the loaded algorithm.</td></tr>
+<tr><th>OP1 to OP6</th><td>One of the six operators, in six rows that <b class="k">SELECT</b> turns through; the
+page names the row and counts it. Level and pitch: <b class="k k1">K1</b> level, <b class="k k2">K2</b> ratio,
+<b class="k k3">K3</b> fine, <b class="k k4">K4</b> detune. Envelope rates 1 to 4, then envelope levels 1 to 4, as a
+DX7 has them. Velocity, key rate, the LFO's reach on its level, and fixed pitch. Key scaling: the break point as a
+key, and the depth to its left and right. The curves of those two slopes. Another operator's black key keeps the
+row, so one value can be compared across all six. The page says whether the operator is a carrier or a modulator in
+the loaded algorithm.</td></tr>
 <tr><th>PIT</th><td><b class="k k1">K1</b> transpose, <b class="k k2">K2</b> glide, <b class="k k3">K3</b> the
-glissando: OFF, or its speed from 1 to 9.</td></tr>
+glissando: OFF, or its speed from 1 to 9. <b class="k">SELECT</b>: the pitch envelope's four rates, then its four
+levels, where 0 is no bend.</td></tr>
 <tr><th>GLO</th><td>The whole voice: <b class="k k1">K1</b> brightness, <b class="k k2">K2</b> feedback,
-<b class="k k3">K3</b> the modulators' ratio, <b class="k k4">K4</b> detune between the carriers.</td></tr>
+<b class="k k3">K3</b> the modulators' ratio, <b class="k k4">K4</b> detune between the carriers, all laid over the
+voice. <b class="k">SELECT</b>: the voice's own algorithm, feedback level, and oscillator sync.</td></tr>
 <tr><th>MONO</th><td>One voice: the last key pressed sounds, and overlapping notes are joined. With glide on PIT,
 this is the lead sound.</td></tr>
 <tr><th>POLY</th><td>Eight voices.</td></tr>
@@ -412,6 +438,8 @@ At speed 1 each note of the run lasts about an eighth of a second, and at 9 abou
 <div class="stack">
 <figure><img src="../img/edit.png" alt="The EDIT page on operator 2"><figcaption>EDIT, after the black key
 OP2.</figcaption></figure>
+<figure><img src="../img/edit_scaling.png" alt="The EDIT page on operator 2's key scaling"><figcaption>SELECT turned
+to the fifth row: key scaling.</figcaption></figure>
 <figure><img src="../img/design.png" alt="The sound design list"><figcaption>SOUND DESIGN, from the home
 screen.</figcaption></figure>
 </div>
@@ -663,6 +691,7 @@ to 15.</td></tr>
 <tr><th>BEND UP, BEND DOWN</th><td>How far pitch bend from a MIDI keyboard goes each way: 0 to 12 semitones.</td></tr>
 <tr><th>PRESSURE</th><td>OFF, or VIBRATO: leaning on a held key makes it waver.</td></tr>
 <tr><th>FOLLOW HOST</th><td>How far a host's beat is followed: OFF, BEAT, BAR, or PLAY. See below.</td></tr>
+<tr><th>FACTORY SOUNDS</th><td>The place of the loaded sound, or all 128, as made: K1, then SEL. See chapter 6.</td></tr>
 <tr><th>RESET EVERYTHING</th><td>Turn K1 to YES, then press SEL. See below.</td></tr>
 <tr><th>FIRMWARE</th><td>The version installed.</td></tr>
 </table>
@@ -687,13 +716,14 @@ line becomes the first of a bar, so nothing is struck twice or left out. Eight s
 the clock is its own again.</p>
 <p>Settings keep themselves three seconds after the last change, and <b class="k">SAVE</b> keeps them at once; its
 light is on while something is waiting to be kept. They come back when the FM-1 is switched on. A sound you have
-shaped is not among them.</p>
+shaped is kept with SAVE held (chapter 6).</p>
 <p><b>RESET EVERYTHING</b> puts every setting back as it was the first time the firmware started: the key mapping,
 the sound, the accompaniment with its style, lines, sounds, and levels, the polyrhythm and the bar's length, the
 drums as they were made, the arpeggiator, the octave, and Bluetooth on. It takes two steps so that one touch cannot
 do it: <b class="k k1">K1</b> turned to YES, which lights SEL, and then <b class="k">SEL</b>. Turning SELECT away,
 turning K1 back, or leaving the page puts it back to NO. The accompaniment and the arpeggiator stop, the screen
-returns to the harmony view, and a DX7 bank you sent from a computer is kept. When the screen cannot be reached,
+returns to the harmony view, and the sounds you have kept stay in their places (FACTORY SOUNDS is the row for
+those). When the screen cannot be reached,
 hold <b class="k">HOME</b> while switching the FM-1 on, and keep it held until the harmony view appears, about a
 second after the title begins: that does the same.</p>
 </div>
@@ -743,7 +773,7 @@ view.</figcaption></figure>
 <tr><th>LFO</th><td>LFO; held: a vibrato, K3 its depth, K1 its speed</td></tr>
 <tr><th>FX</th><td>Filter and effects</td></tr>
 <tr><th>GLO</th><td>Settings (in EDIT: the GLO section)</td></tr>
-<tr><th>SAVE</th><td>Keep the settings now</td></tr>
+<tr><th>SAVE</th><td>Keep the settings now; held: keep the sound (with PRESET: in another place)</td></tr>
 <tr><th>ARP</th><td>On, LATCH, off</td></tr>
 <tr><th>SEQ</th><td>Accompaniment's page; again: the sequencer's</td></tr>
 <tr><th>PLAY</th><td>Accompaniment on and off</td></tr>
@@ -814,16 +844,18 @@ view.</figcaption></figure>
 <h4>Sound design pages</h4>
 <table class="ref">
 <tr><th>ENV</th><td>K1 attack, K2 decay, K3 sustain, K4 release</td></tr>
-<tr><th>LFO</th><td>K1 speed, K2 delay, K3 vibrato, K4 tremolo</td></tr>
+<tr><th>LFO</th><td>K1 speed, K2 delay, K3 vibrato, K4 tremolo; SELECT: K1 wave, K2 key sync, K3 pitch reach</td></tr>
 <tr><th>FX</th><td>K1 cutoff, K2 resonance, K3 envelope amount, K4 drive; SELECT: K1 key tracking, K2 attack, K3
 decay</td></tr>
 <tr><th>FX, CHORUS</th><td>K1 rate, K2 depth, K3 mix, K4 on or off</td></tr>
 <tr><th>FX, DELAY</th><td>K1 time, K2 repeats, K3 mix, K4 on or off</td></tr>
 <tr><th>FX, REVERB</th><td>K1 type, K2 decay, K3 mix, K4 on or off</td></tr>
 <tr><th>FX, SENDS</th><td>K1 the bass and chords, K2 the drums</td></tr>
-<tr><th>EDIT, OP</th><td>K1 level, K2 ratio, K3 fine, K4 detune; SELECT: more rows</td></tr>
-<tr><th>EDIT, PIT</th><td>K1 transpose, K2 glide, K3 glissando</td></tr>
-<tr><th>EDIT, GLO</th><td>K1 brightness, K2 feedback, K3 modulators' ratio, K4 carriers' detune</td></tr>
+<tr><th>EDIT, OP</th><td>K1 level, K2 ratio, K3 fine, K4 detune; SELECT: rates 1 to 4; levels 1 to 4; velocity,
+key rate, amp mod, fixed; break point, left and right depth; left and right curve</td></tr>
+<tr><th>EDIT, PIT</th><td>K1 transpose, K2 glide, K3 glissando; SELECT: pitch envelope rates; its levels</td></tr>
+<tr><th>EDIT, GLO</th><td>K1 brightness, K2 feedback, K3 modulators' ratio, K4 carriers' detune; SELECT: K1
+algorithm, K2 feedback level, K3 oscillator sync</td></tr>
 </table>
 <h4>Drums page</h4>
 <table class="ref">
@@ -840,6 +872,7 @@ decay</td></tr>
 <tr><th>BEND UP, DOWN</th><td>0 to 12 semitones</td></tr>
 <tr><th>PRESSURE</th><td>OFF, VIBRATO</td></tr>
 <tr><th>FOLLOW HOST</th><td>OFF, BEAT, BAR, PLAY</td></tr>
+<tr><th>FACTORY SOUNDS</th><td>NO, THIS SOUND, ALL SOUNDS; then SEL</td></tr>
 <tr><th>Last row</th><td>RESET EVERYTHING: K1 to YES, then SEL. Or HOME held at switch-on</td></tr>
 </table>
 </div>
@@ -858,8 +891,8 @@ carry a tempo and no beat, and no time signature. <span class="via">#5</span></t
 <tr><th>The next chord, everywhere</th><td>The bass leads into a change when the ensemble announces it (the
 Dashboard's pointer over a target, a prewritten piece). The bridge sees that as often as it reads the ensemble, so
 a short hover is missed, and the plugin and the iPhone app do not say it. <span class="via">#31</span></td></tr>
-<tr><th>Keeping a sound</th><td>A sound shaped with ENV, LFO, EDIT, or the filter is lost at the next PRESET. SAVE
-keeps settings only. <span class="via">#30</span></td></tr>
+<tr><th>DX7 data at the MIDI jack</th><td>Banks and voices are taken over USB and Bluetooth. The platform under
+the firmware drops SysEx at the TRS jack, so none arrives from there. <span class="via">#47</span></td></tr>
 <tr><th>More effects</th><td>There is a chorus, a delay, and a reverb, in that order and in mono. Distortion beyond
 the filter's drive, a phaser, and choosing the order are not there. <span class="via">#42</span></td></tr>
 <tr><th>More in the sequencer</th><td>Steps hold one note each, at one loudness, with no ties and no swing; a

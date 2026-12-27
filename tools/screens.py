@@ -100,9 +100,15 @@ def script():
     add(spin("SELECT", 1), "wait 300", "shot ensembles.png", spin("SELECT", -1), "tap HOME", "wait 200")
     # the sounds
     add(state(), home(2), spin("SELECT", 1), "wait 1800", "shot sounds.png", spin("SELECT", -1), "wait 200", "tap HOME", "wait 200")
+    # a bank of 32 voices arriving (made up here: plain voices named MY VOICE 01 to 32), asked about, and dropped
+    bank = b"".join(bytes(118) + b"MY VOICE%02d" % (k + 1) for k in range(32))
+    add("sysex F04300092000" + bank.hex().upper() + "%02X" % (-sum(bank) & 0x7F) + "F7", "wait 300",
+        *spin("K1", 1), "wait 1800", "shot bank.png", "tap HOME", "wait 200")
     # sound design: its list, then each page with something turned
     add(home(3), "shot design.png", "tap HOME", "wait 200")
-    add(state(), "tap EDIT", "wait 200", "key 3 down", "wait 60", "key 3 up", "wait 1800", "shot edit.png", "tap HOME", "wait 200")
+    add(state(), "tap EDIT", "wait 200", "key 3 down", "wait 60", "key 3 up", "wait 1800", "shot edit.png",
+        *spin("SELECT", 4), *spin("K1", 9), *spin("K2", 6), *spin("K3", 14), "wait 1800", "shot edit_scaling.png",
+        *spin("K1", -9), *spin("K2", -6), *spin("K3", -14), *spin("SELECT", -4), "tap HOME", "wait 200")
     add("tap ENV", "wait 200", spin("K1", 6), spin("K2", -4), spin("K4", 8), "wait 1800", "shot envelope.png",
         "tap HOME", "wait 200")
     add(state(), "tap LFO", "wait 200", spin("K1", 4), spin("K2", 6), spin("K3", 8), "wait 1800", "shot lfo.png",
@@ -116,7 +122,7 @@ def script():
     add(state(), home(5), spin("SELECT", 1), "wait 1800", "shot drums.png", spin("SELECT", -1), "wait 400", "tap HOME",
         "wait 200")
     add("tap GLO", "wait 1800", "shot settings.png")
-    add(*spin("SELECT", 14), "wait 60", *spin("K1", 1), "wait 1800", "shot settings_reset.png")
+    add(*spin("SELECT", 15), "wait 60", *spin("K1", 1), "wait 1800", "shot settings_reset.png")
     add(*spin("K1", -1), "wait 60", *spin("SELECT", -12), "tap HOME", "wait 200")
     # the accompaniment: its page while it plays
     add(state(), "tap SEQ", "wait 200", spin("SELECT", 5), "wait 200", "tap PLAY", "wait 2300", "shot accompaniment.png")
