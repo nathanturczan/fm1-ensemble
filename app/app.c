@@ -3363,7 +3363,7 @@ static void draw(void)
         for (r = 0; r < ST_N; r++) {
             int32_t y = 2 + (int32_t)r * 12; /* (eight rows above the firmware's line) */
             if (r == ui.setrow)
-                cv_rect(4, y, 232, 12, C_WHITE);
+                cv_rect(4, y + 1, 232, 12, C_WHITE);
             cv_text(10, y, &FONT_XS, ST_NAME[r], r == ui.setrow ? C_BLACK : C_GRAY);
             setup_text(r, v);
             cv_text(150, y, &FONT_XS, v, r == ui.setrow ? C_BLACK : C_WHITE);

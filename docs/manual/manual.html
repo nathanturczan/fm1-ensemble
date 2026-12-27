@@ -236,8 +236,16 @@ G a quarter tone flat.</figcaption></figure>
 <figure><img src="../img/harmony_bent_sharp.png" alt="D diatonic with its C sharp bent down and its F sharp bent up"><figcaption>Sharps bent:
 C a quarter tone sharp, F three quarters sharp.</figcaption></figure>
 </div>
-<h3>The octave, and MIDI</h3>
-<p><b class="k">OCT−</b> and <b class="k">OCT+</b> move the keys two octaves either way. Notes arriving over MIDI go
+<h3>The octave, the transpose, and MIDI</h3>
+<p><b class="k">OCT−</b> and <b class="k">OCT+</b> move the keys two octaves either way; each acts when you let it
+go. Hold either one and turn <b class="k">ALGO</b> to transpose, up to twelve semitones up or down; the screen shows
+the amount beside the octave. The transpose is added to what your part sounds after the keys have been mapped. In a
+mode that follows the scale your notes are therefore the ensemble's notes moved by that interval, in parallel with
+it, as on a transposing instrument: seven semitones up plays everything a fifth above the harmony. The keyboard on
+the screen and the keys' lights go on showing the harmony's own notes. The arpeggiator and the notes passed on over
+MIDI are moved the same; the accompaniment is not. Press <b class="k">OCT−</b> and <b class="k">OCT+</b> together to
+put the octave and the transpose back to 0. Turned by itself, ALGO is still the sound's algorithm.</p>
+<p>Notes arriving over MIDI go
 through the same mapping as the keys, are sounded, and are passed on to USB and Bluetooth, so a larger keyboard
 plugged in plays in the ensemble's harmony too. The harmony itself is ordinary MIDI on channel 16, so anything that
 can send it can lead an FM-1; the message is written down in the project's <code>docs/PROTOCOL.md</code>.</p>
@@ -347,7 +355,17 @@ screen.</figcaption></figure>
 <p><b class="k">ARP</b> plays the keys you hold one at a time, at the ensemble's tempo. Press it again for LATCH:
 the notes go on after you let the keys go, they move with the harmony, and a key pressed when none is held starts a
 new set. Press it a third time to turn it off. With <b class="k">ARP</b> held, <b class="k k1">K1</b> is the rate,
-from 1/4 to 1/32, and <b class="k k2">K2</b> the range, one to three octaves; both are also on the settings page.</p>
+from 1/4 to 1/32, <b class="k k2">K2</b> the range, one to three octaves, and <b class="k k3">K3</b> the pattern;
+all three are also on the settings page.</p>
+<table class="def">
+<tr><th>UP</th><td>From the lowest note to the highest, octave after octave, and round again.</td></tr>
+<tr><th>DOWN</th><td>From the highest to the lowest.</td></tr>
+<tr><th>UP DOWN</th><td>Up and back down, the top and the bottom notes played once each.</td></tr>
+<tr><th>UP DOWN ENDS</th><td>Up and back down, the top and the bottom played twice.</td></tr>
+<tr><th>RANDOM</th><td>Any of the notes, never the one just played.</td></tr>
+<tr><th>AS PLAYED</th><td>In the order you pressed the keys, octave after octave.</td></tr>
+</table>
+<p>Every pattern works with LATCH and the range, and the notes are mapped to the harmony as your keys are.</p>
 <p>The arpeggiator, the accompaniment, and the light in PLAY step from one clock, so the arp starts on the
 accompaniment's steps and they keep one beat.</p>
 </section>
@@ -360,7 +378,9 @@ accompaniment's steps and they keep one beat.</p>
 <p><b class="k">PLAY</b> starts a bass, chords, and drums in the ensemble's chord and scale, at its tempo, and
 <b class="k">PLAY</b> again stops them. Nothing in it is a recording. Every style is a set of rhythms and of roles,
 such as the root, the fifth, or a step up, and the notes are worked out from the harmony at the moment they sound.
-When the host changes the chord, the accompaniment takes it up at the next beat.</p>
+When the host changes the chord, the accompaniment takes it up on its next step, a sixteenth away in most styles: a
+chord that is being held is struck again as the new chord, and a bass note the new harmony does not have moves to
+its bottom note.</p>
 <p>The bass and the chords have FM sounds of their own, SOLID BASS and TINE EP to begin with, and your own sound
 stays as it is. PLAY's green light flashes on the beat, and for longer on beat 1.</p>
 <h3>The bottom note</h3>
@@ -380,18 +400,21 @@ page, on POPS.</figcaption></figure>
 <p><b class="k">SEQ</b> opens it, and <b class="k">SEQ</b> again or <b class="k">HOME</b> leaves. Each line on the
 page is named by the knob that sets it. SEQ is printed for a sequencer; the page will move when there is one.</p>
 <table class="def">
-<tr><th>SELECT</th><td><b>The style</b>, taken at once from its first bar: ROCK, BOSSA NOVA, WALTZ, SWING, DANCE,
+<tr><th>SELECT</th><td><b>The style</b>, taken on the next beat with the beat kept: ROCK, BOSSA NOVA, WALTZ, SWING, DANCE,
 POPS, DISCO, 16 BEAT, SLOW ROCK (in 12/8), SAMBA, TANGO, BEGUINE, and LATIN SWING. A style brings its drums, and its
 own chord rhythm and bass line where you have left those on STYLE'S OWN. It leaves the sounds, the bottom note, and
-the keys alone.</td></tr>
+the keys alone. While the accompaniment plays, the new style comes in on the beat of the bar the old one had
+reached, so beat 3 stays beat 3; where its bar is shorter, as WALTZ's three beats are, the count goes round in it.
+With a polyrhythm and a bar of another length together, it waits for the bar line.</td></tr>
 <tr><th><b class="k k1">K1</b></th><td><b>The chords' rhythm.</b> STYLE'S OWN, or one written on a grid: SON CLAVE, 1 4 11 13,
 CM600 ROCK 3, 3 6 9 12, 5 8 11, EVERY BEAT, and BEATS 2 AND 4.</td></tr>
 <tr><th><b class="k k2">K2</b></th><td><b>The bass line</b>, chosen apart from the style. STYLE'S OWN comes first. WALK is a
 walking bass worked out afresh every bar. Then a bank: ROOT, ROOT BEATS, ROOT FIFTH, ROOT 5 OCTAVE, EIGHTHS, BOSSA 5
-UNDER, TUMBAO, ONE DROP, BOOGIE, BOOGIE SHUFFLE, WALTZ ROOT 5, and FIVE ROUND. Last come twenty DROP lines, four bars
-each. A quick turn moves three at a time, and the list stops at its ends.</td></tr>
+UNDER, TUMBAO, ONE DROP, BOOGIE, BOOGIE SHUFFLE, WALTZ ROOT 5, and FIVE ROUND. Last come twenty DROP lines, DROP 1
+to DROP 20, four bars each. A quick turn moves three at a time, and the list stops at its ends.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td><b>How chromatic the bass may be:</b> STYLE'S OWN, OFF, LIGHT, or FULL. With it off,
-the bass never leaves the scale and the chord.</td></tr>
+the bass never leaves the scale and the chord. It acts on WALK, on SWING's and TANGO's own lines, and on a fill-in's
+run; with any other bass line the page shows it dim with a dash.</td></tr>
 <tr><th>ALGO</th><td><b>What a DROP line's step is:</b> MIXED (a chord tone on a beat, a scale step between beats),
 CHORD, or SCALE.</td></tr>
 <tr><th><b class="k k4">K4</b></th><td><b>What PRESET sets on this page:</b> the bass's sound, the chords' sound, or the
@@ -526,6 +549,7 @@ chooses the row and <b class="k k1">K1</b> changes its value.</p>
 <tr><th>VOICES</th><td>POLY or MONO (the black keys in EDIT).</td></tr>
 <tr><th>ARP RATE</th><td>1/4, 1/8, 1/16, or 1/32.</td></tr>
 <tr><th>ARP OCTAVES</th><td>1 to 3.</td></tr>
+<tr><th>ARP PATTERN</th><td>UP, DOWN, UP DOWN, UP DOWN ENDS, RANDOM, or AS PLAYED.</td></tr>
 <tr><th>RESET EVERYTHING</th><td>Turn K1 to YES, then press SEL. See below.</td></tr>
 <tr><th>FIRMWARE</th><td>The version installed.</td></tr>
 </table>
@@ -593,6 +617,8 @@ view.</figcaption></figure>
 <tr><th>REC</th><td>Fill-in, while it plays</td></tr>
 <tr><th>REC held 1 s</th><td>Bluetooth off or on, while stopped</td></tr>
 <tr><th>OCT− OCT+</th><td>Octave, two either way</td></tr>
+<tr><th>OCT held, ALGO</th><td>Transpose, 12 either way</td></tr>
+<tr><th>OCT− with OCT+</th><td>Octave and transpose to 0</td></tr>
 </table>
 <h4>Knobs, anywhere</h4>
 <table class="ref">
@@ -612,6 +638,7 @@ view.</figcaption></figure>
 <table class="ref">
 <tr><th>K1</th><td>Rate, 1/4 to 1/32</td></tr>
 <tr><th>K2</th><td>Range, 1 to 3 octaves</td></tr>
+<tr><th>K3</th><td>Pattern: UP to AS PLAYED</td></tr>
 </table>
 </div>
 <div>
