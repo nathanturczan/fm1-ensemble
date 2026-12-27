@@ -1,0 +1,246 @@
+# The effects (issue #42): FX's page after the filter's two rows. From a first start of its own (./test.sh).
+wait 700
+listen
+wait 40
+# everything is off as made: nothing is worked out, whatever is played
+expect efx 0
+expect efx0 0
+key 7 down
+wait 300
+key 7 up
+wait 200
+expect efxran 0
+expect efxrest 0
+# FX is the filter's page still; SELECT goes on from its two rows to the chorus, the delay, the reverb, the sends,
+# and round to the filter again
+tap FX
+wait 60
+expect page 10
+expect frow 0
+turn SELECT 1
+wait 40
+said FILTER KEY AND ENVELOPE
+turn SELECT 1
+wait 40
+said FX CHORUS
+expect frow 2
+turn SELECT 1
+wait 40
+said FX DELAY
+turn SELECT 1
+wait 40
+said FX REVERB
+turn SELECT 1
+wait 40
+said FX SENDS
+expect frow 5
+turn SELECT 1
+wait 40
+said FILTER CUTOFF AND DRIVE
+expect frow 0
+turn SELECT -1
+wait 40
+expect frow 5
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+said FX DELAY
+expect frow 3
+# the delay: K4 switches it on. A note played comes back after it has ended
+turn K4 1
+wait 40
+said DELAY ON
+expect efx 2
+where
+wait 100
+said PAGE EFFECTS: DELAY ON
+where
+wait 100
+said FX DELAY
+wait 1300
+shot fx_delay.png
+# .. its time is a dotted eighth at the tempo as made: 375 ms at 120
+expect efxtime 3
+key 7 down
+wait 100
+key 7 up
+wait 100
+expect efxdelay 16537
+expect efx0 0
+wait 500
+expect efxran >10
+expect efxwet >0
+# .. and with nothing more played it comes to rest, and costs nothing
+wait 9000
+expect efx0 0
+wait 300
+expect efxran 0
+expect efxrest >10
+# K1 its time: note values, then times. K2 the repeats, K3 the mix
+turn K1 1
+wait 40
+said DELAY TIME 1/4
+turn K1 1
+wait 40
+turn K1 1
+wait 40
+said DELAY TIME 1/2
+turn K1 1
+wait 40
+said DELAY TIME 20MS
+turn K1 -1
+wait 40
+turn K1 -4
+wait 40
+turn K1 -4
+wait 40
+said DELAY TIME 1/16
+expect efxtime 0
+turn K2 1
+wait 40
+said DELAY REPEATS 45
+turn K3 -1
+wait 40
+said DELAY MIX 66
+# .. the tempo changing moves it: a sixteenth at 120 is 125 ms, at 90 is 167 ms
+key 7 down
+wait 100
+key 7 up
+wait 200
+expect efxdelay 5512
+midi BF 66 5A
+midi BF 67 15
+midi BF 68 09
+midi BF 69 25
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 07
+midi BF 6D 04
+midi BF 6E 66
+wait 400
+key 7 down
+wait 100
+key 7 up
+wait 300
+expect bpm10 900
+expect efxdelay 7350
+# K4 off again: nothing is worked out
+turn K4 -1
+wait 40
+said DELAY OFF
+expect efx 0
+# the reverb: its type, its decay, its mix
+turn SELECT 1
+wait 40
+said FX REVERB
+turn K4 1
+wait 40
+said REVERB ON
+expect efx 4
+turn K1 1
+wait 40
+said REVERB TYPE PLATE
+turn K1 -4
+wait 40
+said REVERB TYPE ROOM
+expect efxtype 0
+turn K1 1
+wait 40
+turn K2 2
+wait 40
+said REVERB DECAY 58
+wait 1300
+shot fx_reverb.png
+expect efx0 0
+key 7 down
+wait 100
+key 7 up
+wait 400
+expect efxwet >0
+# the chorus beside it
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+said FX CHORUS
+turn K4 1
+wait 40
+said CHORUS ON
+expect efx 5
+turn K1 1
+wait 40
+said CHORUS RATE 44
+turn K2 1
+wait 40
+said CHORUS DEPTH 68
+wait 1300
+shot fx_chorus.png
+# the sends: as made the accompaniment is not sent. With the keys silent and PLAY running, the effects are sent
+# nothing; with the backing's send up they are
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+said FX SENDS
+expect efxsend 0
+wait 6000
+tap PLAY
+wait 1500
+expect efx0 0
+wait 1500
+expect efxin 0
+turn K1 4
+wait 40
+turn K1 4
+wait 40
+said SENDS BACKING 32
+expect efx0 0
+wait 1500
+expect efxin >0
+expect efxwet >0
+turn K1 -4
+wait 40
+turn K1 -4
+wait 40
+expect efxsend 0
+# .. and the drums' send by itself
+turn K2 4
+wait 40
+said SENDS DRUMS 16
+expect efx0 0
+wait 1500
+expect efxin >0
+turn K2 -4
+wait 40
+wait 1300
+shot fx_sends.png
+tap PLAY
+wait 200
+# the harmony view says which are on; the settings keep them (a restart)
+tap HOME
+wait 100
+where
+wait 100
+said FX CHORUS REVERB
+tap SAVE
+wait 100
+reboot
+wait 700
+expect efx 5
+expect efxtype 1
+# from MIDI in: CC 91 the reverb's mix, 93 the chorus's, 94 the delay's; 0 switches the effect off
+midi B0 5D 00
+wait 60
+expect efx 4
+midi B0 5E 50
+wait 60
+expect efx 6
+midi B0 5B 00
+wait 60
+expect efx 2
+midi B0 5E 00
+wait 60
+expect efx 0

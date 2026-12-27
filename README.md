@@ -8,7 +8,7 @@
 
 Made for the LA Laptop Orchestra. An FM-1 that follows a Scale Navigator ensemble: a host sends the scale, the
 chord, and the tempo, and the 27 keys map onto them as they change. Underneath is a six-operator FM synth that plays
-DX7 sounds, with an arpeggiator, a filter, and pages for shaping a sound, and beside your playing an accompaniment of
+DX7 sounds, with an arpeggiator, a filter, effects, and pages for shaping a sound, and beside your playing an accompaniment of
 bass, chords, and drums that works every note out from the ensemble's harmony at its tempo. Built on
 [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a submodule).
 
@@ -83,7 +83,7 @@ switch-on (it then plays in C diatonic).
   under it. The keyboard on the screen shows which note every key will sound.
 - **Sounds.** PRESET chooses among sixteen FM sounds, and your own DX7 bank (`tools/dx7_bank.py BANK.syx`). ENV,
   LFO, FX (a filter with drive), and EDIT (the operators, on the labelled black keys, with MONO and POLY) shape the
-  loaded one.
+  loaded one. FX also has a chorus, a delay that follows the tempo, and a reverb, each switched on by itself.
 - **The accompaniment.** PLAY starts and stops it. SEQ opens its page: thirteen styles, the chords' rhythm, and the
   bass line, which may be the style's own, a walking bass worked out every bar, one of a bank, or one of twenty
   four-bar lines kept only as a rhythm and a shape. The lowest twelve keys choose the chord's bottom note. REC is a
@@ -103,7 +103,7 @@ switch-on (it then plays in C diatonic).
   switching on does the same.
 
 What is not there yet (a shared downbeat between FM-1s, the next chord ahead of time, keeping a shaped sound,
-effects, a sequencer, choosing what the FM-1 listens to) is the manual's chapter 15 and the [issues](https://github.com/nathanturczan/fm1-ensemble/issues).
+a sequencer) is the manual's chapter 15 and the [issues](https://github.com/nathanturczan/fm1-ensemble/issues).
 
 <br clear="right">
 
@@ -119,7 +119,7 @@ effects, a sequencer, choosing what the FM-1 listens to) is the manual's chapter
 Every push is built by GitHub Actions, which keeps the `.fwsc` as the run's artifact.
 
 - `app/` the firmware (`app.c`, `app.h`, `fm1.toml`), its simulator checks in `app/tests/`; `app/accomp/` the
-  accompaniment's engine, styles, and checks; `app/drums.c` its drum synth; `app/filter.c` the player's filter;
+  accompaniment's engine, styles, and checks; `app/drums.c` its drum synth; `app/filter.c` the player's filter; `app/fx.c` the effects;
   `app/clock.h` the beat; `app/sa/` and `app/third_party/` the FM voice
 - `tools/snstate.py` sends a state from a computer (or prints it for the simulator); `tools/room_bridge.py`
   follows a Scale Navigator room and passes its state on; `tools/dx7_bank.py` sends DX7 voices;
@@ -137,8 +137,8 @@ A DX7-compatible six-operator FM voice, eight notes at once (shared by your play
 the accompaniment runs): saadet's FM6 (Kerem Kilic, Ellic Studio; MSFA's synthesis by Google, Pascal Gauthier, and
 Jean Pierre Cimalando), as RemoteFM1 packaged it for fm1-base. Sources, licences, and changes:
 `app/third_party/saadet-fm6/PROVENANCE.md`. The drums are a small synth of their own beside it
-(`app/drums.c`; docs/RESEARCH.md, "Drum synthesis"), and the filter over your part is the firmware's
-(`app/filter.c`). No DX7 voices of Yamaha's are in this repository.
+(`app/drums.c`; docs/RESEARCH.md, "Drum synthesis"), and the filter over your part and the effects are the firmware's
+(`app/filter.c`, `app/fx.c`; the reverb's arrangement is Freeverb's, which is public domain). No DX7 voices of Yamaha's are in this repository.
 
 The screen is greys and white; the only colour is Scale Navigator's root colours and the four knobs'. The root
 colours are the Dashboard's own twelve

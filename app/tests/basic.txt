@@ -1979,7 +1979,7 @@ turn K4 1
 wait 40
 expect fltdrive 4
 shot filter2.png
-turn SELECT 1
+turn SELECT -1
 wait 40
 expect frow 0
 where

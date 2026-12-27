@@ -28,3 +28,8 @@ app/build/host/ensemble_host app/tests/midi.txt app/build/host/midi
 # a vibrato and a glissando to play with: LFO held, PRESSURE, the run between two keys
 rm -rf app/build/host/play && mkdir -p app/build/host/play
 app/build/host/ensemble_host app/tests/play.txt app/build/host/play
+# the effects, by themselves; then on FX's page (the chorus, the delay, the reverb, the sends), from a first start
+cc -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_fx app/fx.c app/tests/test_fx.c
+app/build/host/test_fx
+rm -rf app/build/host/fx && mkdir -p app/build/host/fx
+app/build/host/ensemble_host app/tests/fx.txt app/build/host/fx

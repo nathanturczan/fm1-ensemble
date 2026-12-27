@@ -11,6 +11,7 @@
 #include "clock.h"
 #include "drums.h"
 #include "filter.h"
+#include "fx.h"
 #include "names.h"
 
 /* ------------------------------------------------------- harmonic state --- */
@@ -290,6 +291,7 @@ typedef struct {
     uint8_t vib_rate;                    /* .. and its speed, tenths of a hertz, 30..90; 0: 5.5 Hz (LFO held, K1) */
     uint8_t pressure;                    /* 1: leaning on a held key is that vibrato (the settings' PRESSURE) */
     uint8_t gliss;                       /* a glissando between two keys: 0 off, else its speed 1..9 (EDIT, PIT, K3) */
+    fx_par_t fx;                         /* the effects (FX's page; fx.h) */
 } settings_t;
 #define VIB_RATE_LO 30u
 #define VIB_RATE_HI 90u
@@ -680,6 +682,10 @@ static uint32_t vib_set_rate(void)
     return set.vib_rate >= VIB_RATE_LO && set.vib_rate <= VIB_RATE_HI ? set.vib_rate : 55u;
 }
 static int16_t bend_in;                  /* pitch bend as it came in, -8192..8191 (the tests) */
+/* The effects from outside, on the notes' channel: CC 93 the chorus's mix, 94 the delay's, 91 the reverb's (General
+ * MIDI's numbers for the chorus and the reverb; 94 beside them). 0 switches the effect off, anything else switches it
+ * on at that mix. The value + 1 waits here for the main loop, which owns the settings; they are not kept by this. */
+static volatile uint8_t fx_cc_in[3];
 static uint32_t act_hs_seq, act_map_seq;
 static volatile uint32_t act_in_seq;     /* notes from MIDI in started or ended: the screen's arrows */
 
@@ -1654,6 +1660,8 @@ static void midi_in(void)                /* audio interrupt */
                 vib_mw = (uint8_t)d2;
             else if (d1 == 5u || d1 == 64u || d1 == 65u)
                 sa_synth_cc(d1, d2);
+            else if (d1 == 91u || d1 == 93u || d1 == 94u)
+                fx_cc_in[d1 == 93u ? 0u : d1 == 94u ? 1u : 2u] = (uint8_t)(d2 + 1u);
             else if (d1 == 120u || d1 == 121u || d1 == 123u) {
                 if (d1 != 121u) {            /* the notes from outside end (the keys held here stay) */
                     uint32_t i;
@@ -1710,6 +1718,15 @@ static uint32_t hz_n, hz_at, hz_first, hz_last, hz_lo, hz_hi;
 static int32_t hz_was;
 #endif
 
+/* The effects (fx.h) are sent the player's part as it leaves the filter, kept here a block of the engine's at a
+ * time, and as much of the rest as the two sends say. */
+static int32_t fx_lead[APP_BLOCK] PLAT_POOL, fx_bus[APP_BLOCK] PLAT_POOL, fx_wet[APP_BLOCK] PLAT_POOL,
+               fx_drum[APP_BLOCK] PLAT_POOL;
+static uint32_t fx_lead_n;
+static uint8_t fx_live;                  /* an effect is on: this block goes through them */
+static uint32_t efx_ran, efx_rest, efx_wet, efx_in;   /* (the tests) blocks worked out, blocks at rest, and how much
+                                          * went in and came back */
+
 static void lead_fx(int32_t *b, uint32_t n)
 {
 #ifdef PLAT_HOST
@@ -1723,6 +1740,10 @@ static void lead_fx(int32_t *b, uint32_t n)
     if (memcmp(was, b, (n < FLT_BLOCK ? n : FLT_BLOCK) * sizeof *b))
         fx_same = 0;
 #endif
+    if (fx_live && fx_lead_n + n <= APP_BLOCK) {
+        memcpy(fx_lead + fx_lead_n, b, n * sizeof *b);
+        fx_lead_n += n;
+    }
 }
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
@@ -1742,6 +1763,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     sa_synth_vibrato(vib_depth(), vib_rate_now);
+    fx_live = fx_on() != 0u;
+    fx_lead_n = 0;
     sa_synth_render_mono(snd_mono, n);
 #ifdef PLAT_HOST
     for (i = 0; i < n; i++) {                /* the pitch that sounds: where the wave goes up through 0 */
@@ -1760,7 +1783,41 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         hz_at++;
     }
 #endif
-    dr_render(snd_mono, n);
+    if (!fx_live) {
+        dr_render(snd_mono, n);
+    } else {
+        /* what the effects are sent: the player's part; the bass and chords (the engine's sum less the player's)
+         * and the drums by their sends. What they add joins the sum, which is otherwise as it was */
+        const int32_t sb = set.fx.send_back, sd = set.fx.send_drums;
+        for (i = fx_lead_n; i < n; i++)
+            fx_lead[i] = 0;
+        for (i = 0; i < n; i++)
+            fx_bus[i] = sb ? fx_lead[i] + ((snd_mono[i] - fx_lead[i]) >> 7) * sb : fx_lead[i];
+        if (sd) {
+            memset(fx_drum, 0, n * sizeof *fx_drum);
+            dr_render(fx_drum, n);
+            for (i = 0; i < n; i++) {
+                fx_bus[i] += (fx_drum[i] >> 7) * sd;
+                snd_mono[i] += fx_drum[i];
+            }
+        } else {
+            dr_render(snd_mono, n);
+        }
+        fx_tempo(hs_bpm10 ? hs_bpm10 : 1200u);
+        if (fx_run(fx_bus, fx_wet, n)) {
+            for (i = 0; i < n; i++)
+                snd_mono[i] += fx_wet[i];
+#ifdef PLAT_HOST
+            efx_ran++;
+            for (i = 0; i < n; i++) {
+                efx_wet += (uint32_t)(fx_wet[i] < 0 ? -fx_wet[i] : fx_wet[i]) >> 12;
+                efx_in += (uint32_t)(fx_bus[i] < 0 ? -fx_bus[i] : fx_bus[i]) >> 12;
+            }
+        } else {
+            efx_rest++;
+#endif
+        }
+    }
     for (i = 0; i < n; i++) {
         float y = (float)snd_mono[i] * g, a = y < 0.0f ? -y : y;
         if (a > 0.8f) {
@@ -1824,6 +1881,7 @@ static void settings_defaults(void)
     set.acc_meter = 0;
     set.acc_pfeel = PF_EVEN;
     set.acc_mtgt = 0;
+    fx_defaults(&set.fx);
 }
 
 static void settings_apply(void)         /* main loop: the settings as they are, given to the synth and the accompaniment */
@@ -1856,6 +1914,7 @@ static void settings_apply(void)         /* main loop: the settings as they are,
     mtgt_want = set.acc_mtgt;
     acc_sounds();
     acc_levels();
+    fx_set(&set.fx);
 }
 
 void app_init(void)
@@ -1864,6 +1923,7 @@ void app_init(void)
     int n;
     sa_synth_init();
     flt_init();
+    fx_init();
     sa_synth_lead_fx(lead_fx);
     dr_init();
     for (i = 0; i < NACT; i++)
@@ -1915,9 +1975,13 @@ void app_init(void)
     if (n >= (int)__builtin_offsetof(settings_t, acc_change) && n < (int)sizeof set && set.magic == SET_MAGIC) {
         for (i = (uint32_t)n; i < sizeof set; i++)
             ((uint8_t *)&set)[i] = 0;
+        if (n < (int)(__builtin_offsetof(settings_t, fx) + sizeof set.fx))
+            fx_defaults(&set.fx);        /* (before the effects: all off, their values as made) */
         n = (int)sizeof set;
         set_dirty = 1;
     }
+    if (!fx_valid(&set.fx))
+        fx_defaults(&set.fx);
     if (set.acc_change > CH_N)
         set.acc_change = 0;
     if (set.colour > CV_N)
@@ -1983,7 +2047,7 @@ enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_EDIT, PG_STYLES, PG_MENU, PG_SOUNDS
  * switch the voices. SELECT moves through an operator's three rows. */
 enum { SC_OP1, SC_PIT = 6, SC_GLO, SC_N };
 static const uint8_t EDIT_KEY[10] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22};   /* the labelled black keys, left to right */
-enum { PK_NONE, PK_TW, PK_OP, PK_VOICE, PK_GLIDE, PK_GLISS };
+enum { PK_NONE, PK_TW, PK_OP, PK_VOICE, PK_GLIDE, PK_GLISS, PK_FX };   /* (PK_FX: byte `at` of set.fx) */
 typedef struct {
     const char *name;
     uint8_t kind, at;                    /* PK_TW: tw[at]; PK_OP: byte `at` of the operator; PK_VOICE: of the voice */
@@ -2000,6 +2064,21 @@ static const par_t PAR_FLT[2][4] = {     /* the filter's page (FX): what is hear
      {"ENV AMT", PK_TW, TW_FENV, -63, 63, 0, 3}, {"DRIVE", PK_TW, TW_FDRV, 0, 127, 0, 4}},
     {{"KEY TRACK", PK_TW, TW_FKEY, 0, 100, 0, 5}, {"ENV ATK", PK_TW, TW_FATK, 0, 99, 0, 3},
      {"ENV DEC", PK_TW, TW_FDEC, 0, 99, 0, 3}, {0, PK_NONE, 0, 0, 0, 0, 0}}};
+/* .. and after the filter's two rows (SELECT goes round them all), the effects: a row each for the chorus, the
+ * delay and the reverb, K4 switching it on or off as the FM-1's own firmware has it, and a row for the sends */
+#define FXO(f) ((uint8_t)__builtin_offsetof(fx_par_t, f))
+#define FX_ROWS 6u                       /* the page's rows: the filter's two, then these four */
+static const par_t PAR_FX[FX_ROWS - 2u][4] = {
+    {{"RATE", PK_FX, FXO(cho_rate), 0, 127, 0, 4}, {"DEPTH", PK_FX, FXO(cho_depth), 0, 127, 0, 4},
+     {"MIX", PK_FX, FXO(cho_mix), 0, 127, 0, 4}, {"ON/OFF", PK_FX, FXO(cho_on), 0, 1, 0, 1}},
+    {{"TIME", PK_FX, FXO(dly_time), 0, FX_NTIME - 1, 0, 1}, {"REPEATS", PK_FX, FXO(dly_fb), 0, 100, 0, 5},
+     {"MIX", PK_FX, FXO(dly_mix), 0, 127, 0, 4}, {"ON/OFF", PK_FX, FXO(dly_on), 0, 1, 0, 1}},
+    {{"TYPE", PK_FX, FXO(rev_type), 0, FX_NTYPE - 1, 0, 1}, {"DECAY", PK_FX, FXO(rev_decay), 0, 127, 0, 4},
+     {"MIX", PK_FX, FXO(rev_mix), 0, 127, 0, 4}, {"ON/OFF", PK_FX, FXO(rev_on), 0, 1, 0, 1}},
+    {{"BACKING", PK_FX, FXO(send_back), 0, 127, 0, 4}, {"DRUMS", PK_FX, FXO(send_drums), 0, 127, 0, 4},
+     {0, PK_NONE, 0, 0, 0, 0, 0}, {0, PK_NONE, 0, 0, 0, 0, 0}}};
+static const char *const FX_ROW_NAME[FX_ROWS] = {"CUTOFF AND DRIVE", "KEY AND ENVELOPE", "CHORUS", "DELAY", "REVERB",
+                                                 "SENDS"};
 static const par_t PAR_PIT[4] = {{"TRANSPOSE", PK_VOICE, 144, 0, 48, 24, 1}, {"GLIDE", PK_GLIDE, 0, 0, 99, 0, 3},
     {"GLISS", PK_GLISS, 0, 0, GLISS_MAX, 0, 1}, {0, PK_NONE, 0, 0, 0, 0, 0}};
 static const par_t PAR_OP[3][4] = {      /* an operator's: its level and pitch; its envelope (99 fastest); the rest */
@@ -2054,7 +2133,8 @@ static struct {
 static const par_t *par_at(uint32_t j)   /* what K(j + 1) edits on the page shown */
 {
     return ui.page == PG_ENV ? &PAR_ENV[j] : ui.page == PG_LFO ? &PAR_LFO[j]
-        : ui.page == PG_FILTER ? &PAR_FLT[ui.frow & 1u][j] : ui.sect == SC_GLO ? &PAR_GLO[j]
+        : ui.page == PG_FILTER ? (ui.frow < 2u ? &PAR_FLT[ui.frow][j] : &PAR_FX[(ui.frow - 2u) % (FX_ROWS - 2u)][j])
+        : ui.sect == SC_GLO ? &PAR_GLO[j]
         : ui.sect == SC_PIT ? &PAR_PIT[j] : &PAR_OP[ui.row % 3u][j];
 }
 
@@ -2066,7 +2146,7 @@ static uint8_t *par_byte(const par_t *p)  /* the voice's byte (the operators are
 static int32_t par_get(const par_t *p)
 {
     return p->kind == PK_TW ? tw[p->at] : p->kind == PK_GLIDE ? set.glide : p->kind == PK_GLISS ? set.gliss
-        : *par_byte(p);
+        : p->kind == PK_FX ? ((const uint8_t *)&set.fx)[p->at] : *par_byte(p);
 }
 
 static void changed(void);
@@ -2085,6 +2165,11 @@ static void par_set(const par_t *p, int32_t v)
         gl_speed = set.gliss;
         changed();
         return;
+    } else if (p->kind == PK_FX) {       /* an effect's: kept with the settings, whatever the sound */
+        ((uint8_t *)&set.fx)[p->at] = (uint8_t)v;
+        fx_set(&set.fx);
+        changed();
+        return;
     } else {
         *par_byte(p) = (uint8_t)v;
     }
@@ -2101,6 +2186,23 @@ static void par_text(const par_t *p, char *t)   /* its value as shown: signed wh
     }
     if (p->kind == PK_GLISS && !v) {
         text_cat(t, "OFF");
+        return;
+    }
+    if (p->kind == PK_FX && (p->at == FXO(cho_on) || p->at == FXO(dly_on) || p->at == FXO(rev_on))) {
+        text_cat(t, v ? "ON" : "OFF");
+        return;
+    }
+    if (p->kind == PK_FX && p->at == FXO(rev_type)) {
+        text_cat(t, fx_type_name((uint32_t)v));
+        return;
+    }
+    if (p->kind == PK_FX && p->at == FXO(dly_time)) {   /* a note value at the tempo, or a time: "1/8D", "240MS" */
+        if (fx_time_name((uint32_t)v)) {
+            text_cat(t, fx_time_name((uint32_t)v));
+        } else {
+            int_text((int32_t)fx_time_ms((uint32_t)v, 1200), t);
+            text_cat(t, "MS");
+        }
         return;
     }
     if ((p->lo - p->bias) < 0 && v > 0)
@@ -2793,7 +2895,7 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"EDIT", "EDIT", PG_EDIT},           /* the operators, the pitch, the tone: the black keys choose */
     {"ENVELOPE", "ENV", PG_ENV},
     {"LFO", "LFO", PG_LFO},
-    {"FILTER", "FX", PG_FILTER},         /* (FX for now: the printed word is the effects', issue #30) */
+    {"FILTER AND FX", "FX", PG_FILTER},  /* the filter's rows, then the effects' (SELECT) */
 };
 enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_ARP_MODE, ST_CHANGE, ST_LISTEN, ST_CHANNEL,
        ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_RESET, ST_N };
@@ -3014,6 +3116,16 @@ static void input(void)
     int32_t e;
     if (ui.page != PG_SETUP)
         ui.reset_arm = 0;
+    for (k = 0; k < 3u; k++)                 /* an effect's mix from MIDI in */
+        if (fx_cc_in[k]) {
+            uint8_t v = (uint8_t)(fx_cc_in[k] - 1u), *f = &set.fx.cho_on + 4u * k;
+            fx_cc_in[k] = 0;
+            f[0] = (uint8_t)(v != 0u);
+            if (v)
+                f[3] = v;
+            fx_set(&set.fx);
+            ui.redraw = 1;
+        }
     /* HOME held while switching on, and for a second after: RESET EVERYTHING, for when the screen cannot be reached.
      * The button is not HOME meanwhile, nor until it is let go */
     if (!ui.boot_home) {                     /* (the panel's first readings come a moment after the start) */
@@ -3226,7 +3338,7 @@ static void input(void)
         } else if (k == B_ENV || k == B_EDIT) {   /* the voice's pages; again: back */
             uint8_t pg = k == B_ENV ? PG_ENV : PG_EDIT;
             ui.page = ui.page == pg ? PG_HOME : pg;
-        } else if (k == B_FX) {              /* FX: the filter's page (the effects' button, until there are effects) */
+        } else if (k == B_FX) {              /* FX: the filter's and the effects' page; again: back */
             ui.page = ui.page == PG_FILTER ? PG_HOME : PG_FILTER;
         } else if (k == B_HOME && FM1B_BLE) {    /* acts when let go: held a second, it is Bluetooth's switch */
             ui.home_t = plat_ms();
@@ -3513,10 +3625,10 @@ static void input(void)
             ui.redraw = 1;
             app_say("SOUND DESIGN", DESIGN[ui.design].name);
         } else if (ui.page == PG_FILTER && k == EN_SELECT) {   /* the filter: its other row of knobs */
-            ui.frow ^= 1u;
+            ui.frow = (uint8_t)((ui.frow + (e > 0 ? 1u : FX_ROWS - 1u)) % FX_ROWS);   /* .. and on to the effects */
             ui.hot = 0;
             ui.redraw = 1;
-            app_say("FILTER", ui.frow ? "KEY AND ENVELOPE" : "CUTOFF AND DRIVE");
+            app_say(ui.frow < 2u ? "FILTER" : "FX", FX_ROW_NAME[ui.frow]);
         } else if (ui.page == PG_DRUMS && k == EN_SELECT) {   /* the drums' page: SELECT the drum; K1 to K4, ALGO */
             ui.drum = (uint8_t)(((int32_t)(ui.drum + 8u * DR_N) + clamp(e, -4, 4)) % (int32_t)DR_N);
             drum_hear();
@@ -3540,6 +3652,15 @@ static void input(void)
                 continue;
             par_set(p, par_get(p) + clamp(e, -4, 4) * p->step);
             par_text(p, t);
+            if (p->kind == PK_FX) {          /* an effect's: said with the effect's name ("DELAY TIME", "DELAY" ON) */
+                char nm[24] = "";
+                text_cat(nm, FX_ROW_NAME[ui.frow % FX_ROWS]);
+                if (p->hi != 1) {
+                    text_cat(nm, " ");
+                    text_cat(nm, p->name);
+                }
+                app_say(nm, t);
+            } else
             app_say(p->name, t);
             ui.hot = (uint8_t)(k - EN_K1 + 1u);
         } else if (k == EN_SELECT && ui.page == PG_EDIT) {   /* SELECT: an operator's rows */
@@ -3713,7 +3834,7 @@ static void flt_graph(uint32_t hot)
     int32_t cut = tw[TW_FCUT], res = tw[TW_FRES], env = tw[TW_FENV], drive = tw[TW_FDRV];
     int32_t w = GR_COL * 4 - 12, x0 = GR_X + 10, zero = GR_Y + 16, floor_y = GR_Y + GR_H, xc, x, py = zero;
     float q = (float)res * (1.0f / 127.0f), k = 1.414f * (1.0f - q) * (1.0f - q) + 0.06f;
-    uint32_t second = ui.frow & 1u;
+    uint32_t second = ui.frow == 1u;
     char t[12];
     cv_rect(GR_X, floor_y - drive * GR_H / 127, hot == 4u && !second ? 6 : 4, drive * GR_H / 127 + 1, KNOB_C[3]);
     if (cut >= (int32_t)FLT_OPEN) {
@@ -3742,6 +3863,59 @@ static void flt_graph(uint32_t hot)
     int_text((int32_t)flt_hz((uint32_t)cut), t);
     text_cat(t, " HZ");
     cv_text(96, 2, &FONT_XS, t, C_WHITE);
+}
+
+/* An effect's row: a picture of what its knobs make, in their colours, dim while it is off. The chorus: its sweep,
+ * closer together the faster (K1), taller the deeper (K2). The delay: the note and its repeats, as far apart as its
+ * time is of a second (K1), each lower by what is fed back (K2), as tall as its mix (K3). The reverb: its tail, as
+ * long as its decay (K2) and as tall as its mix (K3). The sends: a bar each. */
+static void fx_graph(uint32_t row, uint32_t hot)
+{
+    const fx_par_t *f = &set.fx;
+    int32_t x0 = GR_X + 2, w = GR_COL * 4 - 8, floor_y = GR_Y + GR_H, x, py = 0;
+    uint32_t on = row == 2u ? f->cho_on : row == 3u ? f->dly_on : row == 4u ? f->rev_on : 1u;
+    char t[12];
+    if (row < FX_ROWS - 1u)
+        cv_text(232 - text_w(&FONT_XS, on ? "ON" : "OFF") - 46, 2, &FONT_XS, on ? "ON" : "OFF", on ? C_WHITE : C_GRAY);
+    if (row == 2u) {
+        int32_t per = 120 - f->cho_rate * 104 / 127, amp = 2 + f->cho_depth * (GR_H / 2 - 4) / 127, mid = GR_Y + GR_H / 2;
+        for (x = 0; x <= w; x++) {
+            int32_t ph = x % per * 256 / per, v = ph < 128 ? ph * 2 - 128 : 384 - ph * 2;   /* a triangle */
+            int32_t yy = mid - v * amp / 128;
+            if (x)
+                gr_line(x0 + x - 1, py, x0 + x, yy, on ? KNOB_C[hot == 2u ? 1 : 0] : C_DIM, hot == 1u || hot == 2u);
+            py = yy;
+        }
+        cv_rect(x0 + w + 2, floor_y - f->cho_mix * GR_H / 127, hot == 3u ? 5 : 3, f->cho_mix * GR_H / 127 + 1,
+                on ? KNOB_C[2] : C_DIM);
+    } else if (row == 3u) {
+        int32_t ms = (int32_t)fx_time_ms(f->dly_time, hs_bpm10 ? hs_bpm10 : 1200u), gap = clamp(ms * w / 1000, 3, w),
+                h = GR_H - 2, k = 0;
+        cv_rect(x0, floor_y - (GR_H - 2), 3, GR_H - 1, C_WHITE);   /* the note itself */
+        h = h * f->dly_mix / 127;
+        for (x = gap; x <= w && h > 0 && k < 24; x += gap, k++) {
+            cv_rect(x0 + x, floor_y - h, hot == 1u ? 3 : 2, h + 1, on ? KNOB_C[k ? 1 : 2] : C_DIM);
+            h = h * f->dly_fb * 95 / 10000;
+        }
+        int_text(ms, t);
+        text_cat(t, " MS");
+        cv_text(96, 2, &FONT_XS, t, C_WHITE);
+    } else if (row == 4u) {
+        int32_t h0 = (GR_H - 2) * f->rev_mix / 127, len = 12 + f->rev_decay * (w - 12) / 127;
+        cv_rect(x0, floor_y - (GR_H - 2), 3, GR_H - 1, C_WHITE);
+        for (x = 4; x <= len; x++) {     /* a tail falling away, straight for the eye */
+            int32_t h = h0 * (len - x) / len;
+            cv_rect(x0 + x, floor_y - h, 1, h + 1, on ? KNOB_C[hot == 2u ? 1 : 2] : C_DIM);
+        }
+        cv_text(96, 2, &FONT_XS, fx_type_name(f->rev_type), C_WHITE);
+    } else {
+        cv_text(x0, GR_Y + 4, &FONT_XS, "BASS AND CHORDS", C_GRAY);
+        cv_rect(x0 + 96, GR_Y + 5, 120, 5, C_DIM);
+        cv_rect(x0 + 96, GR_Y + 5, f->send_back * 120 / 127 + 1, hot == 1u ? 7 : 5, KNOB_C[0]);
+        cv_text(x0, GR_Y + 24, &FONT_XS, "DRUMS", C_GRAY);
+        cv_rect(x0 + 96, GR_Y + 25, 120, 5, C_DIM);
+        cv_rect(x0 + 96, GR_Y + 25, f->send_drums * 120 / 127 + 1, hot == 2u ? 7 : 5, KNOB_C[1]);
+    }
 }
 
 /* The title, at switch-on: the mark (its hexagon is on the screen from the boot, app_splash; the rest comes in piece
@@ -3803,7 +3977,7 @@ static void draw(void)
             x = cv_text(x, 6, &FONT_B, ui.page == PG_ROOMS ? "ENSEMBLES" : ui.page == PG_ENV ? "ENVELOPE"
                     : ui.page == PG_LFO ? "LFO" : ui.page == PG_EDIT ? "EDIT" : ui.page == PG_STYLES ? "ACCOMPANIMENT"
                     : ui.page == PG_MENU ? "HOME" : ui.page == PG_SOUNDS ? "SOUNDS" : ui.page == PG_DRUMS ? "DRUMS"
-                    : ui.page == PG_SETUP ? "SETTINGS" : ui.page == PG_FILTER ? "FILTER"
+                    : ui.page == PG_SETUP ? "SETTINGS" : ui.page == PG_FILTER ? (ui.frow < 2u ? "FILTER" : FX_ROW_NAME[ui.frow % FX_ROWS])
                     : ui.page == PG_DESIGN ? "SOUND DESIGN" : APP_NAME, C_WHITE);
             if (acc_want && ui.page != PG_STYLES && x <= 124) {   /* PLAY running: the style, where the title leaves room, */
                 x = cv_text(x + 8, 9, &FONT_XS, ACC_STYLES[set.acc_style].name, C_GRAY);   /* and a polyrhythm */
@@ -4006,8 +4180,10 @@ static void draw(void)
             env_graph(hot);
         else if (ui.page == PG_LFO)
             lfo_graph(hot);
-        else
+        else if (ui.frow < 2u)
             flt_graph(hot);
+        else
+            fx_graph(ui.frow, hot);
         for (j = 0; j < 4u; j++) {
             const par_t *p = par_at(j);
             int32_t x = GR_X + (int32_t)j * GR_COL, v;
@@ -4024,7 +4200,9 @@ static void draw(void)
         }
         cv_text(10, 118, &FONT_XS, ui.page == PG_ENV ? "0: as made (the thin line)   HOME back"
                 : ui.page == PG_LFO ? "the sound's own   hold LFO: a vibrato to play"
-                : ui.frow & 1u ? "SELECT: cutoff and drive   HOME back" : "SELECT: key and envelope   HOME back", C_GRAY);
+                : ui.frow == 0u ? "SELECT: key, envelope, effects   HOME back"
+                : ui.frow == 1u ? "SELECT: chorus, delay, reverb   HOME back"
+                : ui.frow == FX_ROWS - 1u ? "what else the effects are sent" : "K4: on or off   SELECT: the others", C_GRAY);
     } else if (PG_VOICE(ui.page)) {      /* EDIT: K1 to K4 over their four values */
         uint32_t j;
         char name[11];
@@ -4322,12 +4500,17 @@ void app_frame(void)
             static const char *const PAGE[] = {"", "ENSEMBLES", "ENVELOPE", "LFO", "EDIT", "ACCOMPANIMENT", "HOME", "SOUNDS",
                                                "DRUMS", "SETTINGS", "FILTER", "SOUND DESIGN"};
             text_cat(t, ". PAGE ");
-            text_cat(t, PAGE[ui.page]);
+            text_cat(t, ui.page == PG_FILTER && ui.frow >= 2u ? "EFFECTS" : PAGE[ui.page]);
             s[0] = 0;
             if (ui.page == PG_MENU)
                 text_cat(s, MENU[ui.menu].name);
             else if (ui.page == PG_DESIGN)
                 text_cat(s, DESIGN[ui.design & 3u].name);
+            else if (ui.page == PG_FILTER && ui.frow >= 2u) {   /* the effect's row: its name, and on or off */
+                text_cat(s, FX_ROW_NAME[ui.frow % FX_ROWS]);
+                if (ui.frow < FX_ROWS - 1u)
+                    text_cat(s, fx_on() >> (ui.frow - 2u) & 1u ? " ON" : " OFF");
+            }
             else if (ui.page == PG_FILTER) {
                 char v[8];
                 par_text(&PAR_FLT[0][0], v);
@@ -4374,6 +4557,15 @@ void app_frame(void)
             text_cat(t, v);
             text_cat(t, " ");
             text_cat(t, s);
+        }
+        if (fx_on()) {                   /* the effects that are on */
+            text_cat(t, ". FX");
+            if (fx_on() & 1u)
+                text_cat(t, " CHORUS");
+            if (fx_on() & 2u)
+                text_cat(t, " DELAY");
+            if (fx_on() & 4u)
+                text_cat(t, " REVERB");
         }
         text_cat(t, ". CPU ");           /* the audio's load, % of its budget, and the voices sounding */
         int_text((int32_t)plat_cpu_pct(), s);
@@ -4584,6 +4776,27 @@ int app_expect(const char *what, int *got)
         *got = ui.design;
     else if (!strcmp(what, "hot"))       /* the knob of a voice's page drawn heavier now: 1..4, or 0 */
         *got = plat_ms() < ui.msg_until ? ui.hot : 0;
+    else if (!strcmp(what, "efx"))       /* the effects on: bit 0 the chorus, 1 the delay, 2 the reverb */
+        *got = (int)fx_on();
+    else if (!strcmp(what, "efx0")) {    /* the measures of the effects start over */
+        efx_ran = efx_rest = efx_wet = efx_in = 0;
+        *got = 0;
+    } else if (!strcmp(what, "efxran"))  /* blocks they worked out since efx0 */
+        *got = (int)efx_ran;
+    else if (!strcmp(what, "efxrest"))   /* blocks they were on and at rest */
+        *got = (int)efx_rest;
+    else if (!strcmp(what, "efxwet"))    /* how much they added */
+        *got = (int)(efx_wet >> 8);
+    else if (!strcmp(what, "efxin"))     /* how much they were sent */
+        *got = (int)(efx_in >> 8);
+    else if (!strcmp(what, "efxdelay"))  /* the delay's length, frames */
+        *got = (int)fx_delay_frames();
+    else if (!strcmp(what, "efxtime"))
+        *got = set.fx.dly_time;
+    else if (!strcmp(what, "efxtype"))
+        *got = set.fx.rev_type;
+    else if (!strcmp(what, "efxsend"))   /* the two sends */
+        *got = set.fx.send_back * 256 + set.fx.send_drums;
     else if (!strcmp(what, "fx0")) {     /* the measures of the player's part through the filter start over */
         fx_in_abs = fx_out_abs = fx_in_dif = fx_out_dif = 0;
         fx_same = 1;

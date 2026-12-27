@@ -328,7 +328,7 @@ works on the twenty keys from F3 to C5, which are the ones that sense pressure. 
 
 <div class="with-screen">
 <div>
-<h3>FX: the filter</h3>
+<h3>FX: the filter and the effects</h3>
 <p>An FM voice has no filter of its own, so the firmware adds one over your part: a little drive, then a resonant
 low-pass. <b class="k k1">K1</b> is the cutoff, and turned all the way up it reads OPEN, which means no filter at
 all. <b class="k k2">K2</b> is the resonance. <b class="k k3">K3</b> is how far the filter's own envelope moves the
@@ -336,11 +336,36 @@ cutoff at each new note, up or down. <b class="k k4">K4</b> is the drive, a soft
 <b class="k">SELECT</b> turns to a second row: <b class="k k1">K1</b> key tracking, and <b class="k k2">K2</b> and
 <b class="k k3">K3</b> the attack and decay of the filter's envelope.</p>
 <p>All the notes you play pass through the one filter, and each new note restarts its envelope. The accompaniment's
-bass, chords, and drums are not filtered. FX is printed for effects; the filter lives there until there are
-some.</p>
+bass, chords, and drums are not filtered.</p>
 </div>
 <figure><img src="../img/filter.png" alt="The filter page"><figcaption>FX: the filter closed to about 2 kHz, with
 some resonance.</figcaption></figure>
+</div>
+
+<div class="with-screen">
+<div>
+<p><b class="k">SELECT</b> turns on past the filter's two rows to the effects, a row each, and round to the filter
+again: CHORUS, DELAY, REVERB, and SENDS. On an effect's row <b class="k k4">K4</b> switches it on or off, and the
+picture is dim while it is off. All three are off until you switch them on, and an effect that is off takes no
+processing at all. They are kept with the settings, so they stay as you change sounds.</p>
+<p><b>CHORUS</b> thickens the sound with a copy of it that drifts a little late and back. <b class="k k1">K1</b> is
+how fast it drifts, <b class="k k2">K2</b> how far, and <b class="k k3">K3</b> how much of it you hear.</p>
+<p><b>DELAY</b> repeats what you play. <b class="k k1">K1</b> is the time between repeats: first note values that
+follow the ensemble's tempo (1/16, 1/8T, 1/8, 1/8D, 1/4, 1/4D, 1/2, where T is a triplet and D is dotted), then
+times from 20 ms to a second. The page shows the time in milliseconds at the tempo now. The longest delay is one
+second, so a note value longer than that at a slow tempo plays at half its length and stays in time.
+<b class="k k2">K2</b> is how much of each repeat feeds the next, and <b class="k k3">K3</b> how loud the repeats
+are.</p>
+<p><b>REVERB</b> puts the sound in a space. <b class="k k1">K1</b> chooses ROOM, HALL, or PLATE,
+<b class="k k2">K2</b> is how long it rings, and <b class="k k3">K3</b> how much of it you hear.</p>
+<p><b>SENDS</b> decides what else goes through the effects. As made, only your own part does. <b class="k k1">K1</b>
+sends the accompaniment's bass and chords, and <b class="k k2">K2</b> sends its drums, each from 0 to 127. The
+effects always add to the sound and never replace it: the chorus feeds the delay, and both feed the reverb.</p>
+<p>Over MIDI, on the notes' channel, control change 93 sets the chorus's mix, 94 the delay's, and 91 the reverb's.
+A value of 0 switches that effect off, and any other value switches it on at that mix.</p>
+</div>
+<figure><img src="../img/fx_delay.png" alt="The delay's row on the FX page"><figcaption>FX, the delay's row: a
+dotted eighth at 120 beats a minute.</figcaption></figure>
 </div>
 
 <div class="with-screen">
@@ -635,7 +660,7 @@ that goes straight to each. <b class="k">SELECT</b> moves, <b class="k">SEL</b> 
 <tr><th>HARMONY</th><td>The view you play from. <span class="via">HOME</span></td></tr>
 <tr><th>ACCOMPANIMENT</th><td>The style and everything about it. <span class="via">SEQ</span></td></tr>
 <tr><th>SOUNDS</th><td>Every sound by name. <span class="via">PRESET</span></td></tr>
-<tr><th>SOUND DESIGN</th><td>EDIT, ENVELOPE, LFO, and FILTER, listed. <span class="via">EDIT ENV LFO FX</span></td></tr>
+<tr><th>SOUND DESIGN</th><td>EDIT, ENVELOPE, LFO, and FILTER AND FX, listed. <span class="via">EDIT ENV LFO FX</span></td></tr>
 <tr><th>ENSEMBLES</th><td>The ensembles to follow. <span class="via">SEL</span></td></tr>
 <tr><th>DRUMS</th><td>The drum synthesizer's eleven drums.</td></tr>
 <tr><th>SETTINGS</th><td>Bluetooth, levels, voices, the arp. <span class="via">GLO</span></td></tr>
@@ -659,7 +684,7 @@ view.</figcaption></figure>
 <tr><th>EDIT</th><td>Operators: black keys OP1–OP6, PIT, GLO, MONO, POLY</td></tr>
 <tr><th>ENV</th><td>Envelope</td></tr>
 <tr><th>LFO</th><td>LFO; held: a vibrato, K3 its depth, K1 its speed</td></tr>
-<tr><th>FX</th><td>Filter</td></tr>
+<tr><th>FX</th><td>Filter and effects</td></tr>
 <tr><th>GLO</th><td>Settings (in EDIT: the GLO section)</td></tr>
 <tr><th>SAVE</th><td>Keep the settings now</td></tr>
 <tr><th>ARP</th><td>On, LATCH, off</td></tr>
@@ -723,6 +748,10 @@ view.</figcaption></figure>
 <tr><th>LFO</th><td>K1 speed, K2 delay, K3 vibrato, K4 tremolo</td></tr>
 <tr><th>FX</th><td>K1 cutoff, K2 resonance, K3 envelope amount, K4 drive; SELECT: K1 key tracking, K2 attack, K3
 decay</td></tr>
+<tr><th>FX, CHORUS</th><td>K1 rate, K2 depth, K3 mix, K4 on or off</td></tr>
+<tr><th>FX, DELAY</th><td>K1 time, K2 repeats, K3 mix, K4 on or off</td></tr>
+<tr><th>FX, REVERB</th><td>K1 type, K2 decay, K3 mix, K4 on or off</td></tr>
+<tr><th>FX, SENDS</th><td>K1 the bass and chords, K2 the drums</td></tr>
 <tr><th>EDIT, OP</th><td>K1 level, K2 ratio, K3 fine, K4 detune; SELECT: more rows</td></tr>
 <tr><th>EDIT, PIT</th><td>K1 transpose, K2 glide, K3 glissando</td></tr>
 <tr><th>EDIT, GLO</th><td>K1 brightness, K2 feedback, K3 modulators' ratio, K4 carriers' detune</td></tr>
@@ -759,13 +788,12 @@ pressed. <span class="via">#5</span></td></tr>
 change. <span class="via">#31</span></td></tr>
 <tr><th>Keeping a sound</th><td>A sound shaped with ENV, LFO, EDIT, or the filter is lost at the next PRESET. SAVE
 keeps settings only. <span class="via">#30</span></td></tr>
-<tr><th>Effects</th><td>There are none beyond the filter and its drive. <span class="via">#30</span></td></tr>
+<tr><th>More effects</th><td>There is a chorus, a delay, and a reverb, in that order and in mono. Distortion beyond
+the filter's drive, a phaser, and choosing the order are not there. <span class="via">#42</span></td></tr>
 <tr><th>A sequencer and pattern editors</th><td>The white keys' 01 to 16, SEQ, and REC are printed for them.
 <span class="via">#33</span></td></tr>
 <tr><th>Tuning on MIDI out</th><td>Quarter tones sound on the FM-1 itself; the notes it passes on to other
 instruments are plain. <span class="via">#40</span></td></tr>
-<tr><th>Control changes for effects</th><td>Pitch bend, the wheel, pressure, and the pedal are taken; there are no
-effects yet for other control changes to move. <span class="via">#42</span></td></tr>
 <tr><th>Melody maker</th><td>Listed on the home screen. <span class="via">#35</span></td></tr>
 <tr><th>Filters for the accompaniment</th><td>The filter is over your own part only. <span class="via">#37</span></td></tr>
 <tr><th>The phone, for everyone</th><td>The iPhone app leads FM-1s on a branch of the Dashboard, not in the App

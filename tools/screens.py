@@ -108,8 +108,10 @@ def script():
     add(state(), "tap LFO", "wait 200", spin("K1", 4), spin("K2", 6), spin("K3", 8), "wait 1800", "shot lfo.png",
         "tap HOME", "wait 200")
     add("tap FX", "wait 200", spin("K1", -22), spin("K2", 10), spin("K3", 6), spin("K4", 4), "wait 1800",
-        "shot filter.png", spin("K1", 60), spin("K2", -10), spin("K3", -6), spin("K4", -4), "wait 200", "tap HOME",
-        "wait 200")
+        "shot filter.png", spin("K1", 60), spin("K2", -10), spin("K3", -6), spin("K4", -4), "wait 200")
+    # .. and on the same page the effects: the delay's row, switched on, then off again
+    add(spin("SELECT", 3), "wait 100", spin("K4", 1), "wait 1800", "shot fx_delay.png", spin("K4", -1), "wait 100",
+        spin("SELECT", -3), "wait 200", "tap HOME", "wait 200")
     # the drums and the settings
     add(state(), home(5), spin("SELECT", 1), "wait 1800", "shot drums.png", spin("SELECT", -1), "wait 400", "tap HOME",
         "wait 200")
