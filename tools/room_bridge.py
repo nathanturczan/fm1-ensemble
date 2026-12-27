@@ -323,6 +323,17 @@ def numbers(pcs):
     return [p for p in pcs if isinstance(p, (int, float)) and not isinstance(p, bool)]
 
 
+def port_names(lister, kept, match=""):
+    """The MIDI ports whose names contain `match`, from `lister` (mido's get_input_names or get_output_names). The
+    system's list can change while it is being read (a port plugged or unplugged), and the reading then fails: the
+    ports `kept` from the last time are the answer, and the next pass looks again."""
+    try:
+        return sorted({n for n in lister() if match.lower() in n.lower()})
+    except Exception as e:                   # (rtmidi's InvalidPortError, or whatever a backend raises)
+        print("the MIDI ports changed while they were read (%s): looking again" % e, file=sys.stderr, flush=True)
+        return sorted(kept)
+
+
 def slug(name):
     """ "LA Laptop Orchestra" -> "la-laptop-orchestra": the room id the Dashboard gives an ensemble's name."""
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or name
@@ -431,8 +442,11 @@ def main():
     ins, offered = {}, []                    # the FM-1s' inputs, open; the list they were last sent
     ble = Ble(a.port) if a.ble else None
 
-    def outs():
-        return sorted({n for n in mido.get_output_names() if a.port.lower() in n.lower()})
+    def outs():                              # (a reading that fails: the outputs as last found)
+        outs.last = port_names(mido.get_output_names, outs.last, a.port)
+        return list(outs.last)
+
+    outs.last = []
 
     import threading
     opened, gate = {}, threading.Lock()      # the FM-1s' outputs, kept open (a beat is said as it falls)
@@ -450,7 +464,7 @@ def main():
                         opened[n] = mido.open_output(n)
                     for m in msgs:
                         opened[n].send(mido.Message.from_bytes(list(m)))
-                except (OSError, IOError):
+                except Exception:            # (unplugged, or gone since it was listed)
                     port = opened.pop(n, None)
                     if port:
                         port.close()
@@ -468,9 +482,15 @@ def main():
 
     clock = own = None
     if a.clock:
-        ports = [n for n in mido.get_input_names() if a.clock.lower() in n.lower()]
+        ports = []
+        for _ in range(10):                  # (a reading that fails is tried again, for two seconds)
+            ports = port_names(mido.get_input_names, [], a.clock)
+            if ports:
+                break
+            time.sleep(0.2)
         if not ports:
-            sys.exit("no MIDI input named like %r. The inputs: %s" % (a.clock, ", ".join(mido.get_input_names())))
+            sys.exit("no MIDI input named like %r. The inputs: %s"
+                     % (a.clock, ", ".join(port_names(mido.get_input_names, []))))
         clock = Clock(num, den, say_beat)
         clock_port = mido.open_input(ports[0], callback=clock.heard)
         print("the beat is %s's MIDI clock, %d/%d" % (ports[0], num, den), flush=True)
@@ -564,13 +584,13 @@ def main():
         if due:
             if a.once:
                 return
-            want = set() if ble else {n for n in mido.get_input_names() if a.port.lower() in n.lower()}
+            want = set() if ble else set(port_names(mido.get_input_names, ins, a.port))
             for n in set(ins) - want:        # an FM-1 unplugged
                 ins.pop(n).close()
             for n in want - set(ins):
                 try:
                     ins[n] = mido.open_input(n)
-                except (OSError, IOError):
+                except Exception:            # (gone since it was listed: the next pass looks again)
                     pass
         asked = [m.value for port in list(ins.values()) for m in port.iter_pending()
                  if m.type == "control_change" and m.channel == 15 and m.control == snstate.CC_PICK]

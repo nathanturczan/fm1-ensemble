@@ -91,7 +91,24 @@ def main():
           "a prewritten piece's next scale, from its id")
     both = dict(hover, nextScaleData="f_diatonic")
     check(rb.next_of(both, ({}, {}))[1] == 7, "the hover comes before the planned next")
-    print("bridge: the beat and what comes next, %d failures" % fails)
+    # the system's list of MIDI ports changing while it is read (rtmidi raises): the ports kept, then a new reading
+    class InvalidPortError(ValueError):
+        pass
+
+    def broken():
+        raise InvalidPortError("MidiInCore::getPortName: the 'portNumber' argument (7) is invalid.")
+
+    check(rb.port_names(broken, {"FM-1 a": 1, "FM-1 b": 2}, "fm-1") == ["FM-1 a", "FM-1 b"], "a failed reading keeps the ports")
+    check(rb.port_names(broken, [], "fm-1") == [], "a failed reading with none kept: none")
+    check(rb.port_names(lambda: ["IAC Bus 1", "FM-1 b", "FM-1 a", "FM-1 a"], ["old"], "fm-1") == ["FM-1 a", "FM-1 b"],
+          "a good reading: the ports named like it, once each")
+
+    def half():                              # the list fails part way through
+        yield "FM-1 a"
+        raise InvalidPortError("gone")
+
+    check(rb.port_names(half, ["FM-1 kept"], "FM-1") == ["FM-1 kept"], "a reading that fails part way keeps the ports")
+    print("bridge: the beat, what comes next, and the ports, %d failures" % fails)
     return 1 if fails else 0
 
 
