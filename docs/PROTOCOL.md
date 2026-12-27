@@ -29,6 +29,10 @@ one, the commit last:
 The FM-1 takes the state whole at the commit, and only if all eight values arrived since the last commit and the
 checksum matches. Anything else is dropped and the previous state stays.
 
+Names are plain ASCII on the wire, so a flat is the letter `b` and a sharp is `#` (`Bb m7b5`, `F# 7#9`): a host
+writes ♭ and ♯ that way (`snstate.ascii_name`). The FM-1 draws them as the signs again, B♭ m7♭5, by the rule in
+`app/names.h`; `snstate.shown` does the same for what the tools print.
+
 Example: A acoustic, D F A C, 96 BPM is `tools/snstate.py sim a_acoustic 2,5,9,0 --bpm 96`.
 
 ## Not carried yet

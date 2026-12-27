@@ -166,11 +166,10 @@
 <text x="950" y="1073" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >KNOB1–4</text>
 <text x="1054" y="1073" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >The four values of the page:</text>
 <text x="1054" y="1100" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >on the harmony view K1 source,</text>
-<text x="1054" y="1127" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >K2 mode, K3 interrupt,</text>
-<text x="1054" y="1154" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >K4 the chord as notes or name</text>
-<text x="950" y="1188" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >KEYS</text>
-<text x="1054" y="1188" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >F3 to G5. The black keys' labels</text>
-<text x="1054" y="1215" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >work in EDIT; the lowest twelve</text>
-<text x="1054" y="1242" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >choose the bottom note while</text>
-<text x="1054" y="1269" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >the accompaniment plays</text>
+<text x="1054" y="1127" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >K2 mode, K3 interrupt</text>
+<text x="950" y="1161" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >KEYS</text>
+<text x="1054" y="1161" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >F3 to G5. The black keys' labels</text>
+<text x="1054" y="1188" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >work in EDIT; the lowest twelve</text>
+<text x="1054" y="1215" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >choose the bottom note while</text>
+<text x="1054" y="1242" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >the accompaniment plays</text>
 </svg>

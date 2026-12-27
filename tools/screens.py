@@ -5,8 +5,8 @@
   ./build.sh --host          (or ./test.sh) builds app/build/host/ensemble_host
   tools/screens.py           writes docs/img/*.png, each the FM-1's 240 x 240 screen three times its size
 
-The state is a believable one: an ensemble named LA Laptop Orchestra, A flat diatonic, F A flat C E flat over it,
-120 beats a minute.
+The state is a believable one: an ensemble named LA Laptop Orchestra, A♭ diatonic, F A♭ C E♭ (F m7) over it,
+120 beats a minute. Names are sent as the bridge sends them, in ASCII ("G13b9"); the screen draws the signs.
 """
 import pathlib
 import subprocess
@@ -25,6 +25,8 @@ SCALE = 3
 
 AB_DIATONIC = snstate.mask_of([8, 10, 0, 1, 3, 5, 7])
 FM7 = snstate.mask_of([5, 8, 0, 3])
+OCTATONIC = snstate.mask_of([1, 2, 4, 5, 7, 8, 10, 11])
+G13B9 = snstate.mask_of([7, 11, 2, 5, 8, 4])
 
 
 def midi(msgs):
@@ -32,7 +34,7 @@ def midi(msgs):
 
 
 def state(room="LA Laptop Orchestra", bpm=120):
-    return midi(snstate.encode(AB_DIATONIC, 8, FM7, 5, bpm, "Fm7", room)) + ["wait 60"]
+    return midi(snstate.encode(AB_DIATONIC, 8, FM7, 5, bpm, "F m7", room)) + ["wait 60"]
 
 
 def spin(enc, n):
@@ -64,8 +66,9 @@ def script():
     # the harmony view with nothing arriving, then following an ensemble, a key held
     add("shot harmony_solo.png", state())
     add("key 9 down", "wait 300", "shot harmony.png", "key 9 up", "wait 80")
-    # the chord as the host names it
-    add(spin("K4", 1), "wait 1800", "shot harmony_name.png", spin("K4", -1), "wait 1800")
+    # a chord whose name has a flat in it, as the host sends it ("G13b9"), over an octatonic scale
+    add(midi(snstate.encode(OCTATONIC, 1, G13B9, 7, 120, "G13b9", "LA Laptop Orchestra")), "wait 300",
+        "shot harmony_name.png", state())
     # the home screen, on its second entry
     add("tap HOME", "wait 200", spin("SELECT", 1), "wait 1800", "shot home.png", spin("SELECT", -1), "tap HOME", "wait 200")
     # the ensembles a bridge offers (it answers when SEL asks)

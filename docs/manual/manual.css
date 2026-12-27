@@ -122,3 +122,6 @@ table { border-collapse: collapse; width: 100%; margin: 0.35em 0 0.9em; }
 #settings .def th, #home .def th { padding-top: 0.055in; padding-bottom: 0.04in; }
 #settings .def td, #home .def td { padding-top: 0.04in; padding-bottom: 0.04in; }
 #home.flow { margin-top: 0.34in; }
+
+/* flat and sharp signs: from a font that has them, set close to the letter they belong to */
+.acc { font-family: "Arial Unicode MS", "Apple Symbols", "Noto Music", serif; font-style: normal; margin: 0 -0.08em 0 -0.14em; }

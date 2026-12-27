@@ -2,7 +2,7 @@
 
 <p>
   <img src="docs/img/title.png" width="240" alt="The title screen: the Scale Navigator mark">
-  <img src="docs/img/harmony.png" width="240" alt="The harmony view, following an ensemble in A flat diatonic">
+  <img src="docs/img/harmony.png" width="240" alt="The harmony view, following an ensemble in A♭ diatonic">
   <img src="docs/img/harmony_poly.png" width="240" alt="The harmony view with the accompaniment playing, a polyrhythm, and a bar of seven beats">
 </p>
 
@@ -61,11 +61,11 @@ switch-on (it then plays in C diatonic). The message itself is MIDI on channel 1
 
 ## A short tour
 
-<img src="docs/img/harmony_name.png" width="200" align="right" alt="The harmony view with the chord shown by name">
+<img src="docs/img/harmony_name.png" width="200" align="right" alt="The harmony view with the chord G13♭9 over an octatonic scale">
 
 - **Play in the harmony.** On the harmony view K1 chooses the scale or the chord, K2 what happens to a key outside
-  it (CORRECTIVE, FILTER, STACK, STACK WHITE), K3 whether held notes move with the harmony, and K4 the chord as its
-  notes or its name. The keyboard on the screen shows which note every key will sound.
+  it (CORRECTIVE, FILTER, STACK, STACK WHITE), and K3 whether held notes move with the harmony. The chord's name is large, with its notes
+  under it. The keyboard on the screen shows which note every key will sound.
 - **Sounds.** PRESET chooses among sixteen FM sounds, and your own DX7 bank (`tools/dx7_bank.py BANK.syx`). ENV,
   LFO, FX (a filter with drive), and EDIT (the operators, on the labelled black keys, with MONO and POLY) shape the
   loaded one.
@@ -120,7 +120,8 @@ Jean Pierre Cimalando), as RemoteFM1 packaged it for fm1-base. Sources, licences
 
 The screen is greys and white; the only colour is Scale Navigator's root colours and the four knobs'. The scale is
 its polygon (the shape of its class, in its root's colour), each note of the chord is in its own colour, and notes
-are spelled by the scale, with real flat and sharp signs.
+are spelled by the scale, with real flat and sharp signs: in the names a host sends too, which travel as plain
+letters (`Bb m7b5`) and are drawn as B♭ m7♭5 (`app/names.h` has the rule).
 
 ## Licence
 

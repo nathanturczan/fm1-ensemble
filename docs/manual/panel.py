@@ -103,8 +103,7 @@ def panel():
         ("SELECT", ["Moves through lists and rows"]),
         ("PRESETS", ["The sound"]),
         ("ALGORITHM", ["", "The loaded sound's FM algorithm"]),
-        ("KNOB1–4", ["The four values of the page:", "on the harmony view K1 source,", "K2 mode, K3 interrupt,",
-                     "K4 the chord as notes or name"]),
+        ("KNOB1–4", ["The four values of the page:", "on the harmony view K1 source,", "K2 mode, K3 interrupt"]),
         ("KEYS", ["F3 to G5. The black keys' labels", "work in EDIT; the lowest twelve", "choose the bottom note while",
                   "the accompaniment plays"]),
     ], 420)
