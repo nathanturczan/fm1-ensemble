@@ -122,6 +122,13 @@ def script():
     add(state(), "tap SEQ", "wait 200", spin("SELECT", 5), "wait 200", "tap PLAY", "wait 2300", "shot accompaniment.png")
     add("tap HOME", "wait 200", "key 16 down", "key 19 down", "wait 700", "shot harmony_play.png", "key 16 up",
         "key 19 up", "wait 80")
+    # the sequencer: four steps entered, the third a rest, the length set to four (then emptied, and off again)
+    add("tap PLAY", "wait 200", state(), "tap SEQ", "wait 100", "tap SEQ", "wait 200", "tap REC", "wait 100")
+    add("key 12 down", "wait 80", "key 12 up", "wait 80", "key 15 down", "wait 80", "key 15 up", "wait 80",
+        "tap SEL", "wait 80", "key 19 down", "wait 80", "key 19 up", "wait 80", "tap REC", "wait 100",
+        spin("K2", -12), "wait 1800", "shot sequencer.png")
+    add(spin("K2", 12), "press REC", "wait 1100", "release REC", "wait 100", spin("ALGO", -1), "wait 100",
+        "tap HOME", "wait 200", "tap PLAY", "wait 200")
     # a polyrhythm and a bar of seven beats, beside the tempo
     add(state(), held("PLAY", ("K3", 2), ("SELECT", 6)))
     add("wait 4200", state(), "key 16 down", "wait 300", "shot harmony_poly.png", "key 16 up", "wait 80")

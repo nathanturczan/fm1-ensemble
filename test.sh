@@ -33,3 +33,6 @@ cc -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_fx app/fx
 app/build/host/test_fx
 rm -rf app/build/host/fx && mkdir -p app/build/host/fx
 app/build/host/ensemble_host app/tests/fx.txt app/build/host/fx
+# the step sequencer: its page (SEQ twice), entering steps, playing with PLAY in the harmony, the patterns kept
+rm -rf app/build/host/seq && mkdir -p app/build/host/seq
+app/build/host/ensemble_host app/tests/seq.txt app/build/host/seq

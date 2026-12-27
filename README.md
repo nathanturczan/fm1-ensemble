@@ -88,6 +88,9 @@ switch-on (it then plays in C diatonic).
   bass line, which may be the style's own, a walking bass worked out every bar, one of a bank, or one of twenty
   four-bar lines kept only as a rhythm and a shape. The lowest twelve keys choose the chord's bottom note. REC is a
   fill-in.
+- **The step sequencer.** SEQ twice: sixteen patterns of up to sixteen steps on your own sound, entered with REC and
+  the keys, run by PLAY in step with the accompaniment. Each step is mapped to the harmony as it plays, so a pattern
+  follows the ensemble.
 - **Polyrhythm and bar length.** With PLAY held, K3 puts the bar on another grid (1/2 to 2/1): the bar keeps its length,
   its beats become more or fewer and stay even, and each plays the nearest beat of the pattern. PRESET with PLAY held
   chooses the older way instead, SNAPPED, which moves every hit to the nearest step and swings unevenly. SELECT
@@ -102,8 +105,7 @@ switch-on (it then plays in C diatonic).
 - **Starting over.** RESET EVERYTHING is the last row of the settings (GLO): K1 to YES, then SEL. HOME held while
   switching on does the same.
 
-What is not there yet (a shared downbeat between FM-1s, the next chord ahead of time, keeping a shaped sound,
-a sequencer) is the manual's chapter 15 and the [issues](https://github.com/nathanturczan/fm1-ensemble/issues).
+What is not there yet (a shared downbeat between FM-1s, the next chord ahead of time, keeping a shaped sound) is the manual's chapter 15 and the [issues](https://github.com/nathanturczan/fm1-ensemble/issues).
 
 <br clear="right">
 

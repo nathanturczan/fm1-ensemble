@@ -244,6 +244,10 @@ static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "ST
 
 #define SET_MAGIC 0x454E5337u            /* "ENS7" */
 #define SET_MAGIC_6 0x454E5336u          /* "ENS6": the same without the drums, the parts' sounds counted from 1 */
+#define SQ_NPAT 16u
+#define SQ_NSTEP 16u
+/* what PLAY runs: the accompaniment (as before there was a sequencer), the pattern with it, or the pattern alone */
+enum { SQ_OFF, SQ_WITH, SQ_ALONE, SQ_NMODE };
 typedef struct {
     uint32_t magic;
     int8_t octave;                       /* -2 .. +2 */
@@ -292,6 +296,15 @@ typedef struct {
     uint8_t pressure;                    /* 1: leaning on a held key is that vibrato (the settings' PRESSURE) */
     uint8_t gliss;                       /* a glissando between two keys: 0 off, else its speed 1..9 (EDIT, PIT, K3) */
     fx_par_t fx;                         /* the effects (FX's page; fx.h) */
+    struct {                             /* the step sequencer (SEQ twice: its page; issue #43) */
+        uint8_t mode;                    /* what PLAY runs: SQ_* (ALGO there) */
+        uint8_t pat;                     /* the pattern, 0..15 (K1) */
+        uint8_t rate;                    /* a step's length: ARP_RATE_NAME[], a quarter .. a thirty-second (K3) */
+        uint8_t gate;                    /* a step's note, % of the step: 20..100 (K4) */
+        uint8_t len[SQ_NPAT];            /* each pattern's length in steps, 1..16 (K2) */
+        uint8_t note[SQ_NPAT][SQ_NSTEP]; /* each step: 0 a rest, else the key's note + 1, as the key gave it: it is
+                                          * mapped to the harmony when it plays, as a key's is */
+    } sq;
 } settings_t;
 #define VIB_RATE_LO 30u
 #define VIB_RATE_HI 90u
@@ -646,7 +659,8 @@ static void voice_off(int32_t note)
 typedef struct {
     int16_t orig, mapped;                /* orig -1: free; mapped -1: silent */
     int16_t snd;                         /* the note it sounds: mapped, moved by the transpose; -1: none */
-    uint8_t vel, to, src;                /* to: where it is passed on (TO_*); src: 0 the keys, 1 MIDI in */
+    uint8_t vel, to, src;                /* to: where it is passed on (TO_*); src: 0 the keys, 1 MIDI in, 2 the
+                                          * sequencer's steps */
     uint32_t at;                         /* fr_now when it started */
 } act_t;
 /* The transpose (issue #45): semitones added to what the player's part sounds, after the mapping. The keys, the
@@ -753,7 +767,7 @@ static int gl_start(act_t *a)            /* a new note: 1 when a run to it has b
     act_t *from = 0;
     uint32_t i, mask, n = 0, skip;
     int32_t f, t, k, dir;
-    if (!gl_speed || a->mapped < 0)
+    if (!gl_speed || a->mapped < 0 || a->src == 2u)   /* (the sequencer's steps are struck as they are) */
         return 0;
     if (gl.a) {                          /* a run under way: on from the note it was going to */
         from = gl.a;
@@ -764,7 +778,8 @@ static int gl_start(act_t *a)            /* a new note: 1 when a run to it has b
         sound_on(from);
     } else {
         for (i = 0; i < NACT; i++)
-            if (&act[i] != a && act[i].orig >= 0 && act[i].snd >= 0 && (!from || act[i].at - from->at < 0x80000000u))
+            if (&act[i] != a && act[i].orig >= 0 && act[i].snd >= 0 && act[i].src != 2u
+                && (!from || act[i].at - from->at < 0x80000000u))
                 from = &act[i];
         if (!from || fr_now - from->at < GL_CHORD)
             return 0;
@@ -1104,6 +1119,66 @@ static void arp_tick(uint32_t t, int acc_stepped, uint32_t tick_fr)
     }
 }
 
+/* ------------------------------------------------------------ sequencer --- */
+/* SEQ twice: sixteen patterns of up to sixteen steps (issue #43), each step a note or a rest, played on the player's
+ * part while PLAY runs. A step keeps the note its key gave, before the mapping, and goes through the mapping when
+ * it plays (in_on, as a key pressed then): so a pattern is always in the ensemble's harmony, and with INTERRUPT on
+ * a step still sounding when the harmony changes moves with it. The steps are counted from the clock's start, the
+ * bar's first beat, on the clock the arp goes by: a pattern starts with PLAY, in phase with the accompaniment, and
+ * stays there; one of another length than the bar goes round against it. The main loop writes the steps (bytes
+ * the render reads as they are). */
+static uint32_t sq_pos;                  /* steps since the clock's start */
+static int16_t sq_note = -1;             /* the step's note sounding (as kept: before the mapping), or -1 */
+static uint32_t sq_off_in;               /* frames until it ends (0: at the next step) */
+static volatile uint8_t sq_at;           /* the step last played (the page, the keys' lights) */
+static uint32_t sq_struck;               /* (the tests) steps' notes struck */
+
+static uint32_t sq_len(void)
+{
+    uint32_t n = set.sq.len[set.sq.pat % SQ_NPAT];
+    return n >= 1u && n <= SQ_NSTEP ? n : SQ_NSTEP;
+}
+
+static void sq_quiet(void)
+{
+    if (sq_note >= 0) {
+        in_off(sq_note, 2);
+        sq_note = -1;
+    }
+    sq_off_in = 0;
+}
+
+static void sq_frames(uint32_t n)        /* a block of audio, before the clock's ticks in it */
+{
+    if (!acc_running || set.sq.mode == SQ_OFF) {
+        sq_quiet();
+    } else if (sq_off_in) {
+        if (sq_off_in > n)
+            sq_off_in -= n;
+        else
+            sq_quiet();
+    }
+}
+
+static void sq_tick(uint32_t t, uint32_t tick_fr)   /* a tick of the clock the arp goes by */
+{
+    uint32_t step = CLK_PPQ >> (set.sq.rate & 3u), at, v;
+    if (t % step)
+        return;
+    at = sq_pos++ % sq_len();
+    if (!acc_running || set.sq.mode == SQ_OFF)
+        return;
+    sq_quiet();
+    sq_at = (uint8_t)at;
+    v = set.sq.note[set.sq.pat % SQ_NPAT][at];
+    if (!v || v > 128u)
+        return;                          /* a rest */
+    sq_note = (int16_t)(v - 1u);
+    in_on(sq_note, 100, TO_USB | TO_BLE, 2);
+    sq_struck++;
+    sq_off_in = set.sq.gate >= 100u ? 0u : step * tick_fr * set.sq.gate / 100u;
+}
+
 /* ---------------------------------------------------------- accompaniment --- */
 /* PLAY: a bass, chords and drums in the ensemble's harmony (accomp/: the engine and the styles), on the engine's
  * other parts. Stepped in the audio interrupt, as the arp; the main loop asks through the *_want values. Its notes
@@ -1170,6 +1245,9 @@ static void acc_emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_
 {
     uint32_t p = part == ACC_PART_BASS ? SA_BASS : SA_CHORDS;
     (void)user;
+    if (on && set.sq.mode == SQ_ALONE)       /* the sequencer's pattern alone: the accompaniment keeps its place and
+                                              * strikes nothing */
+        return;
     if (part == ACC_PART_DRUM) {         /* the drums are the drum synth's (a style's row names its drum) */
         if (on)
             dr_hit(note, vel);
@@ -1495,6 +1573,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         meter_take();
         rg_next = 0;
         rg_frames = 0;
+        sq_pos = 0;
     }
     bar = CLK_PPQ * bar_steps() / acc.style->steps_per_beat;
     per = CLK_PPQ / acc.style->steps_per_beat;
@@ -1502,6 +1581,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
     rg_blk = n;
     beat_blk = n * bpm * CLK_PPQ;
     arp_frames(n);
+    sq_frames(n);
     beat_at += beat_blk;
     while (clk_advance(&clk, fb, bpm, &t)) {
         fb = 0;
@@ -1551,6 +1631,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
                 meter_take();
                 clk_phase(&clk, 1, clk.acc);     /* (this bar line is tick 0 of a bar that may be another length) */
                 t = 0;
+                sq_pos = 0;
                 bar = CLK_PPQ * bar_steps() / acc.style->steps_per_beat;
                 rg_next = 0;
             } else if (poly_layers() && acc_running && t && pfeel_now == PF_SNAPPED) {   /* the bar's steps are all
@@ -1566,8 +1647,10 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         }
         {
             int stepped = acc_tick(t, ACC_L_ALL & ~poly_layers());
-            if (poly_layers() != ACC_L_ALL)
+            if (poly_layers() != ACC_L_ALL) {
                 arp_tick(t, stepped, CLK_FULL / (bpm * CLK_PPQ));
+                sq_tick(t, CLK_FULL / (bpm * CLK_PPQ));
+            }
         }
         if (chg_mode() == CH_32ND && per > 1u && t % per == per / 2u && !(poly_layers() & ACC_L_CHORD))
             chg_take(bpm, per, bar);     /* half a step on, by the clock the chords go by */
@@ -1595,6 +1678,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         if (t % CLK_PPQ == 0)
             clk_beat_at = plat_ms();
         arp_tick(t, acc_running && t % per == 0, CLK_FULL / (bpm * CLK_PPQ) * poly.m / poly.n);
+        sq_tick(t, CLK_FULL / (bpm * CLK_PPQ) * poly.m / poly.n);
     }
     if (chg_mode() == CH_NOW)
         chg_take(bpm, per, bar);
@@ -1839,6 +1923,31 @@ void app_panic(void)
 #define DRUM_TUNE_HI 8000u
 #define DRUM_DECAY_LO 4u
 #define DRUM_DECAY_HI 2000u
+_Static_assert(sizeof(settings_t) <= PLAT_STORE_MAX, "the settings fit one stored object");
+
+static void sq_defaults(void)            /* no pattern plays; sixteen empty ones of sixteen steps, in sixteenths */
+{
+    memset(&set.sq, 0, sizeof set.sq);
+    set.sq.rate = 2;
+    set.sq.gate = 50;
+    memset(set.sq.len, SQ_NSTEP, sizeof set.sq.len);
+}
+
+static int sq_valid(void)
+{
+    uint32_t i, j;
+    if (set.sq.mode >= SQ_NMODE || set.sq.pat >= SQ_NPAT || set.sq.rate > 3u || set.sq.gate < 20u || set.sq.gate > 100u)
+        return 0;
+    for (i = 0; i < SQ_NPAT; i++) {
+        if (set.sq.len[i] < 1u || set.sq.len[i] > SQ_NSTEP)
+            return 0;
+        for (j = 0; j < SQ_NSTEP; j++)
+            if (set.sq.note[i][j] > 128u)
+                return 0;
+    }
+    return 1;
+}
+
 static void settings_defaults(void)
 {
     uint32_t i;
@@ -1882,6 +1991,7 @@ static void settings_defaults(void)
     set.acc_pfeel = PF_EVEN;
     set.acc_mtgt = 0;
     fx_defaults(&set.fx);
+    sq_defaults();
 }
 
 static void settings_apply(void)         /* main loop: the settings as they are, given to the synth and the accompaniment */
@@ -1977,11 +2087,15 @@ void app_init(void)
             ((uint8_t *)&set)[i] = 0;
         if (n < (int)(__builtin_offsetof(settings_t, fx) + sizeof set.fx))
             fx_defaults(&set.fx);        /* (before the effects: all off, their values as made) */
+        if (n < (int)(__builtin_offsetof(settings_t, sq) + sizeof set.sq))
+            sq_defaults();               /* (before the sequencer: no pattern plays, all sixteen empty) */
         n = (int)sizeof set;
         set_dirty = 1;
     }
     if (!fx_valid(&set.fx))
         fx_defaults(&set.fx);
+    if (!sq_valid())
+        sq_defaults();
     if (set.acc_change > CH_N)
         set.acc_change = 0;
     if (set.colour > CV_N)
@@ -2036,7 +2150,8 @@ int ens_ble_off(void) { return set.ble_off; }
 /* The pages. PG_HOME is the harmony view, where the FM-1 starts and HOME returns; PG_MENU is the home screen, the list
  * of all of them (HOME from the harmony view). */
 enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_EDIT, PG_STYLES, PG_MENU, PG_SOUNDS, PG_DRUMS, PG_SETUP, PG_FILTER,
-       PG_DESIGN };                      /* (PG_DESIGN: the sound design's four pages, listed from the home screen) */
+       PG_DESIGN, PG_SEQ };              /* (PG_DESIGN: the sound design's four pages, listed from the home screen;
+                                          * PG_SEQ: the step sequencer, SEQ twice) */
 #define PG_LIST(p) ((p) == PG_MENU || (p) == PG_SOUNDS || (p) == PG_DESIGN)
 #define PG_OWN_KNOBS(p) ((p) >= PG_ENV && !PG_LIST(p))   /* K1 to K4 are the page's there */
 #define TITLE_MS 1800u                   /* the title at switch-on stays this long, unless something is touched */
@@ -2122,6 +2237,10 @@ static struct {
     uint32_t boot_at, boot_t0;
     uint8_t menu, drum, setrow;          /* the cursors of the home screen, the drums' page, and the settings' */
     uint8_t design, frow;                /* .. of the sound design's list, and the filter's row of knobs */
+    uint8_t sq_cur, sq_rec;              /* the sequencer's page: the step under the cursor; REC is on (a key writes
+                                          * its note there and the cursor moves on) */
+    uint8_t sq_rec_dn;                   /* REC is down there, its hold not yet acted */
+    uint32_t sq_rec_t;                   /* .. since then */
     uint8_t hot;                         /* a page of the voice: the knob turned last (1..4), while its message shows */
     uint8_t msg_name;                    /* the message's second part is a note's or an ensemble's name (name_draw) */
     uint8_t title, title_st;             /* the title is showing; how much of it is drawn */
@@ -2717,7 +2836,8 @@ static void lights(uint32_t btn, uint32_t keys)
     uint32_t k, dim = 0, mid = 0, lit = btn | (set_dirty ? 1u << B_SAVE : 0u) | (arp_on ? 1u << B_ARP : 0u)
         | (ui.page == PG_ROOMS ? 1u << B_SEL : 0u) | (ui.page == PG_ENV ? 1u << B_ENV : 0u)
         | (ui.page == PG_LFO ? 1u << B_LFO : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u)
-        | (ui.page == PG_STYLES ? 1u << B_SEQ : 0u) | (acc_want ? 1u << B_PLAY : 0u)
+        | (ui.page == PG_STYLES || ui.page == PG_SEQ ? 1u << B_SEQ : 0u) | (acc_want ? 1u << B_PLAY : 0u)
+        | (ui.sq_rec ? 1u << B_REC : 0u)
         | (ui.page == PG_MENU ? 1u << B_HOME | 1u << B_SEL : 0u) | (ui.page == PG_SETUP ? 1u << B_GLO : 0u)
         | (ui.page == PG_FILTER ? 1u << B_FX : 0u) | (ui.page == PG_DESIGN ? 1u << B_SEL : 0u)
         | (ui.reset_arm ? 1u << B_SEL : 0u);
@@ -2754,6 +2874,22 @@ static void lights(uint32_t btn, uint32_t keys)
             else
                 mid &= ~(1u << k);
         }
+    if (ui.page == PG_SEQ) {                 /* the sequencer's page: the white keys are the steps, as they are printed
+                                              * 01 to 16: those with a note glow, the step playing (or, stopped,
+                                              * the one under the cursor) brighter */
+        uint32_t w = 0, now = acc_want && set.sq.mode != SQ_OFF && !ui.sq_rec ? sq_at : ui.sq_cur;
+        dim = mid = 0;
+        for (k = 0; k < NKEYS && w < SQ_NSTEP; k++) {
+            static const uint8_t WHITE[12] = {1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1};
+            if (!WHITE[(53u + k) % 12u])
+                continue;
+            if (w < sq_len() && set.sq.note[set.sq.pat % SQ_NPAT][w])
+                dim |= 1u << k;
+            if (w == now)
+                mid |= 1u << k;
+            w++;
+        }
+    }
     /* PLAY's green light at the tempo: the accompaniment's own beats while it runs, else free-running */
     if (plat_ms() - clk_beat_at < 60u || plat_ms() - clk_bar_at < 150u)   /* (beat 1 of the bar: longer) */
         lit |= LED_PLAY_GREEN;
@@ -2881,13 +3017,13 @@ static void style_take(uint32_t k)       /* the accompaniment's style, from its 
  * that goes straight there. The last two are not built: they are listed so the map is whole, and do not open. */
 static const struct { const char *name, *by; uint8_t page, there; } MENU[] = {
     {"HARMONY", "HOME", PG_HOME, 1},     /* the main view: the scale, the chord, the keys */
-    {"ACCOMPANIMENT", "SEQ", PG_STYLES, 1},   /* (SEQ for now: the printed word is the sequencer's, issue #35) */
+    {"ACCOMPANIMENT", "SEQ", PG_STYLES, 1},   /* (SEQ once; twice is the sequencer, the printed word's) */
     {"SOUNDS", "PRESET", PG_SOUNDS, 1},
     {"SOUND DESIGN", "EDIT ENV LFO FX", PG_DESIGN, 1},   /* (its four pages, listed: DESIGN below) */
     {"ENSEMBLES", "SEL", PG_ROOMS, 1},
     {"DRUMS", "", PG_DRUMS, 1},
     {"SETTINGS", "GLO", PG_SETUP, 1},
-    {"SEQUENCER", "NOT YET", 0, 0},
+    {"SEQUENCER", "SEQ SEQ", PG_SEQ, 1},
     {"MELODY MAKER", "NOT YET", 0, 0},
 };
 #define MENU_N (sizeof MENU / sizeof MENU[0])
@@ -2927,6 +3063,8 @@ static void page_open(uint32_t pg)
         ui.pick = set.acc_style;
     if (pg == PG_DESIGN)
         ui.design = 0;
+    if (pg == PG_SEQ)
+        ui.sq_cur = 0;
     ui.page = (uint8_t)pg;
 }
 
@@ -3108,6 +3246,33 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
     app_say(ST_NAME[row], t);
 }
 
+static const char *const SQ_MODE_NAME[SQ_NMODE] = {"OFF", "WITH BACKING", "ALONE"};
+
+static void sq_step_text(uint32_t at, char *t)   /* 4 bytes: "1" .. "16" */
+{
+    int_text((int32_t)at + 1, t);
+}
+
+/* A step entered at the cursor (v: 0 a rest, else a note + 1), and the cursor on to the next; past the pattern's last
+ * step the entering is over. */
+static void sq_enter(uint32_t v)
+{
+    char t[4];
+    uint32_t at = ui.sq_cur < sq_len() ? ui.sq_cur : 0u;
+    set.sq.note[set.sq.pat % SQ_NPAT][at] = (uint8_t)v;
+    changed();
+    sq_step_text(at, t);
+    if (at + 1u >= sq_len()) {
+        ui.sq_rec = 0;
+        ui.sq_cur = 0;
+        app_say("RECORD DONE AT STEP", t);
+    } else {
+        ui.sq_cur = (uint8_t)(at + 1u);
+        app_say(v ? "STEP" : "REST AT STEP", t);
+    }
+    ui.redraw = 1;
+}
+
 static void input(void)
 {
     static const char *const ONOFF[2] = {"OFF", "ON"};
@@ -3190,7 +3355,9 @@ static void input(void)
             ui.redraw = 1;
             continue;
         }
-        if (acc_want && k < ACC_KEYS) {      /* PLAY running: a key of the lowest octave is the bottom note (the */
+        if (ui.page == PG_SEQ && ui.sq_rec && (keys & bit) && !(ui.keys & bit))
+            sq_enter((uint32_t)clamp(key_in(k), 0, 127) + 1u);   /* a step entered: the key's note (it sounds too) */
+        if (acc_want && k < ACC_KEYS && !(ui.page == PG_SEQ && ui.sq_rec)) {   /* PLAY running: a key of the lowest octave is the bottom note (the */
             int32_t m;                       /* note it would play), and does not sound; the same key again: none */
             if (!(keys & bit) || (ui.keys & bit))
                 continue;
@@ -3293,12 +3460,22 @@ static void input(void)
         } else if (k == B_PLAY) {            /* acts when let go: held, K1 sets the accompaniment's level */
             ui.play_held = 1;
             ui.play_used = 0;
-        } else if (k == B_SEQ) {             /* SEQ: the accompaniment's page (SELECT there is the style); again: back */
-            if (ui.page != PG_STYLES) {
-                page_open(PG_STYLES);
-            } else {
+        } else if (k == B_SEQ) {             /* SEQ: the accompaniment's page (SELECT there is the style); again: the
+                                              * sequencer's; again: back */
+            if (ui.page == PG_STYLES) {
+                page_open(PG_SEQ);
+                app_say("SEQUENCER", "");
+            } else if (ui.page == PG_SEQ) {
                 ui.page = 0;
+            } else {
+                page_open(PG_STYLES);
             }
+        } else if (k == B_REC && ui.page == PG_SEQ) {   /* REC on the sequencer's page: acts when let go (steps are
+                                                         * entered, or no longer); held a second, the pattern is cleared */
+            ui.sq_rec_dn = 1;
+            ui.sq_rec_t = plat_ms();
+        } else if (k == B_SEL && ui.page == PG_SEQ && ui.sq_rec) {   /* SEL while steps are entered: a rest */
+            sq_enter(0);
         } else if (k == B_REC && acc_want) { /* REC with the accompaniment playing: a fill-in */
             acc_fill_seq++;
             app_say("FILL", ACC_STYLES[set.acc_style].name);
@@ -3445,6 +3622,30 @@ static void input(void)
         if (low != ui.low)
             ui.redraw = 1;
         ui.low = (uint8_t)low;
+    }
+    if (ui.page != PG_SEQ)                   /* (steps are entered on the sequencer's page only) */
+        ui.sq_rec = ui.sq_rec_dn = 0;
+    if (ui.sq_rec_dn) {                      /* REC on the sequencer's page, let go: steps are entered from the cursor
+                                              * (or no longer); held a second: the pattern is emptied */
+        if (!(btn >> B_REC & 1u)) {
+            ui.sq_rec_dn = 0;
+            ui.sq_rec = (uint8_t)!ui.sq_rec;
+            if (ui.sq_rec && set.sq.mode == SQ_OFF) {   /* (a pattern being made is one to hear: PLAY runs it too) */
+                set.sq.mode = SQ_WITH;
+                changed();
+            }
+            if (ui.sq_rec && ui.sq_cur >= sq_len())
+                ui.sq_cur = 0;
+            app_say("RECORD", ui.sq_rec ? "PLAY THE STEPS" : "DONE");
+        } else if (plat_ms() - ui.sq_rec_t >= 1000u) {
+            ui.sq_rec_dn = 0;
+            ui.sq_rec = 0;
+            ui.sq_cur = 0;
+            memset(set.sq.note[set.sq.pat % SQ_NPAT], 0, SQ_NSTEP);
+            changed();
+            app_say("PATTERN", "CLEARED");
+        }
+        ui.redraw = 1;
     }
     if (FM1B_BLE && ui.rec_t) {              /* REC held a second: Bluetooth off or on */
         if (!(btn >> B_REC & 1u)) {
@@ -3629,6 +3830,41 @@ static void input(void)
             ui.hot = 0;
             ui.redraw = 1;
             app_say(ui.frow < 2u ? "FILTER" : "FX", FX_ROW_NAME[ui.frow]);
+        } else if (ui.page == PG_SEQ && (k == EN_SELECT || (k >= EN_K1 && k <= EN_K4) || k == EN_ALGO)) {
+            /* the sequencer's page: SELECT the step under the cursor; K1 the pattern, K2 its length, K3 a step's
+             * length, K4 the gate; ALGO what PLAY runs */
+            char t[8];
+            uint32_t pat = set.sq.pat % SQ_NPAT;
+            if (k == EN_SELECT) {
+                ui.sq_cur = (uint8_t)clamp((int32_t)ui.sq_cur + clamp(e, -4, 4), 0, (int32_t)sq_len() - 1);
+                sq_step_text(ui.sq_cur, t);
+                app_say("STEP", t);
+            } else if (k == EN_K1) {
+                set.sq.pat = (uint8_t)clamp((int32_t)pat + (e > 0 ? 1 : -1), 0, (int32_t)SQ_NPAT - 1);
+                if (ui.sq_cur >= sq_len())
+                    ui.sq_cur = 0;
+                int_text((int32_t)set.sq.pat + 1, t);
+                app_say("PATTERN", t);
+            } else if (k == EN_K2) {
+                set.sq.len[pat] = (uint8_t)clamp((int32_t)sq_len() + (e > 0 ? 1 : -1), 1, (int32_t)SQ_NSTEP);
+                if (ui.sq_cur >= sq_len())
+                    ui.sq_cur = (uint8_t)(sq_len() - 1u);
+                int_text((int32_t)sq_len(), t);
+                app_say("LENGTH", t);
+            } else if (k == EN_K3) {
+                set.sq.rate = (uint8_t)clamp((int32_t)set.sq.rate + (e > 0 ? 1 : -1), 0, 3);
+                app_say("STEP LENGTH", ARP_RATE_NAME[set.sq.rate]);
+            } else if (k == EN_K4) {
+                set.sq.gate = (uint8_t)clamp((int32_t)set.sq.gate + clamp(e, -4, 4) * 5, 20, 100);
+                int_text(set.sq.gate, t);
+                app_say("GATE", t);
+            } else {
+                set.sq.mode = (uint8_t)clamp((int32_t)set.sq.mode + (e > 0 ? 1 : -1), 0, (int32_t)SQ_NMODE - 1);
+                app_say("PLAY RUNS", set.sq.mode == SQ_OFF ? "THE BACKING" : set.sq.mode == SQ_WITH
+                        ? "THE PATTERN WITH IT" : "THE PATTERN ALONE");
+            }
+            changed();
+            ui.redraw = 1;
         } else if (ui.page == PG_DRUMS && k == EN_SELECT) {   /* the drums' page: SELECT the drum; K1 to K4, ALGO */
             ui.drum = (uint8_t)(((int32_t)(ui.drum + 8u * DR_N) + clamp(e, -4, 4)) % (int32_t)DR_N);
             drum_hear();
@@ -3978,7 +4214,7 @@ static void draw(void)
                     : ui.page == PG_LFO ? "LFO" : ui.page == PG_EDIT ? "EDIT" : ui.page == PG_STYLES ? "ACCOMPANIMENT"
                     : ui.page == PG_MENU ? "HOME" : ui.page == PG_SOUNDS ? "SOUNDS" : ui.page == PG_DRUMS ? "DRUMS"
                     : ui.page == PG_SETUP ? "SETTINGS" : ui.page == PG_FILTER ? (ui.frow < 2u ? "FILTER" : FX_ROW_NAME[ui.frow % FX_ROWS])
-                    : ui.page == PG_DESIGN ? "SOUND DESIGN" : APP_NAME, C_WHITE);
+                    : ui.page == PG_DESIGN ? "SOUND DESIGN" : ui.page == PG_SEQ ? "SEQUENCER" : APP_NAME, C_WHITE);
             if (acc_want && ui.page != PG_STYLES && x <= 124) {   /* PLAY running: the style, where the title leaves room, */
                 x = cv_text(x + 8, 9, &FONT_XS, ACC_STYLES[set.acc_style].name, C_GRAY);   /* and a polyrhythm */
                 if (set.acc_ratio != POLY_ONE && x <= 160)
@@ -4106,6 +4342,65 @@ static void draw(void)
         if (des)
             cv_text(10, 103, &FONT_XS, "shaping the loaded sound: PRESET starts afresh", C_GRAY);
         cv_text(10, 117, &FONT_XS, menu || des ? "SELECT turn   SEL open   HOME back" : "SELECT or PRESET turn   HOME back", C_GRAY);
+    } else if (ui.page == PG_SEQ) {
+        /* the sequencer: the pattern in a bar across the top; its sixteen steps in two rows, each with the note it
+         * plays in the harmony now (a dash: a rest), the steps past its length left out, the step under the cursor
+         * framed, the one playing filled; then the knobs */
+        uint32_t pat = set.sq.pat % SQ_NPAT, len = sq_len(), j, run = acc_want && set.sq.mode != SQ_OFF;
+        char num[8];
+        cv_rect(4, 1, 232, 20, C_WHITE);
+        t[0] = 0;
+        text_cat(t, "PATTERN ");
+        int_text((int32_t)pat + 1, num);
+        text_cat(t, num);
+        cv_text(10, 3, &FONT_B, t, C_BLACK);
+        {
+            const char *v = ui.sq_rec ? "REC: PLAY THE STEPS" : set.sq.mode == SQ_OFF ? "PLAY: BACKING ONLY"
+                            : set.sq.mode == SQ_WITH ? "PLAY: WITH BACKING" : "PLAY: PATTERN ALONE";
+            cv_text(230 - text_w(&FONT_XS, v), 6, &FONT_XS, v, C_BLACK);
+        }
+        for (j = 0; j < SQ_NSTEP; j++) {
+            int32_t x = 6 + (int32_t)(j % 8u) * 29, y = 25 + (int32_t)(j / 8u) * 21, m;
+            uint32_t v = set.sq.note[pat][j], on = run && !ui.sq_rec && j == sq_at, cur = j == ui.sq_cur;
+            uint16_t ink = on ? C_BLACK : C_WHITE;
+            if (j >= len) {                  /* past the pattern's end */
+                cv_rect(x + 12, y + 9, 3, 1, C_DIM);
+                continue;
+            }
+            if (on) {
+                cv_rect(x, y, 27, 19, C_WHITE);
+            } else {                         /* a frame: the cursor's white and double */
+                uint16_t c = cur ? C_WHITE : C_DIM;
+                cv_rect(x, y, 27, cur ? 2 : 1, c);
+                cv_rect(x, y + (cur ? 17 : 18), 27, cur ? 2 : 1, c);
+                cv_rect(x, y, cur ? 2 : 1, 19, c);
+                cv_rect(x + (cur ? 25 : 26), y, cur ? 2 : 1, 19, c);
+            }
+            m = v ? map_note((int32_t)v - 1) : -1;
+            if (m >= 0)
+                note_draw(x + (27 - note_w(0, (uint32_t)m % 12u)) / 2, y + 2, 0, (uint32_t)m % 12u, ink);
+            else
+                cv_rect(x + 10, y + 9, 7, 1, v ? ink : C_GRAY);   /* a rest (or a note the mapping silences) */
+        }
+        cv_text(10, 70, &FONT_XS, "K1", C_DIM);
+        cv_text(30, 70, &FONT_XS, "PATTERN", C_GRAY);
+        cv_text(90, 70, &FONT_XS, num, C_WHITE);
+        cv_text(124, 70, &FONT_XS, "K2", C_DIM);
+        cv_text(144, 70, &FONT_XS, "LENGTH", C_GRAY);
+        int_text((int32_t)len, num);
+        cv_text(200, 70, &FONT_XS, num, C_WHITE);
+        cv_text(10, 84, &FONT_XS, "K3", C_DIM);
+        cv_text(30, 84, &FONT_XS, "STEP", C_GRAY);
+        cv_text(90, 84, &FONT_XS, ARP_RATE_NAME[set.sq.rate & 3u], C_WHITE);
+        cv_text(124, 84, &FONT_XS, "K4", C_DIM);
+        cv_text(144, 84, &FONT_XS, "GATE", C_GRAY);
+        int_text(set.sq.gate, num);
+        cv_text(200, 84, &FONT_XS, num, C_WHITE);
+        cv_text(10, 98, &FONT_XS, "ALGO", C_DIM);
+        cv_text(44, 98, &FONT_XS, "PLAY RUNS", C_GRAY);
+        cv_text(124, 98, &FONT_XS, SQ_MODE_NAME[set.sq.mode % SQ_NMODE], C_WHITE);
+        cv_text(10, 114, &FONT_XS, ui.sq_rec ? "a key: its note   SEL: a rest   REC: done"
+                : "REC: enter steps (hold: clear)   SELECT: step", C_GRAY);
     } else if (ui.page == PG_DRUMS) {    /* a drum: SELECT or a white key chooses it; K1 to K4 over its four values */
         static const char *const KN[4] = {"K1", "K2", "K3", "K4"}, *const PN[4] = {"TUNE HZ", "DECAY MS", "TONE", "SNAP"};
         const dr_par_t *d = &set.drum[ui.drum % DR_N];
@@ -4498,7 +4793,7 @@ void app_frame(void)
             text_cat(t, ". TITLE");
         if (ui.page) {
             static const char *const PAGE[] = {"", "ENSEMBLES", "ENVELOPE", "LFO", "EDIT", "ACCOMPANIMENT", "HOME", "SOUNDS",
-                                               "DRUMS", "SETTINGS", "FILTER", "SOUND DESIGN"};
+                                               "DRUMS", "SETTINGS", "FILTER", "SOUND DESIGN", "SEQUENCER"};
             text_cat(t, ". PAGE ");
             text_cat(t, ui.page == PG_FILTER && ui.frow >= 2u ? "EFFECTS" : PAGE[ui.page]);
             s[0] = 0;
@@ -4519,6 +4814,22 @@ void app_frame(void)
             }
             else if (ui.page == PG_SOUNDS)
                 sound_name(set.sound, s);
+            else if (ui.page == PG_SEQ) {    /* the pattern, its length, the step under the cursor and what is there */
+                char v[8];
+                uint32_t nv = set.sq.note[set.sq.pat % SQ_NPAT][ui.sq_cur % SQ_NSTEP];
+                text_cat(s, "PATTERN ");
+                int_text((int32_t)set.sq.pat + 1, v);
+                text_cat(s, v);
+                text_cat(s, " LENGTH ");
+                int_text((int32_t)sq_len(), v);
+                text_cat(s, v);
+                text_cat(s, " STEP ");
+                sq_step_text(ui.sq_cur, v);
+                text_cat(s, v);
+                text_cat(s, nv ? " NOTE" : " REST");
+                if (ui.sq_rec)
+                    text_cat(s, " RECORD");
+            }
             else if (ui.page == PG_DRUMS)
                 text_cat(s, dr_name(ui.drum));
             else if (ui.page == PG_SETUP) {
@@ -4548,6 +4859,11 @@ void app_frame(void)
         if (acc_want) {
             text_cat(t, ". PLAY ");
             text_cat(t, ACC_STYLES[set.acc_style].name);
+        }
+        if (set.sq.mode != SQ_OFF) {     /* the sequencer's pattern goes with PLAY (or alone) */
+            text_cat(t, set.sq.mode == SQ_ALONE ? ". SEQ ALONE PATTERN " : ". SEQ PATTERN ");
+            int_text((int32_t)set.sq.pat + 1, s);
+            text_cat(t, s);
         }
         tempo_note(s, 0);
         if (s[0]) {                      /* the tempo is given when it is played as something else */
@@ -4690,6 +5006,10 @@ int app_expect(const char *what, int *got)
         *got = set.acc_boct;
     else if (!strcmp(what, "accbasses"))
         *got = (int)acc_bass_ons;        /* bass notes sounded so far */
+    else if (!strcmp(what, "accbasses0")) {   /* .. counted from here */
+        acc_bass_ons = 0;
+        *got = 0;
+    }
     else if (!strcmp(what, "accwalk"))   /* the walking bass plays: it is chosen and the last note is one it planned */
         *got = acc.bass && acc.bass->walk && acc.last_bass >= 0;
     else if (!strcmp(what, "arplocked"))  /* arp notes began on the accompaniment's steps, and none between them */
@@ -4776,6 +5096,39 @@ int app_expect(const char *what, int *got)
         *got = ui.design;
     else if (!strcmp(what, "hot"))       /* the knob of a voice's page drawn heavier now: 1..4, or 0 */
         *got = plat_ms() < ui.msg_until ? ui.hot : 0;
+    else if (!strcmp(what, "sqmode"))    /* the sequencer: what PLAY runs */
+        *got = set.sq.mode;
+    else if (!strcmp(what, "sqpat"))
+        *got = set.sq.pat;
+    else if (!strcmp(what, "sqlen"))
+        *got = (int)sq_len();
+    else if (!strcmp(what, "sqrate"))
+        *got = set.sq.rate;
+    else if (!strcmp(what, "sqgate"))
+        *got = set.sq.gate;
+    else if (!strcmp(what, "sqcur"))     /* the step under the cursor, from 0 */
+        *got = ui.sq_cur;
+    else if (!strcmp(what, "sqrec"))
+        *got = ui.sq_rec;
+    else if (!strcmp(what, "sqnote"))    /* what is kept at the cursor: 0 a rest, else the key's note + 1 */
+        *got = set.sq.note[set.sq.pat % SQ_NPAT][ui.sq_cur % SQ_NSTEP];
+    else if (!strcmp(what, "sqfilled")) {/* the pattern's steps with a note */
+        *got = 0;
+        for (i = 0; i < sq_len(); i++)
+            *got += set.sq.note[set.sq.pat % SQ_NPAT][i] != 0u;
+    } else if (!strcmp(what, "sqstruck"))/* steps' notes struck since the start */
+        *got = (int)sq_struck;
+    else if (!strcmp(what, "sqat"))      /* the step last played, from 0 */
+        *got = sq_at;
+    else if (!strcmp(what, "sqpos"))     /* steps counted since the clock's start */
+        *got = (int)sq_pos;
+    else if (!strcmp(what, "sqsounds"))  /* the step's note sounding now, as mapped (or -1) */
+        {
+            *got = -1;
+            for (i = 0; i < NACT; i++)
+                if (act[i].orig >= 0 && act[i].src == 2u)
+                    *got = act[i].snd;
+        }
     else if (!strcmp(what, "efx"))       /* the effects on: bit 0 the chorus, 1 the delay, 2 the reverb */
         *got = (int)fx_on();
     else if (!strcmp(what, "efx0")) {    /* the measures of the effects start over */

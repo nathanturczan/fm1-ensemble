@@ -67,8 +67,8 @@ KNOB1 to KNOB4; this manual and the screen shorten them to <b class="k">PRESET</
 <b class="k">K1</b> to <b class="k">K4</b>. The four coloured labels on a page always belong to K1, K2, K3, and K4,
 left to right.</p>
 <figure class="wide"><img src="../img/panel.svg" alt="A diagram of the FM-1's panel and what each control does"></figure>
-<p>The white keys are printed 01 to 16 for a sequencer's steps; the firmware has no sequencer yet, so those numbers
-mean nothing for now. The eleventh black key has no label and no special job.</p>
+<p>The white keys are printed 01 to 16 for the sequencer's steps: on the sequencer's page their lights show the
+pattern. The eleventh black key has no label and no special job.</p>
 </section>
 
 <!-- ------------------------------------------------------------------ -->
@@ -455,8 +455,8 @@ page, on POPS.</figcaption></figure>
 </div>
 
 <h3>The accompaniment's page</h3>
-<p><b class="k">SEQ</b> opens it, and <b class="k">SEQ</b> again or <b class="k">HOME</b> leaves. Each line on the
-page is named by the knob that sets it. SEQ is printed for a sequencer; the page will move when there is one.</p>
+<p><b class="k">SEQ</b> opens it. <b class="k">SEQ</b> again goes on to the sequencer's page, and a third time, or
+<b class="k">HOME</b>, leaves. Each line on the page is named by the knob that sets it.</p>
 <table class="def">
 <tr><th>SELECT</th><td><b>The style</b>, taken on the next beat with the beat kept: ROCK, BOSSA NOVA, WALTZ, SWING, DANCE,
 POPS, DISCO, 16 BEAT, SLOW ROCK (in 12/8), SAMBA, TANGO, BEGUINE, and LATIN SWING. A style brings its drums, and its
@@ -507,8 +507,39 @@ one or two fills, which take turns. The drums lead, and the bass and the chords 
 of their patterns: under a run of toms the bass runs down in sixteenths to the next bar's bottom note while the chord
 holds; under a snare roll it climbs in eighths while the chords rest and then push on the last eighth; the Latin
 styles hit with the toms and the rim; the dance styles stay on the kick and run up through beat 4; swing and the
-waltz walk up. The arpeggiator is left alone. REC will be the recorder's button when there is a recorder, and the
-fill-in will move.</p>
+waltz walk up. The arpeggiator is left alone. On the sequencer's page REC enters steps instead.</p>
+
+<div class="with-screen">
+<div>
+<h3>The step sequencer</h3>
+<p><b class="k">SEQ</b> pressed twice opens the sequencer: sixteen patterns of up to sixteen steps, each step a
+note or a rest, played on your own sound. A pattern runs with <b class="k">PLAY</b>. It starts on the
+accompaniment's first beat and stays in step with it, on the same clock as the arpeggiator, so a polyrhythm over
+everything moves it too.</p>
+<p>A step keeps the key you pressed, and the key is mapped to the harmony when the step plays, exactly as if you
+pressed it then. So a pattern always plays in the ensemble's scale or chord, and when the harmony changes the
+pattern changes with it. The page shows each step as the note it would play now.</p>
+<p>To make a pattern, press <b class="k">REC</b> and play: each key you press is written to the step under the
+cursor, and the cursor moves on. <b class="k">SEL</b> writes a rest. <b class="k">REC</b> again ends it, and so
+does reaching the pattern's last step. Entering starts at the cursor, so <b class="k">SELECT</b> to a step and
+<b class="k">REC</b> replaces from there. <b class="k">REC</b> held for a second empties the pattern.</p>
+<table class="def">
+<tr><th><b class="k k1">K1</b></th><td><b>The pattern</b>, 1 to 16.</td></tr>
+<tr><th><b class="k k2">K2</b></th><td><b>Its length</b>, 1 to 16 steps. A pattern whose length is not the bar's goes
+round against the bar.</td></tr>
+<tr><th><b class="k k3">K3</b></th><td><b>A step's length</b>: 1/4, 1/8, 1/16, or 1/32.</td></tr>
+<tr><th><b class="k k4">K4</b></th><td><b>The gate</b>: how much of its step a note lasts, 20 to 100%.</td></tr>
+<tr><th>ALGO</th><td><b>What PLAY runs</b>: OFF (the accompaniment only, as before), WITH BACKING (the pattern and
+the accompaniment), or ALONE (the pattern only; the accompaniment keeps its place and is silent). Pressing REC to
+make a pattern turns OFF to WITH BACKING.</td></tr>
+</table>
+<p>While the page is open, the lights in the white keys are the steps, in the order they are printed 01 to 16: a
+step with a note glows, and the step playing, or the cursor's when stopped, is brighter. The patterns are kept with
+the settings. The arpeggiator can run at the same time. Steps have no velocity of their own, no ties, and no swing.</p>
+</div>
+<figure><img src="../img/sequencer.png" alt="The sequencer's page"><figcaption>The sequencer: a pattern of four
+steps, the third a rest.</figcaption></figure>
+</div>
 </section>
 
 <!-- ------------------------------------------------------------------ -->
@@ -664,7 +695,8 @@ that goes straight to each. <b class="k">SELECT</b> moves, <b class="k">SEL</b> 
 <tr><th>ENSEMBLES</th><td>The ensembles to follow. <span class="via">SEL</span></td></tr>
 <tr><th>DRUMS</th><td>The drum synthesizer's eleven drums.</td></tr>
 <tr><th>SETTINGS</th><td>Bluetooth, levels, voices, the arp. <span class="via">GLO</span></td></tr>
-<tr><th>SEQUENCER,<br>MELODY MAKER</th><td>Listed, and do not open: they are not built.</td></tr>
+<tr><th>SEQUENCER</th><td>The step sequencer's patterns. <span class="via">SEQ twice</span></td></tr>
+<tr><th>MELODY MAKER</th><td>Listed, and does not open: it is not built.</td></tr>
 </table>
 </div>
 <figure><img src="../img/home.png" alt="The home screen"><figcaption>HOME, from the harmony
@@ -688,9 +720,9 @@ view.</figcaption></figure>
 <tr><th>GLO</th><td>Settings (in EDIT: the GLO section)</td></tr>
 <tr><th>SAVE</th><td>Keep the settings now</td></tr>
 <tr><th>ARP</th><td>On, LATCH, off</td></tr>
-<tr><th>SEQ</th><td>Accompaniment's page</td></tr>
+<tr><th>SEQ</th><td>Accompaniment's page; again: the sequencer's</td></tr>
 <tr><th>PLAY</th><td>Accompaniment on and off</td></tr>
-<tr><th>REC</th><td>Fill-in, while it plays</td></tr>
+<tr><th>REC</th><td>Fill-in, while it plays; on the sequencer's page: enter steps</td></tr>
 <tr><th>HOME held 1 s</th><td>Bluetooth off or on</td></tr>
 <tr><th>REC held 1 s</th><td>The same, while stopped</td></tr>
 <tr><th>OCT− OCT+</th><td>Octave, two either way</td></tr>
@@ -742,6 +774,18 @@ view.</figcaption></figure>
 <tr><th>ALGO</th><td>DROP step: MIXED, CHORD, SCALE; or WALK, any line</td></tr>
 <tr><th>Lowest 12 keys</th><td>The bottom note, while it plays</td></tr>
 </table>
+<h4>Sequencer's page (SEQ twice)</h4>
+<table class="ref">
+<tr><th>REC</th><td>Enter steps from the cursor; held 1 s: empty the pattern</td></tr>
+<tr><th>A key</th><td>While entering: its note, to the step</td></tr>
+<tr><th>SEL</th><td>While entering: a rest</td></tr>
+<tr><th>SELECT</th><td>The cursor's step</td></tr>
+<tr><th>K1</th><td>Pattern, 1 to 16</td></tr>
+<tr><th>K2</th><td>Length, 1 to 16 steps</td></tr>
+<tr><th>K3</th><td>A step: 1/4 to 1/32</td></tr>
+<tr><th>K4</th><td>Gate, 20 to 100%</td></tr>
+<tr><th>ALGO</th><td>PLAY runs: OFF, WITH BACKING, ALONE</td></tr>
+</table>
 <h4>Sound design pages</h4>
 <table class="ref">
 <tr><th>ENV</th><td>K1 attack, K2 decay, K3 sustain, K4 release</td></tr>
@@ -790,8 +834,10 @@ change. <span class="via">#31</span></td></tr>
 keeps settings only. <span class="via">#30</span></td></tr>
 <tr><th>More effects</th><td>There is a chorus, a delay, and a reverb, in that order and in mono. Distortion beyond
 the filter's drive, a phaser, and choosing the order are not there. <span class="via">#42</span></td></tr>
-<tr><th>A sequencer and pattern editors</th><td>The white keys' 01 to 16, SEQ, and REC are printed for them.
-<span class="via">#33</span></td></tr>
+<tr><th>More in the sequencer</th><td>Steps hold one note each, at one loudness, with no ties and no swing; a
+pattern is entered step by step, with no recording of what you play in time. <span class="via">#43</span></td></tr>
+<tr><th>Pattern editors</th><td>The chords' rhythms, the bass lines, and the drums' patterns can be chosen and
+cannot yet be edited. <span class="via">#33</span></td></tr>
 <tr><th>Tuning on MIDI out</th><td>Quarter tones sound on the FM-1 itself; the notes it passes on to other
 instruments are plain. <span class="via">#40</span></td></tr>
 <tr><th>Melody maker</th><td>Listed on the home screen. <span class="via">#35</span></td></tr>

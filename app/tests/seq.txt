@@ -1,0 +1,243 @@
+# The step sequencer (issue #43): SEQ twice. From a first start of its own (./test.sh).
+wait 700
+listen
+wait 40
+# SEQ: the accompaniment's page; again: the sequencer's; again: back
+tap SEQ
+wait 60
+expect page 5
+tap SEQ
+wait 60
+expect page 12
+said SEQUENCER
+tap SEQ
+wait 60
+expect page 0
+# as made: PLAY runs the backing only, pattern 1 of sixteen steps, all rests, sixteenths, gate 50
+expect sqmode 0
+expect sqpat 0
+expect sqlen 16
+expect sqrate 2
+expect sqgate 50
+expect sqfilled 0
+# .. so PLAY is as it was: the pattern is not played
+tap PLAY
+wait 1200
+expect acc 1
+expect sqstruck 0
+tap PLAY
+wait 200
+# its page: REC, then each key played is the next step; SEL is a rest
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+expect page 12
+tap REC
+wait 60
+said RECORD PLAY THE STEPS
+expect sqrec 1
+# (a pattern being made is switched on: PLAY runs it with the backing)
+expect sqmode 1
+key 7 down
+wait 60
+said STEP 1
+expect note 60
+key 7 up
+wait 60
+expect sqcur 1
+key 9 down
+wait 60
+key 9 up
+wait 60
+tap SEL
+wait 60
+said REST AT STEP 3
+key 11 down
+wait 60
+key 11 up
+wait 60
+expect sqcur 4
+expect sqfilled 3
+# REC again ends it; the length is K2's
+tap REC
+wait 60
+said RECORD DONE
+expect sqrec 0
+turn K2 -4
+wait 40
+turn K2 -4
+wait 40
+turn K2 -4
+wait 40
+said LENGTH 4
+expect sqlen 4
+expect sqcur 3
+where
+wait 100
+said PAGE SEQUENCER: PATTERN 1 LENGTH 4 STEP 4 NOTE
+wait 1300
+shot seq.png
+# SELECT moves the cursor; the step there is what was played (key 7 is C4: 60, kept as 61)
+turn SELECT -4
+wait 40
+expect sqcur 0
+expect sqnote 61
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+said STEP 3
+expect sqnote 0
+# PLAY: the pattern starts with the accompaniment, on its first beat, and goes round: four steps a beat at 120,
+# three of every four a note
+expect sqstruck 0
+tap PLAY
+expect acc 1
+expect sqstruck 1
+expect sqsounds 60
+# .. its note lasts half the step (the gate), then the next step's is struck
+wait 60
+expect sqsounds -1
+wait 60
+expect sqstruck 2
+expect sqsounds 62
+wait 2000
+expect sqstruck >10
+expect sqstruck <16
+expect sqpos >15
+wait 1300
+shot seq_play.png
+# a step still sounding when the harmony changes moves with it, as a held key does (INTERRUPT): quarters at gate
+# 100, so the step is held; D diatonic arrives, which has no C, and the C that sounds moves to its B
+tap PLAY
+wait 200
+expect sqsounds -1
+turn K3 -1
+wait 40
+turn K3 -1
+wait 40
+said STEP LENGTH 1/4
+expect sqrate 0
+turn K4 4
+wait 40
+turn K4 4
+wait 40
+turn K4 4
+wait 40
+said GATE 100
+expect sqgate 100
+tap PLAY
+wait 150
+expect sqsounds 60
+midi BF 66 56
+midi BF 67 15
+midi BF 68 02
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 78
+wait 60
+expect sqsounds 59
+# .. and from then on the steps are played in the new harmony
+wait 2200
+expect sqat 0
+expect sqsounds 59
+tap PLAY
+wait 200
+expect sqsounds -1
+# ALGO: what PLAY runs. ALONE: the pattern without the backing (the bass is not struck)
+turn ALGO 1
+wait 40
+said PLAY RUNS THE PATTERN ALONE
+expect sqmode 2
+expect accbasses0 0
+tap PLAY
+wait 2100
+expect sqstruck >3
+expect accbasses 0
+tap PLAY
+wait 200
+turn ALGO -1
+wait 40
+said PLAY RUNS THE PATTERN WITH IT
+turn ALGO -1
+wait 40
+said PLAY RUNS THE BACKING
+expect sqmode 0
+turn ALGO 1
+wait 40
+# K1: the pattern, sixteen of them; another is empty, and the first is kept
+turn K1 1
+wait 40
+said PATTERN 2
+expect sqpat 1
+expect sqfilled 0
+expect sqlen 16
+turn K1 -1
+wait 40
+expect sqfilled 3
+# REC from the cursor: a step in the middle is entered again, and entering stops by itself at the pattern's end
+turn SELECT 4
+wait 40
+turn SELECT -1
+wait 40
+expect sqcur 2
+tap REC
+wait 60
+key 12 down
+wait 60
+key 12 up
+wait 60
+expect sqcur 3
+expect sqrec 1
+key 14 down
+wait 60
+key 14 up
+wait 60
+said RECORD DONE AT STEP 4
+expect sqrec 0
+expect sqcur 0
+expect sqfilled 4
+# the white keys' lights are the steps while the page is open (checked in the picture); leaving the page ends
+# the entering
+tap REC
+wait 60
+expect sqrec 1
+tap HOME
+wait 100
+expect page 0
+expect sqrec 0
+# the settings keep the patterns (a restart)
+tap SAVE
+wait 100
+reboot
+wait 700
+expect sqmode 1
+expect sqlen 4
+expect sqfilled 4
+expect sqgate 100
+# REC held a second on its page empties the pattern
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+press REC
+wait 1100
+release REC
+wait 60
+said PATTERN CLEARED
+expect sqfilled 0
+expect sqrec 0
+# elsewhere REC is what it was: with PLAY running, a fill-in
+tap HOME
+wait 100
+tap PLAY
+wait 300
+tap REC
+wait 60
+said FILL
+tap PLAY
+wait 200
