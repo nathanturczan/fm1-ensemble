@@ -1578,13 +1578,26 @@ static void chord_name_text(char *t)     /* the chord's name as the host sent it
     t[i] = 0;
 }
 
-/* Scale Navigator's root colours, C to B (harmony-core/src/rootColors.js, main_color): the only colour on the
- * screen, so colour always means a pitch class */
+/* Scale Navigator's root colours, C to B, as the Dashboard draws its network and navigator: the only colour on the
+ * screen, so colour always means a pitch class. The Dashboard has no fixed table: getNodeColorArray
+ * (scale-navigator-dashboard, src/components/Workspace/Visualization/ScaleGraph3D/colors.js) reads a palette that
+ * a random search in OKLCH makes afresh each time the app starts, so its colours drift a little from launch to
+ * launch (only F is pinned). These are the median of each channel over 200 runs of that search, 2026-12-26.
+ * (harmony-core's rootColors.js main_color, used here before, is a muted set the Dashboard no longer draws.) */
 static const uint16_t PC_COLOR[12] = {
-    RGB(245, 142, 155), RGB(41, 146, 121), RGB(189, 121, 241), RGB(255, 222, 106),
-    RGB(76, 117, 174), RGB(243, 131, 103), RGB(42, 150, 157), RGB(247, 153, 191),
-    RGB(129, 178, 113), RGB(109, 95, 191), RGB(244, 162, 97), RGB(42, 129, 157),
+    RGB(253, 107, 121), RGB(4, 217, 161), RGB(225, 149, 255), RGB(246, 236, 4),
+    RGB(31, 119, 224), RGB(238, 122, 60), RGB(4, 220, 222), RGB(255, 137, 203),
+    RGB(120, 248, 4), RGB(139, 123, 250), RGB(254, 176, 3), RGB(3, 167, 213),
 };
+
+/* What is written on a fill of some colour: black or white, whichever stands out more, by the fill's luminance as
+ * the screen shows it (RGB565; the channels squared stand for the screen's gamma, and 108 of 255 is where black
+ * and white are equally far from it). */
+static uint16_t ink_on(uint16_t fill)
+{
+    uint32_t r = (fill >> 11 & 31u) * 255u / 31u, g = (fill >> 5 & 63u) * 255u / 63u, b = (fill & 31u) * 255u / 31u;
+    return (r * r * 54u + g * g * 183u + b * b * 19u) / 256u >= 108u * 108u ? C_BLACK : C_WHITE;
+}
 
 /* ------------------------------------------------- note names on screen --- */
 /* A note is a letter and an accidental drawn as a sign (the fonts hold ASCII only). Spelling follows the scale, as
@@ -1769,7 +1782,7 @@ static uint16_t scale_color(void)
         return C_GRAY;
     if (c < 4)
         return PC_COLOR[root];
-    v = c == 4 ? 200u - (root % 3u) * 67u / 2u : c == 5 ? 200u - (root % 4u) * 100u / 3u : 200u - (root % 2u) * 50u;
+    v = c == 4 ? 200u - (root % 3u) * 67u / 2u : c == 5 ? 200u - ((root % 4u) * 100u + 1u) / 3u : 200u - (root % 2u) * 50u;
     return RGB(v, v, v);
 }
 
@@ -3169,10 +3182,10 @@ static void draw(void)
                     text_cat(t, d);
                     text_cat(t, n++ ? "]" : ",");
                 }
-            cv_text(cx - text_w(&FONT_B, t) / 2, ty, &FONT_B, t, C_BLACK);
+            cv_text(cx - text_w(&FONT_B, t) / 2, ty, &FONT_B, t, ink_on(scale_color()));
         } else if (c >= 0) {
             w = note_w(1, root);
-            note_draw(cx - w / 2, ty, 1, root, C_BLACK);
+            note_draw(cx - w / 2, ty, 1, root, ink_on(scale_color()));
         }
         if (hs_sname[0] && (hs_bent || c < 0)) {   /* a scale of the host's own: its name for it, in two lines at
                                                     * a bracket ("diatonic", "(A flat, quarter flat)") */
@@ -3190,17 +3203,17 @@ static void draw(void)
             if (c < 0)
                 ty -= 10;
             if (name_w(l1) <= bw - 8 && name_w(l2) <= bw - 8) {
-                name_draw(cx - name_w(l1) / 2, ty + 20, 0, l1, NM_WORD, C_BLACK);
-                name_draw(cx - name_w(l2) / 2, ty + 33, 0, l2, NM_WORD, C_BLACK);
+                name_draw(cx - name_w(l1) / 2, ty + 20, 0, l1, NM_WORD, ink_on(scale_color()));
+                name_draw(cx - name_w(l2) / 2, ty + 33, 0, l2, NM_WORD, ink_on(scale_color()));
                 named_scale = 1;
             }
         }
         if (!named_scale) {
-            cv_text(cx - text_w(&FONT_XS, CLS[sh][0]) / 2, ty + 20, &FONT_XS, CLS[sh][0], C_BLACK);
+            cv_text(cx - text_w(&FONT_XS, CLS[sh][0]) / 2, ty + 20, &FONT_XS, CLS[sh][0], ink_on(scale_color()));
             if (two)
-                cv_text(cx - text_w(&FONT_XS, CLS[sh][1]) / 2, ty + 31, &FONT_XS, CLS[sh][1], C_BLACK);
+                cv_text(cx - text_w(&FONT_XS, CLS[sh][1]) / 2, ty + 31, &FONT_XS, CLS[sh][1], ink_on(scale_color()));
             else if (hs_bent)                /* keys bent and no name sent for it: say so */
-                cv_text(cx - text_w(&FONT_XS, "bent") / 2, ty + 31, &FONT_XS, "bent", C_BLACK);
+                cv_text(cx - text_w(&FONT_XS, "bent") / 2, ty + 31, &FONT_XS, "bent", ink_on(scale_color()));
         }
     }
     cv_text(94, 4, &FONT_XS, "CHORD", C_GRAY);   /* large: its name, the notes small under it */
@@ -3272,7 +3285,8 @@ static void draw(void)
                 cv_rect(x - 1, 8, w + 2, h + 1, C_BLACK);
             cv_rect(x, 8, w, h, in_set ? hi : C_WHITE);
             if (m >= 0)
-                note_draw(x + (w - note_w(0, (uint32_t)m % 12u)) / 2, black ? 12 : 30, 0, (uint32_t)m % 12u, C_BLACK);
+                note_draw(x + (w - note_w(0, (uint32_t)m % 12u)) / 2, black ? 12 : 30, 0, (uint32_t)m % 12u,
+                          in_set ? ink_on(hi) : C_BLACK);
         }
         for (i = 0; i < 27u; i++) {
             int32_t in = key_in(i), out;
