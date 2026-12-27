@@ -1161,14 +1161,28 @@ expect fill 1
 wait 1700
 expect fill 0
 expect fills 1
+# (the first fill, the toms, begun in the bar: the bass's run of four sixteenths down, the chord's hit on 1 gone by)
+expect fillnotes 4
+expect fillchords 0
 wait 1450
 tap REC
 wait 60
 expect fill 2
+# the bass and the chords wait with the drums, play figures of their own through the bar (POPS, its second fill, the
+# roll: the bottom note and four eighths climbing; one chord pushed on the last eighth), and are back on their
+# patterns at the bar line (three notes to the chord)
+expect bassfill 2
+expect chordfill 2
 wait 600
 expect fill 1
+expect bassfill 1
+expect chordfill 1
 wait 2000
 expect fill 0
+expect bassfill 0
+expect chordfill 0
+expect fillnotes 5
+expect fillchords 3
 expect fills 2
 # PLAY held, K3: a polyrhythm, from the next bar: the bar on another grid, over everything unless narrowed (K4). The
 # bar keeps its length; every step of the patterns sounds on the nearest step of the new grid (none later than its

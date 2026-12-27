@@ -131,6 +131,13 @@ grid; the arp is left alone. The harmony view shows it beside the tempo (7 BEATS
 
 **REC plays a fill-in** on the drums for the rest of the bar, and the style's own drums come back on the next
 downbeat. Pressed in a bar's last beat, the fill takes the whole next bar. A style has one or two, in turn.
+The bass and the chords play a fill of their own with it, in place of their patterns (and of a bass line or chord
+rhythm you chose): under the toms the bass runs down the scale in sixteenths to the next bar's bottom note while the
+chord holds; under a snare roll it climbs in eighths and the chords rest, then push on the last eighth; the Latin
+styles hit with the toms and the rim; the dance styles stay on the kick and run up through beat 4; swing walks up a
+note a beat; the waltz walks up through 2 and 3. The notes come from the harmony (the run's last note may be a
+semitone from where it is going when the chromatic setting allows), they follow a polyrhythm's grid and the bar's
+length, and the patterns come back on the downbeat. The arp is left alone.
 
 The drums are a small synth of their own beside the FM voices: a sine with a falling pitch and a click for the kick
 and toms, two tones and filtered noise for the snare, six square waves and noise for the hats, bursts of noise for

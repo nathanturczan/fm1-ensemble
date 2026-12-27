@@ -323,6 +323,7 @@ void acc_stop(acc_t *a)
     a->cnt[0] = a->cnt[1] = a->cnt[2] = 0;
     a->barno[0] = a->barno[1] = a->barno[2] = 0;
     a->fill = 0;
+    a->lfill[0] = a->lfill[1] = 0;
     a->bass_hits = 0;
     a->contour_i = 0;
     a->last_bass = a->walk_next = -1;
@@ -577,6 +578,61 @@ void acc_fill(acc_t *a)
     if (!s->fill[0][0].rhythm)
         return;
     a->fill = (uint8_t)(a->pos[2] == 0 || a->pos[2] + s->steps_per_beat >= bar_of(a, 2) ? 2 : 1);
+    a->lfill_i = (uint8_t)(s->fill[a->fill_i % ACC_FILLS][0].rhythm ? a->fill_i % ACC_FILLS : 0);
+    a->lfill[0] = a->lfill[1] = a->fill; /* the bass and the chords with the drums; a layer at its bar's start waits */
+    if (a->fill == 1 && a->pos[0] == 0)  /* (for its first step to begin it) */
+        a->lfill[0] = 2;
+    if (a->fill == 1 && a->pos[1] == 0)
+        a->lfill[1] = 2;
+}
+
+/* the bass's note for the fill figure's hit h on its bar's step: accomp.h, acc_fillpart_t. *len: the steps it lasts
+ * (to the figure's next hit, or the bar's end) */
+static int fill_bass(const acc_t *a, const acc_fillpart_t *fp, unsigned step, int h, const acc_harmony_t *now,
+                     const acc_harmony_t *tgt, int *len)
+{
+    const unsigned bar = bar_of(a, 0), n = pat_len(fp->bass);
+    const uint16_t in = (uint16_t)(now->scale | now->chord);
+    int base = bass_base(a, now), r = 0, to_accent = 0, T, note, k, card = 0, up = fp->fig == ACC_FIG_UP;
+    unsigned st;
+    *len = 0;
+    for (st = step + 1u; st < bar; st++) {
+        int x = hit(fp->bass, st % n);
+        if (x && !*len)
+            *len = (int)(st - step);
+        if (x > 1) {
+            to_accent = 1;
+            break;
+        }
+        r += x != 0;                     /* the run's notes after this one */
+    }
+    if (!*len)
+        *len = (int)(bar - step);
+    if (h > 1 || fp->fig == ACC_FIG_HITS)
+        return clamp_note(base);
+    if (fp->fig == ACC_FIG_OCTAVES)
+        return clamp_note(base + 12);
+    T = to_accent ? base : near(anchor_pc(tgt ? tgt : now), base);
+    if (r == 0 && (a->chroma == ACC_CHROMA_FULL || (a->chroma == ACC_CHROMA_LIGHT && up)))
+        return clamp_note(up ? T - 1 : T + 1);
+    for (k = 0; k < 12; k++)
+        card += in >> k & 1u;
+    for (note = T, k = card ? r % card : r; k >= 0; k--)   /* (a run longer than the scale begins again an octave off) */
+        note = mask_step(in, note, !up);
+    return clamp_note(note);
+}
+
+static const acc_fillpart_t *fill_part(acc_t *a, unsigned layer)   /* the layer's figure, when a fill has it now */
+{
+    const acc_fillpart_t *fp = &a->style->fillp[a->lfill_i % ACC_FILLS];
+    if (a->pos[layer] == 0 && a->lfill[layer])           /* its bar begins: the one waiting starts, the one playing is over */
+        a->lfill[layer] = (uint8_t)(a->lfill[layer] == 2 ? 1 : 0);
+    if (a->lfill[layer] != 1 || !(layer ? fp->chord : fp->bass)) {
+        if (a->lfill[layer] == 1)
+            a->lfill[layer] = 0;
+        return 0;
+    }
+    return fp;
 }
 
 void acc_step_layers(acc_t *a, unsigned layers)
@@ -588,7 +644,8 @@ void acc_step_layers(acc_t *a, unsigned layers)
     acc_harmony_t now, tgt;
     const acc_harmony_t *target = 0;
     uint8_t i;
-    int h, f, note = -1;
+    int h, f, note = -1, blen = -1;
+    const acc_fillpart_t *fp;
     const unsigned lead = layers & ACC_L_BASS ? 0 : layers & ACC_L_CHORD ? 1 : 2;
     const uint8_t step = a->pos[0];          /* the bass's place: its steps and its rows */
     const uint32_t tick = a->cnt[0];
@@ -611,7 +668,13 @@ void acc_step_layers(acc_t *a, unsigned layers)
         goto chords;
     if (a->bass_left && !a->g_bass && --a->bass_left == 0)   /* (a note begun in this group lasts past it) */
         bass_off(a);
-    if (b && b->walk) {
+    if ((fp = fill_part(a, 0u)) != 0) {  /* a fill-in: its figure in place of the line */
+        f = 1;
+        h = row_hit(fp->bass, step, 1);
+        if (h)
+            note = fill_bass(a, fp, step, h, &now, target, &blen);
+        a->walk_dirty = 1;               /* (a walk takes up again from where the figure leaves it) */
+    } else if (b && b->walk) {
         if (step == 0 || a->walk_dirty) {
             walk_plan(a, step, &now, target);
             a->walk_dirty = 0;
@@ -655,7 +718,7 @@ void acc_step_layers(acc_t *a, unsigned layers)
     } else if (h && note >= 0) {
         bass_off(a);
         a->bass_note = a->last_bass = (int16_t)note;
-        a->bass_left = (uint8_t)(b->walk ? 0 : b->len * f);
+        a->bass_left = (uint8_t)(blen >= 0 ? blen : b->walk ? 0 : b->len * f);
         if (a->grp)
             a->g_bass = (uint8_t)(h > 1 ? 108 : 90);   /* (sounded when the group is whole) */
         else
@@ -669,7 +732,13 @@ chords:
         goto drums;
     if (a->chord_left && !a->g_chord && --a->chord_left == 0)
         chord_off(a);
-    h = cpat ? row_hit(cpat->rhythm, a->cnt[1], acc_fit(s, cpat->steps_per_beat)) : row_hit(s->chord, a->cnt[1], 1);
+    if ((fp = fill_part(a, 1u)) != 0) {  /* a fill-in: its figure in place of the rhythm */
+        h = row_hit(fp->chord, a->pos[1], 1);
+        if (!h && a->pos[1] == 0)
+            chord_off(a);                /* (a figure that begins with a rest) */
+    } else {
+        h = cpat ? row_hit(cpat->rhythm, a->cnt[1], acc_fit(s, cpat->steps_per_beat)) : row_hit(s->chord, a->cnt[1], 1);
+    }
     if (h && a->g_chord) {
         if (h > 1)
             a->g_chord = 105;
@@ -691,7 +760,7 @@ chords:
             }
             if (a->grp)
                 a->g_chord = (uint8_t)(h > 1 ? 105 : 80);
-            a->chord_left = s->chord_len;
+            a->chord_left = fp ? fp->chord_len : s->chord_len;
         }
     }
 

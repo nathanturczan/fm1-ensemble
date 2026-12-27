@@ -782,6 +782,9 @@ static uint8_t dr_aud_done;
 static uint32_t acc_lsteps[3];           /* each layer's steps (the tests) */
 static uint32_t acc_hs_seq, acc_steps;
 
+#ifdef PLAT_HOST
+static uint32_t fill_bass_n, fill_chord_n;   /* the simulator's count of notes begun in a fill's figures */
+#endif
 static void acc_emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_t on)
 {
     uint32_t p = part == ACC_PART_BASS ? SA_BASS : SA_CHORDS;
@@ -791,6 +794,12 @@ static void acc_emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_
             dr_hit(note, vel);
         return;
     }
+#ifdef PLAT_HOST
+    if (on && part == ACC_PART_BASS && acc.lfill[0] == 1)
+        fill_bass_n++;
+    if (on && part == ACC_PART_CHORD && acc.lfill[1] == 1)
+        fill_chord_n++;
+#endif
     if (on && part == ACC_PART_BASS) {
         acc_bass_ons++;
         if (note < acc_bass_min)
@@ -3253,6 +3262,14 @@ int app_expect(const char *what, int *got)
         *got = acc_running;
     else if (!strcmp(what, "accchord"))
         *got = acc.chord_n ? acc.chord_notes[0] : -1;   /* the lowest note of the last chord voiced */
+    else if (!strcmp(what, "bassfill"))  /* the bass's (the chords') fill figure: 0 none, 1 playing, 2 waiting */
+        *got = acc.lfill[0];
+    else if (!strcmp(what, "chordfill"))
+        *got = acc.lfill[1];
+    else if (!strcmp(what, "fillnotes")) /* bass notes begun while its figure played, since asked last */
+        *got = (int)fill_bass_n, fill_bass_n = 0;
+    else if (!strcmp(what, "fillchords"))
+        *got = (int)fill_chord_n, fill_chord_n = 0;
     else if (!strcmp(what, "meter"))     /* the bar's length asked for, in beats; 0: the style's own */
         *got = set.acc_meter;
     else if (!strcmp(what, "meternow"))  /* .. in effect */

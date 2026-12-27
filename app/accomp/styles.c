@@ -93,6 +93,31 @@ static const acc_bass_t LSWING_B = {"LATIN SWING", 3, "200002000100", LSWING_R, 
 #define FILL_BOSSA {KICK("2001100120011001"), HAT("1111111100000000"), RIM("1001001010110100"), \
                     TOM_HI("0000000000001000"), TOM_LO("0000000000000011")}
 
+/* What the bass and the chords do in each fill (accomp.h, acc_fillpart_t), written here as rhythm sections commonly
+ * play them: the bass's notes are worked out from the harmony.
+ * With the toms: the bottom note on 1, then a run of sixteenths down through the last beat into the next bar, under
+ * the low toms; the chords strike on 1 and hold. */
+#define FP_TOMS {"2000000000001111", ACC_FIG_DOWN, "2000000000000000", 0}
+/* With the snare roll: the bottom note on 1, then eighths climbing through beats 3 and 4 as the roll grows; the
+ * chords rest and push on the last eighth. */
+#define FP_ROLL {"2000000010101010", ACC_FIG_UP, "0000000000000020", 2}
+/* The Latin figure: the bass on the bottom note with the high tom's accents and a pickup; the chords stab on the
+ * rim's. */
+#define FP_LATIN {"2010010010000010", ACC_FIG_HITS, "0001001001000100", 1}
+/* The dance floor: the bass on the bottom note with the kick on 1, 2, and 3, then a run of sixteenths up through
+ * beat 4; the chords stab with the claps. */
+#define FP_CLAPS {"2000200020001111", ACC_FIG_UP, "0000200020002020", 1}
+/* Triplets, with the toms: the bottom note on 1, a triplet run down through beat 4; the chords hold. */
+#define FP_TRIP_TOMS {"200000000111", ACC_FIG_DOWN, "200000000000", 0}
+/* Triplets, with the roll: the bass walks up a note a beat to the next bar; the chords rest, and push on the last
+ * triplet. */
+#define FP_TRIP_ROLL {"200100100100", ACC_FIG_UP, "000000000002", 1}
+/* The waltz: the bass walks up through 2 and 3; the chord strikes on 1 and holds. */
+#define FP_WALTZ {"201010", ACC_FIG_UP, "200000", 0}
+/* The bossa nova's two bars: the bottom note at each bar, a run of eighths down through the last two beats; the
+ * chords on each bar's 1, and a push on the last eighth. */
+#define FP_BOSSA {"2000000020001111", ACC_FIG_DOWN, "2000000020000010", 2}
+
 /* Rock: straight eighths on a grid of sixteenths. Kick on 1 and 3 (and the "and" of 3), snare on 2 and 4, hats on
  * every eighth; chords on 1 and the "and" of 2, held.
  * Pops: the eight-beat of a pop song. Kick on 1, the "and" of 2 and 3, snare on 2 and 4, hats in eighths with the
@@ -120,37 +145,50 @@ static const acc_bass_t LSWING_B = {"LATIN SWING", 3, "200002000100", LSWING_R, 
  * off-beat eighths with a closed one before it; short chords on the off-beats. */
 const acc_style_t ACC_STYLES[] = {
     {"ROCK", 16, 4, &ROCK_B, "2000001000000000", 0, ACC_CHROMA_OFF,
-     {KICK("2000000020200000"), SNARE("0000200000002000"), HAT("1010101010101010")}, {FILL_TOMS, FILL_ROLL}},
+     {KICK("2000000020200000"), SNARE("0000200000002000"), HAT("1010101010101010")}, {FILL_TOMS, FILL_ROLL},
+     {FP_TOMS, FP_ROLL}},
     {"BOSSA NOVA", 16, 2, &BOSSA_B, "1001001000100100", 2, ACC_CHROMA_OFF,
-     {KICK("2001100120011001"), HAT("1111111111111111"), RIM("1001001000100100")}, {FILL_BOSSA}},
+     {KICK("2001100120011001"), HAT("1111111111111111"), RIM("1001001000100100")}, {FILL_BOSSA},
+     {FP_BOSSA, {0, 0, 0, 0}}},
     {"WALTZ", 6, 2, &WALTZ_B, "001010", 1, ACC_CHROMA_OFF,
-     {KICK("200000"), SNARE("001010"), HAT("101010")}, {FILL_WALTZ}},
+     {KICK("200000"), SNARE("001010"), HAT("101010")}, {FILL_WALTZ},
+     {FP_WALTZ, {0, 0, 0, 0}}},
     {"SWING", 12, 3, &SWING_B, "001000100000", 2, ACC_CHROMA_LIGHT,
-     {KICK("100100100100"), SNARE("000100000100"), HAT("200201200201")}, {FILL_TRIP_ROLL, FILL_TRIP_TOMS}},
+     {KICK("100100100100"), SNARE("000100000100"), HAT("200201200201")}, {FILL_TRIP_ROLL, FILL_TRIP_TOMS},
+     {FP_TRIP_ROLL, FP_TRIP_TOMS}},
     {"DANCE", 16, 4, &DANCE_B, "0010001000100010", 1, ACC_CHROMA_OFF,
      {KICK("2000200020002000"), CLAP("0000200000002000"), HAT("1000100010001000"), OPEN("0010001000100010")},
-     {FILL_CLAPS, FILL_ROLL}},
+     {FILL_CLAPS, FILL_ROLL},
+     {FP_CLAPS, FP_ROLL}},
     {"POPS", 16, 4, &POPS_B, "2000000010000000", 0, ACC_CHROMA_OFF,
      {KICK("2000001020000000"), SNARE("0000200000002000"), HAT("1010101010101000"), OPEN("0000000000000010")},
-     {FILL_TOMS, FILL_ROLL}},
+     {FILL_TOMS, FILL_ROLL},
+     {FP_TOMS, FP_ROLL}},
     {"DISCO", 16, 4, &DISCO_B, "0010101000101010", 1, ACC_CHROMA_OFF,
      {KICK("2000200020002000"), SNARE("0000200000002000"), CLAP("0000100000001000"), HAT("1000100010001000"),
-      OPEN("0010001000100010")}, {FILL_CLAPS, FILL_TOMS}},
+      OPEN("0010001000100010")}, {FILL_CLAPS, FILL_TOMS},
+     {FP_CLAPS, FP_TOMS}},
     {"16 BEAT", 16, 4, &B16_B, "1001000000100000", 0, ACC_CHROMA_OFF,
-     {KICK("2001000010100000"), SNARE("0000200000002000"), HAT("2121212121212121")}, {FILL_ROLL, FILL_TOMS}},
+     {KICK("2001000010100000"), SNARE("0000200000002000"), HAT("2121212121212121")}, {FILL_ROLL, FILL_TOMS},
+     {FP_ROLL, FP_TOMS}},
     {"SLOW ROCK", 12, 3, &SLOW_B, "211211211211", 1, ACC_CHROMA_OFF,
-     {KICK("200001200000"), SNARE("000200000200"), HAT("211211211211")}, {FILL_TRIP_TOMS, FILL_TRIP_ROLL}},
+     {KICK("200001200000"), SNARE("000200000200"), HAT("211211211211")}, {FILL_TRIP_TOMS, FILL_TRIP_ROLL},
+     {FP_TRIP_TOMS, FP_TRIP_ROLL}},
     {"SAMBA", 16, 4, &SAMBA_B, "1001001010010010", 1, ACC_CHROMA_OFF,
      {KICK("2001100120011001"), HAT("2112211221122112"), RIM("1010110101011010"), TOM_HI("0000100000000000"),
-      TOM_LO("0000000000001000")}, {FILL_LATIN, FILL_ROLL}},
+      TOM_LO("0000000000001000")}, {FILL_LATIN, FILL_ROLL},
+     {FP_LATIN, FP_ROLL}},
     {"TANGO", 16, 4, &TANGO_B, "2000100010001010", 2, ACC_CHROMA_OFF,
-     {KICK("2000000010000000"), SNARE("2000100010001011")}, {FILL_ROLL, FILL_TOMS}},
+     {KICK("2000000010000000"), SNARE("2000100010001011")}, {FILL_ROLL, FILL_TOMS},
+     {FP_ROLL, FP_TOMS}},
     {"BEGUINE", 16, 4, &BEGUINE_B, "2000101010001000", 2, ACC_CHROMA_OFF,
      {KICK("2000000010000000"), RIM("2000101010001000"), HAT("1010101010101010"), TOM_LO("0000000000000010")},
-     {FILL_LATIN, FILL_TOMS}},
+     {FILL_LATIN, FILL_TOMS},
+     {FP_LATIN, FP_TOMS}},
     {"LATIN SWING", 12, 3, &LSWING_B, "200002000200", 1, ACC_CHROMA_OFF,
      {KICK("200000100000"), BELL("200100200100"), RIM("200002000200"), TOM_HI("000000000201"), TOM_LO("000002000000"),
-      HAT("101101101101")}, {FILL_TRIP_TOMS, FILL_TRIP_ROLL}},
+      HAT("101101101101")}, {FILL_TRIP_TOMS, FILL_TRIP_ROLL},
+     {FP_TRIP_TOMS, FP_TRIP_ROLL}},
 };
 const unsigned ACC_NSTYLES = sizeof ACC_STYLES / sizeof ACC_STYLES[0];
 

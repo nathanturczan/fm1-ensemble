@@ -95,6 +95,25 @@ typedef struct {
     const char *rhythm;                  /* or null: no row */
 } acc_drum_t;
 
+/* What the bass and the chords play during a fill-in, in place of their patterns (and of a line or a rhythm the
+ * player chose): a figure a bar long on the style's grid, read by the step of the bar as the drums' fill is.
+ * The bass's notes are worked out from the harmony. An accent ('2') is the bottom note of the harmony of the
+ * moment. The plain hits ('1') are, by `fig`: a run up (ACC_FIG_UP) or down (ACC_FIG_DOWN) the scale that arrives a
+ * step from where it is going, which is the accent after it in the bar, or else the next bar's bottom note (that of
+ * the harmony announced, when one is); the bottom note again (ACC_FIG_HITS); or its octave (ACC_FIG_OCTAVES). Where
+ * the chromatic setting allows it the run's last note is a semitone from where it is going: under it at LIGHT and
+ * FULL, over it at FULL only (as the approach recipes). The chords are voiced as ever, on the figure's rhythm, each
+ * lasting chord_len steps (0: until the next hit); a figure that begins a bar with no hit lets the chord before go
+ * (a rest, then a push). A null row leaves that layer on its pattern. Each layer's figure ends at its own bar line,
+ * where its pattern comes back. */
+enum { ACC_FIG_HITS, ACC_FIG_UP, ACC_FIG_DOWN, ACC_FIG_OCTAVES };
+typedef struct {
+    const char *bass;
+    uint8_t fig;                         /* ACC_FIG_* */
+    const char *chord;
+    uint8_t chord_len;
+} acc_fillpart_t;
+
 /* A style: a bar of `steps` steps, steps_per_beat to a beat; its rows are rhythms on that grid, each going round at
  * its own length. A fill-in is drum rows for one bar, read by the step of the bar (fill[1] may be empty). */
 typedef struct {
@@ -107,6 +126,7 @@ typedef struct {
     uint8_t chroma;                      /* ACC_CHROMA_*: what the style's approach notes are written for */
     acc_drum_t drum[ACC_DRUMS];
     acc_drum_t fill[ACC_FILLS][ACC_DRUMS];
+    acc_fillpart_t fillp[ACC_FILLS];     /* the bass and the chords during each fill */
 } acc_style_t;
 
 /* How many of the style's steps one step of a pattern written on `steps_per_beat` takes; 0: the pattern does not
@@ -143,6 +163,9 @@ typedef struct {
     uint32_t barno[3];                       /* .. and its bars since the start */
     uint8_t fill;                            /* a fill-in: 0 none, 1 playing, 2 waiting for the next bar */
     uint8_t fill_i;                          /* which of the style's fills is next */
+    uint8_t lfill[2];                        /* the bass's and the chords' figure in a fill: 0, 1, 2 as `fill`, each
+                                              * by its own bar line */
+    uint8_t lfill_i;                         /* .. and which fill's */
     uint32_t bass_hits;                      /* bass notes since the start: the roles' list counts from it */
     uint32_t rng;                            /* acc_seed */
     uint8_t walk[ACC_MAX_STEPS];             /* the walking line planned for this bar, a note a step; 0xFF none */

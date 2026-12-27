@@ -23,15 +23,16 @@ static const acc_role_t BASIC_ROLES[4] = {{ACC_CHORD, 0, 0}, {ACC_CHORD, 2, 0}, 
 static const acc_bass_t BASIC_BASS = {"BASIC", 2, "20101010", BASIC_ROLES, 4, 0, 0, 0};
 static const acc_style_t BASIC = {"BASIC", 8, 2, &BASIC_BASS, "00100010", 1, ACC_CHROMA_OFF,
                                   {{0, "10001000"}, {1, "00100010"}, {2, "11111111"}},
-                                  {{{7, "22220000"}, {8, "00001111"}}, {{9, "10101010"}}}};
-static const acc_style_t HELD = {"HELD", 8, 2, &BASIC_BASS, "10000000", 0, ACC_CHROMA_OFF, {{0, 0}}, {{{0, 0}}}};
+                                  {{{7, "22220000"}, {8, "00001111"}}, {{9, "10101010"}}},
+                                  {{"20001111", ACC_FIG_UP, "00000020", 1}, {"20002000", ACC_FIG_HITS, "20000000", 0}}};
+static const acc_style_t HELD = {"HELD", 8, 2, &BASIC_BASS, "10000000", 0, ACC_CHROMA_OFF, {{0, 0}}, {{{0, 0}}}, {{0, 0, 0, 0}}};
 /* a bar of four beats in sixteenths, a bass of four hits a bar against five roles; one in triplets */
 static const acc_role_t FIVE[5] = {{ACC_CHORD, 0, 0}, {ACC_CHORD, 1, 0}, {ACC_CHORD, 2, 0}, {ACC_CHORD, 1, 0}, {ACC_SCALE, 1, 0}};
 static const acc_bass_t FIVE_BASS = {"FIVE", 1, "1111", FIVE, 5, 0, 0, 0};
 static const acc_bass_t ROOTS = {"ROOTS", 4, "2000100010001000", BASIC_ROLES, 1, 0, 0, 0};
-static const acc_style_t SIXTEEN = {"SIXTEEN", 16, 4, &ROOTS, "1000000000000000", 0, ACC_CHROMA_OFF, {{0, "100"}}, {{{0, 0}}}};
+static const acc_style_t SIXTEEN = {"SIXTEEN", 16, 4, &ROOTS, "1000000000000000", 0, ACC_CHROMA_OFF, {{0, "100"}}, {{{0, 0}}}, {{0, 0, 0, 0}}};
 static const acc_bass_t TRIP_ROOTS = {"TRIP", 3, "200100100100", BASIC_ROLES, 1, 0, 0, 0};
-static const acc_style_t TRIPLETS = {"TRIPLETS", 12, 3, &TRIP_ROOTS, "100000000000", 0, ACC_CHROMA_OFF, {{0, 0}}, {{{0, 0}}}};
+static const acc_style_t TRIPLETS = {"TRIPLETS", 12, 3, &TRIP_ROOTS, "100000000000", 0, ACC_CHROMA_OFF, {{0, 0}}, {{{0, 0}}}, {{0, 0, 0, 0}}};
 static const acc_bass_t WALK = {"WALK", 0, 0, 0, 0, 0, 1, 0};
 static const acc_pat_t PAT8 = {"8", 2, "10000000"}, PAT16 = {"16", 4, "1001001000101000"}, PAT3 = {"3", 3, "100"},
                        PATB = {"B", 1, "01"};
@@ -801,7 +802,8 @@ int main(void)
         /* two steps as one: a drum hit on both sounds once, at the louder; a drum on either sounds once */
         static const acc_bass_t B2 = {"B2", 2, "21111111", BASIC_ROLES, 4, 1, 0, 0};
         static const acc_style_t MEET = {"MEET", 8, 2, &B2, "12000000", 1, ACC_CHROMA_OFF,
-                                         {{0, "12000000"}, {1, "01000000"}, {2, "00100000"}}, {{{0, 0}}}};
+                                         {{0, "12000000"}, {1, "01000000"}, {2, "00100000"}}, {{{0, 0}}},
+                                         {{0, 0, 0, 0}}};
         static const acc_bass_t CB = {"CB", 2, "11111111", 0, 0, 0, 0, "suuuuuuu"};
         acc_t a, b;
         int i, d0 = 0, d1 = 0, d2 = 0, v0 = 0, bass = 0, bassv = 0, bassnote = -1, chords = 0, chordv = 0, offs = 0;
@@ -1103,6 +1105,153 @@ int main(void)
         nlog = 0;
         acc_step(&a);
         CHECK("bar length: and ends with the bar", on_at(ACC_PART_DRUM, 0), 0);
+    }
+
+
+    /* A fill-in for the bass and the chords: figures of their own in place of the patterns, in the harmony, the
+     * patterns back on the next bar's first step */
+    {
+        acc_t a, p;
+        unsigned si, fi, k, ch;
+        for (si = 0; si < ACC_NSTYLES; si++) {
+            const acc_style_t *st = &ACC_STYLES[si];
+            CHECK("fill: every style's first fill has a bass and a chord figure", st->fillp[0].bass && st->fillp[0].chord, 1);
+            for (fi = 0; fi < ACC_FILLS; fi++) {
+                CHECK("fill: a drum fill has figures, and only a drum fill", (st->fill[fi][0].rhythm != 0),
+                      (st->fillp[fi].bass != 0 && st->fillp[fi].chord != 0));
+                if (!st->fill[fi][0].rhythm)
+                    continue;
+                for (ch = 0; ch < 3u; ch++) {            /* the chromatic setting: OFF, LIGHT, FULL */
+                    static const uint8_t CHR[3] = {ACC_CHROMA_OFF, ACC_CHROMA_LIGHT, ACC_CHROMA_FULL};
+                    unsigned differ_b = 0, differ_c = 0, out_b = 0, out_c = 0, fb = 0, fc = 0, late = 0, back = 0;
+                    int last = -1;
+                    acc_init(&a, st, emit, 0);
+                    acc_init(&p, st, emit, 0);
+                    a.chroma = p.chroma = CHR[ch];
+                    a.bass_lo = p.bass_lo = 36;
+                    acc_set_harmony(&a, &C_MAJ, &G_MAJ);
+                    acc_set_harmony(&p, &C_MAJ, &G_MAJ);
+                    for (k = 0; k < st->steps; k++) {        /* a bar of the patterns first */
+                        acc_step(&a);
+                        acc_step(&p);
+                    }
+                    a.fill_i = (uint8_t)fi;
+                    acc_fill(&a);                            /* at a bar's start: the whole of the next bar */
+                    CHECK("fill: the figures wait for the bar with the drums", a.lfill[0] == 2 && a.lfill[1] == 2, 1);
+                    for (k = 0; k < st->steps; k++) {
+                        int j, nb, nc, pb, pc;
+                        int bn[8], cn[8], qb[8], qc[8];
+                        nlog = 0;
+                        acc_step(&a);
+                        for (nb = nc = j = 0; j < nlog; j++)
+                            if (log_[j].on && log_[j].part == ACC_PART_BASS && nb < 8)
+                                bn[nb++] = log_[j].note;
+                            else if (log_[j].on && log_[j].part == ACC_PART_CHORD && nc < 8)
+                                cn[nc++] = log_[j].note;
+                        nlog = 0;
+                        acc_step(&p);
+                        for (pb = pc = j = 0; j < nlog; j++)
+                            if (log_[j].on && log_[j].part == ACC_PART_BASS && pb < 8)
+                                qb[pb++] = log_[j].note;
+                            else if (log_[j].on && log_[j].part == ACC_PART_CHORD && pc < 8)
+                                qc[pc++] = log_[j].note;
+                        differ_b += nb != pb || (nb && bn[0] != qb[0]);
+                        differ_c += (nc != 0) != (pc != 0);
+                        (void)qc;
+                        fb += (unsigned)nb;
+                        fc += nc != 0;
+                        for (j = 0; j < nc; j++)
+                            out_c += !(C_MAJ.chord >> (cn[j] % 12) & 1u);
+                        for (j = 0; j < nb; j++) {
+                            int in = (C_DIATONIC | C_MAJ.chord) >> (bn[j] % 12) & 1u;
+                            last = bn[j];
+                            if (!in)
+                                out_b++, late += k + st->steps_per_beat < st->steps;
+                        }
+                    }
+                    CHECK("fill: the bass plays a figure", fb > 0, 1);
+                    CHECK("fill: the chords play a figure", fc > 0, 1);
+                    CHECK("fill: the bass's is not its pattern", differ_b > 0, 1);
+                    CHECK("fill: the chords' is not their rhythm", differ_c > 0, 1);
+                    CHECK("fill: the chords are the chord", (int)out_c, 0);
+                    if (CHR[ch] == ACC_CHROMA_OFF)
+                        CHECK("fill: the bass is in the harmony", (int)out_b, 0);
+                    CHECK("fill: a chromatic note is the bass's last only", out_b <= 1u && late == 0u, 1);
+                    if (out_b)                               /* .. and a semitone from the next bar's bottom note (G) */
+                        CHECK("fill: and leads by a semitone to the next bottom note", (last + 1) % 12 == 7 || (last + 11) % 12 == 7, 1);
+                    CHECK("fill: the figures are over at the bar line", a.fill == 1 || a.fill == 0, 1);
+                    /* the next bar: the patterns again, hit for hit */
+                    for (k = 0; k < st->steps; k++) {
+                        int j, nb = 0, nc = 0, pb = 0, pc = 0;
+                        nlog = 0;
+                        acc_step(&a);
+                        for (j = 0; j < nlog; j++) {
+                            nb += log_[j].on && log_[j].part == ACC_PART_BASS;
+                            nc += log_[j].on && log_[j].part == ACC_PART_CHORD;
+                        }
+                        nlog = 0;
+                        acc_step(&p);
+                        for (j = 0; j < nlog; j++) {
+                            pb += log_[j].on && log_[j].part == ACC_PART_BASS;
+                            pc += log_[j].on && log_[j].part == ACC_PART_CHORD;
+                        }
+                        back += nb != pb || nc != pc;
+                    }
+                    CHECK("fill: the patterns are back on the next bar, hit for hit", (int)back, 0);
+                    CHECK("fill: and nothing of it is left", a.lfill[0] == 0 && a.lfill[1] == 0 && a.fill == 0, 1);
+                }
+            }
+        }
+        /* the run arrives: BASIC's bass figure "20001111" runs up to the next bar's bottom note. C major going to G:
+         * the bottom note, then C D E F under G (four scale steps arriving a step below) */
+        acc_init(&a, &BASIC, emit, 0);
+        a.bass_lo = 36;
+        acc_set_harmony(&a, &C_MAJ, &G_MAJ);
+        acc_fill(&a);
+        nlog = 0;
+        for (k = 0; k < 8u; k++)
+            acc_step(&a);
+        CHECK("fill run: the bottom note first", bass_on_at(0), 36);
+        CHECK("fill run: four steps under the next bottom note", bass_on_at(1) % 12, 0);
+        CHECK("fill run: then up the scale", bass_on_at(2) % 12, 2);
+        CHECK("fill run: and up", bass_on_at(3) % 12, 4);
+        CHECK("fill run: to a step under it", bass_on_at(4) % 12, 5);
+        CHECK("fill run: rising", bass_on_at(1) < bass_on_at(2) && bass_on_at(2) < bass_on_at(3) && bass_on_at(3) < bass_on_at(4), 1);
+        CHECK("fill: the chords rested, then pushed once", on_at(ACC_PART_CHORD, 0) >= 0, 1);
+        /* a line and a rhythm the player chose give way to the fill too, and come back */
+        acc_init(&a, &SIXTEEN, emit, 0);
+        CHECK("fill: a style with no fill has none for the bass", (acc_fill(&a), a.lfill[0]), 0);
+        acc_init(&a, &BASIC, emit, 0);
+        a.bass = &WALK;
+        a.chord_pat = &PAT8;
+        a.bass_lo = 36;
+        acc_set_harmony(&a, &C_MAJ, 0);
+        for (k = 0; k < 8u; k++)
+            acc_step(&a);
+        acc_fill(&a);
+        nlog = 0;
+        for (k = 0; k < 8u; k++)
+            acc_step(&a);
+        for (k = 0, ch = 0; (int)k < nlog; k++)
+            ch += log_[k].on && log_[k].part == ACC_PART_BASS;
+        CHECK("fill: a walking bass gives way to the figure's five notes", (int)ch, 5);
+        for (k = 0, ch = 0; (int)k < nlog; k++)
+            ch += log_[k].on && log_[k].part == ACC_PART_CHORD && log_[k].note == on_at(ACC_PART_CHORD, 0);
+        CHECK("fill: the chosen chord rhythm gives way to the figure's one push", (int)ch, 1);
+        nlog = 0;
+        for (k = 0; k < 8u; k++)
+            acc_step(&a);
+        for (k = 0, ch = 0; (int)k < nlog; k++)
+            ch += log_[k].on && log_[k].part == ACC_PART_BASS;
+        CHECK("fill: and the walk is back, a note a beat", (int)ch, 4);
+        /* on another grid and in a bar of another length: the figure ends with its layer's bar */
+        acc_init(&a, &BASIC, emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        acc_set_bar(&a, ACC_L_ALL, 6);
+        acc_fill(&a);
+        for (k = 0; k < 3u; k++)
+            acc_step_group(&a, ACC_L_ALL, 2);
+        CHECK("fill: in a short bar on a coarser grid, over at the bar line", (acc_step(&a), a.lfill[0] == 0 && a.lfill[1] == 0), 1);
     }
 
     printf(fails ? "accomp: %d check(s) failed\n" : "accomp: all checks passed\n", fails);
