@@ -69,6 +69,11 @@ def script():
     # a chord whose name has a flat in it, as the host sends it ("G13b9"), over an octatonic scale
     add(midi(snstate.encode(OCTATONIC, 1, G13B9, 7, 120, "G13b9", "LA Laptop Orchestra")), "wait 300",
         "shot harmony_name.png", state())
+    # a scale with a quarter tone: D flat diatonic with its A flat a quarter tone flat, F sharp M9 over it
+    add(midi(snstate.encode(snstate.mask_of([0, 1, 3, 5, 6, 8, 10]), 1, snstate.mask_of([1, 5, 6, 8, 10]), 6, 120, "M9",
+                            "LA Laptop Orchestra", tuning=[0] * 8 + [-500] + [0] * 3,
+                            scale_name="diatonic (A\u266d \u00bd\u266d)")),
+        "wait 100", "key 15 down", "wait 200", "shot harmony_bent.png", "key 15 up", "wait 60", state())
     # the home screen, on its second entry
     add("tap HOME", "wait 200", spin("SELECT", 1), "wait 1800", "shot home.png", spin("SELECT", -1), "tap HOME", "wait 200")
     # the ensembles a bridge offers (it answers when SEL asks)

@@ -10,6 +10,8 @@ app/build/host/test_accomp
 # which letters of a name are drawn as a flat or a sharp
 cc -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_names app/tests/test_names.c
 app/build/host/test_names
+# the 12-key rule that puts a scale with quarter tones on twelve keys, and the encoding of bent keys
+python3 tools/test_twelvekey.py
 # the player's filter, by itself
 cc -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_filter app/filter.c app/tests/test_filter.c -lm
 app/build/host/test_filter

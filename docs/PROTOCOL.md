@@ -35,12 +35,47 @@ writes ♭ and ♯ that way (`snstate.ascii_name`). The FM-1 draws them as the s
 
 Example: A acoustic, D F A C, 96 BPM is `tools/snstate.py sim a_acoustic 2,5,9,0 --bpm 96`.
 
+## Bent keys: quarter tones and other tunings
+
+A scale with pitches between the keys still sits on twelve keys. The host puts it through Scale Navigator's 12-key
+rule (`tools/twelvekey.py`, a port of `twelveKeyProjection` in strudel-scalenav and harmony-core, checked against
+harmony-core's vectors): a pitch on the grid keeps its key, every other pitch takes a key the scale leaves free, and
+that key is retuned by the difference. The eight values then describe the keys as always, and these say how far
+each key is bent. They go before the eight values of the same state:
+
+| CC | Value |
+|---|---|
+| 20–43 | key k's tuning (k = 0 for C to 11 for B): CC 20+2k the high 7 bits and CC 21+2k the low 7 bits of 8192 + the tuning in tenths of a cent. A quarter tone flat is 7692 (`3C 0C`), none is 8192 (`40 00`) |
+| 44 | optional, repeated: one character of the scale's name as the host has it (ASCII 32–126, up to 20), in order |
+| 45 | the XOR of every value sent in 20–44 for this state, low 7 bits |
+
+- The twelve tunings are sent whole or not at all: all twelve when some key is bent, none when every key is plain.
+  A state that arrives with no tuning puts every key back.
+- The scale's name is sent when the scale is the host's own (a key is bent, or it is not one of the 57).
+- The commit (110) is unchanged and does not count these values, so a firmware from before them takes the same
+  state on its twelve plain keys. A firmware that knows them refuses the whole state if 45 is missing or wrong,
+  or if only some of the twelve tunings came.
+- The chord is sent as keys too. A host sends a bent state's chord in twelve-key terms (F sharp M9 beside a scale
+  whose A flat is a quarter tone flat), so the sender first moves each chord pitch and the root to the scale's bent
+  pitch within a quarter tone of it (`fitToScale`), then names the key that pitch sits on.
+- A pitch with no key (more pitches than free keys) is left out; the bridge says so in its log.
+
+On the FM-1 a key's tuning holds in every octave and for every part: the keys, notes arriving over MIDI, the
+arpeggiator, and the accompaniment's bass and chords. A note that is held while its key's tuning changes moves to
+the new pitch over a few milliseconds. While any key is bent the accompaniment's bass uses no chromatic approach
+notes, since one would be a plain twelve-tone note among bent ones. Notes sent on to MIDI out are plain note
+numbers: the tuning does not travel with them.
+
+In a name a quarter tone flat is written `<` and a quarter tone sharp `>` (`snstate.ascii_name` turns the
+Dashboard's "A♭ ½♭" into `Ab<`), and the FM-1 draws them as the signs: the quarter flat as a flat turned round.
+A bent key is named as the Dashboard names its pitch, from the note above it: 6.5 is G and a quarter flat, 7.5 is
+A flat and a quarter flat.
+
 ## Not carried yet
 
-- Scale names and ids (the FM-1 names the 7 scale classes itself from the pitches and the root; octatonic,
-  hexatonic, and whole tone have no root and show their first two pitch classes).
+- Scale ids (the FM-1 names the 7 scale classes itself from the pitches and the root; octatonic, hexatonic, and
+  whole tone have no root and show their first two pitch classes).
 - Chord voicings.
-- Quarter tones and other tunings: the 12-key rule's per-key offsets.
 - Beat phase: the tempo is a number, the FM-1's beat light is not in time with the host.
 
 ## Choosing an ensemble

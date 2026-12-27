@@ -3122,7 +3122,7 @@ static void draw(void)
                 ty -= 10;
             if (name_w(l1) <= bw - 8 && name_w(l2) <= bw - 8) {
                 name_draw(cx - name_w(l1) / 2, ty + 20, 0, l1, NM_WORD, C_BLACK);
-                name_draw(cx - name_w(l2) / 2, ty + 31, 0, l2, NM_WORD, C_BLACK);
+                name_draw(cx - name_w(l2) / 2, ty + 33, 0, l2, NM_WORD, C_BLACK);
                 named_scale = 1;
             }
         }

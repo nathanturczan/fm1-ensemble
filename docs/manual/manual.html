@@ -186,6 +186,23 @@ octatonic scale, which has no root letter.</figcaption></figure>
 <p>In CORRECTIVE and FILTER the keys that play themselves glow, the keys of the chord glow brighter, and a key that
 would be silent stays dark. In the two STACK modes every lit key is a note of the set, and the brighter ones are its
 roots. A key you are holding is fully lit.</p>
+<h3>Quarter tones</h3>
+<div class="with-screen">
+<div>
+<p>A host's scale can hold pitches between the keys: a quarter tone, or any other tuning. It still sits on twelve
+keys. Each such pitch takes a key the scale leaves free, and that key is bent to it, in every octave, for your keys,
+the arpeggiator, and the accompaniment alike. Nothing changes in how you play: the four modes work on the keys as
+before, and a key that is bent simply sounds where the scale puts it. If the harmony changes while you hold a note
+and only the tuning of its key moves, the note slides to the new pitch.</p>
+<p>A bent key is named from the note above its pitch with the quarter-flat sign, a flat turned round, as the
+Dashboard names it: the pitch between G and A flat is A flat, quarter flat. The scale's badge shows the host's own
+name for the scale. Chords arrive from the host in twelve-key terms, so each chord note that lies within a quarter
+tone of a bent scale pitch takes that pitch. While keys are bent the accompaniment's bass leaves out its chromatic
+approach notes. Notes passed on to MIDI out are plain note numbers and do not carry the tuning.</p>
+</div>
+<figure><img src="../img/harmony_bent.png" alt="D flat diatonic with its A flat a quarter tone flat"><figcaption>D<span class="acc">♭</span> diatonic
+with its A<span class="acc">♭</span> a quarter tone flat, the bent key held.</figcaption></figure>
+</div>
 <h3>The octave, and MIDI</h3>
 <p><b class="k">OCT−</b> and <b class="k">OCT+</b> move the keys two octaves either way. Notes arriving over MIDI go
 through the same mapping as the keys, are sounded, and are passed on to USB and Bluetooth, so a larger keyboard
@@ -614,6 +631,8 @@ keeps settings only. <span class="via">#30</span></td></tr>
 <tr><th>Effects</th><td>There are none beyond the filter and its drive. <span class="via">#30</span></td></tr>
 <tr><th>A sequencer and pattern editors</th><td>The white keys' 01 to 16, SEQ, and REC are printed for them.
 <span class="via">#33</span></td></tr>
+<tr><th>Tuning on MIDI out</th><td>Quarter tones sound on the FM-1 itself; the notes it passes on to other
+instruments are plain. <span class="via">#40</span></td></tr>
 <tr><th>Melody maker</th><td>Listed on the home screen. <span class="via">#35</span></td></tr>
 <tr><th>Filters for the accompaniment</th><td>The filter is over your own part only. <span class="via">#37</span></td></tr>
 <tr><th>A conductor without a computer</th><td>The bridge runs on a computer; a phone cannot lead yet.

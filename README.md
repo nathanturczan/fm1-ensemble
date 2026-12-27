@@ -77,6 +77,9 @@ switch-on (it then plays in C diatonic). The message itself is MIDI on channel 1
   length in beats, over everything or over the drums, the drums and chords, or the bass alone.
 - **Everything else.** HOME, from the harmony view, lists every place: the sounds by name, the drums (eleven, each
   with its tune, decay, tone, and snap), and the settings.
+- **Quarter tones.** A host's scale with pitches between the keys sits on its twelve keys with those keys bent, for
+  the keys, the arp, and the accompaniment; the screen names them with the quarter-flat sign
+  ([the message](docs/PROTOCOL.md#bent-keys-quarter-tones-and-other-tunings)).
 - **Starting over.** RESET EVERYTHING is the last row of the settings (GLO): K1 to YES, then SEL. HOME held while
   switching on does the same.
 
