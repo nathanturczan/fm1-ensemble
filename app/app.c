@@ -273,12 +273,20 @@ typedef struct {
     uint8_t acc_pfeel;                   /* how a polyrhythm is made: PF_* (PLAY held, PRESET) */
     int8_t transpose;                    /* -12 .. +12 semitones on what the player's part sounds (OCT held, ALGORITHM) */
     uint8_t arp_mode;                    /* the arp's pattern: ARP_* (ARP held, K3) */
+    uint8_t acc_change;                  /* when the accompaniment takes a new harmony: 0 on the next step (as it was
+                                          * before this was a setting), else CH_* + 1 (the settings' CHANGE ON) */
 } settings_t;
 #define METER_LO 2u
 #define METER_HI 9u
 #define TRANSPOSE_MAX 12
 enum { ARP_UP, ARP_DOWN, ARP_UPDOWN, ARP_UPDOWN_ENDS, ARP_RANDOM, ARP_PLAYED, ARP_NMODE };
+/* When the accompaniment takes a new harmony (issue #51), soonest first. NOW: in the block of audio it arrives in.
+ * 32ND: half a step of the style's grid on (a thirty-second where the steps are sixteenths), or on the step if that
+ * comes first. STEP, BEAT, BAR: on the grid's next. The keys and the arp always take it at once. */
+enum { CH_NOW, CH_32ND, CH_STEP, CH_BEAT, CH_BAR, CH_N };
+#define CH_GUARD 1024u                   /* frames (23 ms): NOW and 32ND strike nothing this near a step either side */
 static settings_t set;
+static uint32_t chg_mode(void) { return set.acc_change ? (uint32_t)(set.acc_change - 1u) % CH_N : CH_STEP; }
 static uint8_t set_dirty;
 static uint32_t set_dirty_at;
 static volatile uint32_t map_seq;        /* source or correction changed: sounding notes are mapped again */
@@ -903,6 +911,14 @@ static uint8_t acc_fill_done;
 static volatile uint8_t dr_aud, dr_aud_seq;   /* main loop: a drum to be heard (its page) */
 static uint8_t dr_aud_done;
 static uint32_t acc_lsteps[3];           /* each layer's steps (the tests) */
+static uint32_t acc_since[2];            /* frames since the bass's and the chords' last step (CHANGE ON's guard) */
+static uint32_t chg_wait, chg_blocks, chg_takes, chg_off;   /* a harmony waiting: the blocks it has waited; and of the
+                                          * last taken: the blocks it waited, how many were taken, and whether the
+                                          * last was taken between steps (the tests) */
+static uint8_t chg_took;                 /* this block: a harmony was taken between steps (2: being taken now) */
+static uint32_t chg_struck;              /* chord notes struck between steps (the tests) */
+static uint32_t acc_at, acc_on_at[2], acc_flam;   /* frames of audio; each part's last strike; strikes of one part
+                                          * under CH_GUARD apart in different blocks (the tests) */
 static uint32_t acc_hs_seq, acc_steps;
 /* (the tests) styles taken while it played, and the beat of the bar the last was taken on; whether the first step
  * after it sounded in the same block of audio; the clock's starts, its beats since the last, and those that did not
@@ -936,6 +952,14 @@ static void acc_emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_
     if (on && part == ACC_PART_CHORD && acc.lfill[1] == 1)
         fill_chord_n++;
 #endif
+    if (on && chg_took == 2u && part == ACC_PART_CHORD)
+        chg_struck++;
+    if (on) {                            /* (the tests: no part is struck twice inside CH_GUARD) */
+        uint32_t w = part == ACC_PART_BASS ? 0u : 1u;
+        if (acc_on_at[w] && acc_at != acc_on_at[w] && acc_at - acc_on_at[w] < CH_GUARD)
+            acc_flam++;
+        acc_on_at[w] = acc_at ? acc_at : 1u;
+    }
     if (on && part == ACC_PART_BASS) {
         acc_bass_ons++;
         if (note < acc_bass_min)
@@ -1015,11 +1039,12 @@ static int acc_ready(void)               /* audio interrupt */
             acc_set_style(&acc, &ACC_STYLES[style]);
         acc.chord_lo = 55;
         acc.chord_hi = 79;
-        acc.change = ACC_CHANGE_NOW;     /* a new harmony on the next step (a sixteenth in most styles), not the next beat */
         acc_style_now = (uint8_t)style;
         acc_harmony();
     }
     acc.chord_pat = &ACC_CHORD_PATS[acc_pat_want % ACC_NCHORD_PATS];
+    acc.change = (uint8_t)(chg_mode() == CH_BEAT ? ACC_CHANGE_BEAT : chg_mode() == CH_BAR ? ACC_CHANGE_BAR
+                           : ACC_CHANGE_STEP);   /* (NOW and 32ND: sooner than the step where they can, chg_take) */
     if (acc.bass != bass) {
         acc.bass = bass;
         acc.walk_dirty = 1;
@@ -1061,6 +1086,48 @@ static int acc_ready(void)               /* audio interrupt */
     return (int)start;
 }
 
+/* CHANGE ON at NOW or 32ND (issue #51): a harmony waiting is taken between steps, and what a step would strike
+ * again is struck then (accomp.h, acc_take_harmony). So that nothing sounds twice inside an instant: it is not
+ * taken until CH_GUARD frames after the bass's and the chords' last steps, and a layer whose own next step is
+ * nearer than CH_GUARD is not struck now (that step strikes it, or plays its written hit, once); with every layer's
+ * next step that near, the step takes the harmony as STEP does. */
+
+static void chg_stepped(uint32_t layers) /* audio interrupt */
+{
+    if (layers & ACC_L_BASS)
+        acc_since[0] = 0;
+    if (layers & ACC_L_CHORD)
+        acc_since[1] = 0;
+}
+
+/* the layer's next step is CH_GUARD frames away or more: by the clock it goes by (per: a step in its ticks), and
+ * for a layer on a polyrhythm's grid by the bar line too, where that grid is set again and its first step sounds */
+static int chg_far(uint32_t l, uint32_t bpm, uint32_t per, uint32_t bar)
+{
+    const uint64_t g = (uint64_t)CH_GUARD * bpm * CLK_PPQ;
+    if (poly_layers() >> l & 1u) {
+        if (poly.acc + g * poly.n >= (uint64_t)CLK_FULL * poly.m * (1u + (per - poly.tick % per) % per))
+            return 0;
+        return clk.acc + g < (uint64_t)CLK_FULL * (1u + (bar - clk.tick % bar) % bar);
+    }
+    return clk.acc + g < (uint64_t)CLK_FULL * (1u + (per - clk.tick % per) % per);
+}
+
+static void chg_take(uint32_t bpm, uint32_t per, uint32_t bar)   /* audio interrupt */
+{
+    uint32_t strike = 0, l;
+    if (!acc_running || !acc.has_pending || !per || !bar || acc_since[0] < CH_GUARD || acc_since[1] < CH_GUARD)
+        return;
+    for (l = 0; l < 2u; l++)
+        if (chg_far(l, bpm, per, bar))
+            strike |= 1u << l;
+    if (!strike)
+        return;
+    chg_took = 2;                        /* (2: in the call) */
+    acc_take_harmony(&acc, strike);
+    chg_took = 1;
+}
+
 /* A tick of the beat clock, or of its count at the ratio, for the layers that go by it: 1 when a step sounded. */
 static int acc_tick(uint32_t t, uint32_t layers)   /* audio interrupt */
 {
@@ -1068,6 +1135,7 @@ static int acc_tick(uint32_t t, uint32_t layers)   /* audio interrupt */
         return 0;
     acc_step_layers(&acc, layers);
     style_stepped();
+    chg_stepped(layers);
     if (layers & ACC_L_BASS)
         acc_steps++;
     acc_lsteps[0] += layers & ACC_L_BASS ? 1u : 0u;
@@ -1093,6 +1161,7 @@ static void acc_regrid_step(uint32_t j)  /* audio interrupt */
         rg_down += j != 0u;              /* the bar's first step is the new grid's first */
     acc_step_group(&acc, layers, c);
     style_stepped();
+    chg_stepped(layers);
     rg_next = (uint8_t)(rg_next + c);
     rg_steps++;
     if (layers & ACC_L_BASS)
@@ -1123,6 +1192,7 @@ static void acc_even_step(uint32_t s)    /* audio interrupt */
 #endif
     acc_poly_step(&acc, layers, s, n, m, bar);
     style_stepped();
+    chg_stepped(layers);
     rg_steps++;
     rg_cnt++;
     if (layers & ACC_L_BASS)
@@ -1176,6 +1246,11 @@ static void beat_run(uint32_t n)         /* audio interrupt */
 {
     uint32_t t, bpm = hs_bpm10 ? hs_bpm10 : 1200u, fb = n, fp = n, bar, per;
     int start = acc_ready(), arp = arp_ready();
+    const uint32_t takes0 = acc.takes;
+    acc_at += n;
+    acc_since[0] = acc_since[0] > 0x7FFFFFFFu ? acc_since[0] : acc_since[0] + n;
+    acc_since[1] = acc_since[1] > 0x7FFFFFFFu ? acc_since[1] : acc_since[1] + n;
+    chg_took = 0;
     if (start || (arp && !acc_running)) {
         clk_start(&clk);
         clk_starts++;
@@ -1264,6 +1339,8 @@ static void beat_run(uint32_t n)         /* audio interrupt */
             if (poly_layers() != ACC_L_ALL)
                 arp_tick(t, stepped);
         }
+        if (chg_mode() == CH_32ND && per > 1u && t % per == per / 2u && !(poly_layers() & ACC_L_CHORD))
+            chg_take(bpm, per, bar);     /* half a step on, by the clock the chords go by */
     }
     while (clk_rate_advance(&poly, fp, bpm, &t)) {
         fp = 0;
@@ -1281,12 +1358,22 @@ static void beat_run(uint32_t n)         /* audio interrupt */
             else
                 acc_even_step(t / per);
         }
+        if (chg_mode() == CH_32ND && per > 1u && t % per == per / 2u && (poly_layers() & ACC_L_CHORD))
+            chg_take(bpm, per, bar);
         if (poly_layers() != ACC_L_ALL)      /* (narrower: the arp and PLAY's light stay on the plain beat) */
             continue;
         if (t % CLK_PPQ == 0)
             clk_beat_at = plat_ms();
         arp_tick(t, acc_running && t % per == 0);
     }
+    if (chg_mode() == CH_NOW)
+        chg_take(bpm, per, bar);
+    if (acc.takes != takes0) {
+        chg_takes += acc.takes - takes0;
+        chg_blocks = chg_wait;
+        chg_off = chg_took;
+    }
+    chg_wait = acc_running && acc.has_pending ? chg_wait + 1u : 0u;
 }
 
 static void midi_in(void)                /* audio interrupt */
@@ -1418,6 +1505,7 @@ static void settings_defaults(void)
     set.arp_rate = 2;
     set.arp_oct = 1;
     set.arp_mode = 0;
+    set.acc_change = 0;
     set.transpose = 0;
     set.mono = 0;
     set.glide = 0;
@@ -1513,12 +1601,21 @@ void app_init(void)
         set.acc_pfeel = PF_EVEN;
     /* .. and as kept before the transpose and the arp's pattern (release 0.4.0's record ends before them): the rest
      * is kept, with no transpose and the arp going up */
-    if (n >= (int)__builtin_offsetof(settings_t, transpose) && n < (int)sizeof set && set.magic == SET_MAGIC) {
-        n = (int)sizeof set;
+    if (n >= (int)__builtin_offsetof(settings_t, transpose) && n < (int)__builtin_offsetof(settings_t, acc_change)
+        && set.magic == SET_MAGIC) {
+        n = (int)__builtin_offsetof(settings_t, acc_change);
         set.transpose = 0;
         set.arp_mode = 0;
         set_dirty = 1;
     }
+    /* .. and before the accompaniment's CHANGE ON: the next step, as it was */
+    if (n >= (int)__builtin_offsetof(settings_t, acc_change) && n < (int)sizeof set && set.magic == SET_MAGIC) {
+        n = (int)sizeof set;
+        set.acc_change = 0;
+        set_dirty = 1;
+    }
+    if (set.acc_change > CH_N)
+        set.acc_change = 0;
     if (set.transpose < -TRANSPOSE_MAX || set.transpose > TRANSPOSE_MAX)
         set.transpose = 0;
     if (set.arp_mode >= ARP_NMODE)
@@ -2325,9 +2422,10 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"LFO", "LFO", PG_LFO},
     {"FILTER", "FX", PG_FILTER},         /* (FX for now: the printed word is the effects', issue #30) */
 };
-enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_ARP_MODE, ST_RESET, ST_N };
+enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_ARP_MODE, ST_CHANGE, ST_RESET, ST_N };
 static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "ARP RATE", "ARP OCTAVES",
-                                         "ARP PATTERN", "RESET EVERYTHING"};
+                                         "ARP PATTERN", "CHANGE ON", "RESET EVERYTHING"};
+static const char *const CH_NAME[CH_N] = {"NOW", "32ND", "STEP", "BEAT", "BAR"};
 static const char *const BOCT_NAME[ACC_NBOCT] = {"LOW", "MIDDLE", "HIGH", "HIGHEST"};   /* the bass's octave, as drawn and said */
 static const char *const ARP_RATE_NAME[4] = {"1/4", "1/8", "1/16", "1/32"};
 
@@ -2409,6 +2507,8 @@ static void setup_text(uint32_t row, char *t)   /* 8 bytes: a setting's value as
         int_text(set.arp_oct, t);
     else if (row == ST_ARP_MODE)
         text_cat(t, ARP_MODE_NAME[set.arp_mode % ARP_NMODE]);
+    else if (row == ST_CHANGE)
+        text_cat(t, CH_NAME[chg_mode()]);
     else
         text_cat(t, ui.reset_arm ? "YES" : "NO");
 }
@@ -2473,6 +2573,8 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
         set.arp_oct = (uint8_t)clamp((int32_t)set.arp_oct + (e > 0 ? 1 : -1), 1, 3);
     } else if (row == ST_ARP_MODE) {
         set.arp_mode = (uint8_t)clamp((int32_t)set.arp_mode + (e > 0 ? 1 : -1), 0, (int32_t)ARP_NMODE - 1);
+    } else if (row == ST_CHANGE) {
+        set.acc_change = (uint8_t)(clamp((int32_t)chg_mode() + (e > 0 ? 1 : -1), 0, (int32_t)CH_N - 1) + 1);
     }
     changed();
     setup_text(row, t);
@@ -3361,9 +3463,9 @@ static void draw(void)
         uint32_t r;
         char v[8];
         for (r = 0; r < ST_N; r++) {
-            int32_t y = 2 + (int32_t)r * 12; /* (eight rows above the firmware's line) */
+            int32_t y = 1 + (int32_t)r * 11; /* (nine rows above the firmware's line) */
             if (r == ui.setrow)
-                cv_rect(4, y + 1, 232, 12, C_WHITE);
+                cv_rect(4, y + 1, 232, 11, C_WHITE);
             cv_text(10, y, &FONT_XS, ST_NAME[r], r == ui.setrow ? C_BLACK : C_GRAY);
             setup_text(r, v);
             cv_text(150, y, &FONT_XS, v, r == ui.setrow ? C_BLACK : C_WHITE);
@@ -4124,6 +4226,20 @@ int app_expect(const char *what, int *got)
         *got = ui.arp_latch;
     else if (!strcmp(what, "transpose"))
         *got = set.transpose;
+    else if (!strcmp(what, "change"))    /* CHANGE ON: CH_* */
+        *got = (int)chg_mode();
+    else if (!strcmp(what, "chgsince"))  /* milliseconds since the chords' last step */
+        *got = (int)(acc_since[1] / 44u);
+    else if (!strcmp(what, "chgtakes"))  /* harmonies the accompaniment took while it played, since asked last */
+        *got = (int)chg_takes, chg_takes = 0;
+    else if (!strcmp(what, "chgblocks")) /* the blocks of audio the last waited: 0 taken in the block it arrived in */
+        *got = (int)chg_blocks;
+    else if (!strcmp(what, "chgstruck")) /* chord notes struck between steps, since asked last */
+        *got = (int)chg_struck, chg_struck = 0;
+    else if (!strcmp(what, "chgoff"))    /* the last was taken between steps */
+        *got = (int)chg_off;
+    else if (!strcmp(what, "accflam"))   /* strikes of one part under CH_GUARD frames apart, since asked last */
+        *got = (int)acc_flam, acc_flam = 0;
     else if (!strcmp(what, "arpmode"))
         *got = set.arp_mode;
     else if (!strcmp(what, "arpat"))     /* the place of the arp's list last played */

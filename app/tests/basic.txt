@@ -1846,7 +1846,7 @@ wait 60
 expect mono 0
 turn SELECT 8
 wait 30
-expect setrow 7
+expect setrow 8
 shot settings.png
 tap GLO
 wait 60
@@ -2326,9 +2326,9 @@ wait 60
 expect page 9
 spin SELECT 4
 wait 40
-spin SELECT 3
+spin SELECT 4
 wait 40
-expect setrow 7
+expect setrow 8
 expect resetarm 0
 spin K1 1
 wait 40
@@ -2377,9 +2377,9 @@ tap GLO
 wait 60
 spin SELECT 4
 wait 40
-spin SELECT 3
+spin SELECT 4
 wait 40
-expect setrow 7
+expect setrow 8
 # SEL without YES: nothing
 tap SEL
 wait 100
@@ -2405,7 +2405,7 @@ expect page 0
 tap GLO
 wait 60
 expect resetarm 0
-expect setrow 7
+expect setrow 8
 expect octave 1
 expect ratio 6
 # YES and back to NO, then SEL: nothing

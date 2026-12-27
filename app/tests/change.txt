@@ -1,0 +1,1360 @@
+# CHANGE ON (issue #51): when the accompaniment takes a new harmony. A row of the settings: NOW, 32ND, STEP (as it
+# was, and what settings kept by an earlier firmware load as), BEAT, BAR. ROCK at 120: a step is a sixteenth, 125 ms;
+# a block of audio is 5.8 ms. chgsince: ms since the chords' last step. chgblocks: the blocks of audio the last
+# harmony waited (0: taken in the block it arrived in). chgoff: it was taken between steps. chgstruck: chord notes
+# struck between steps. accflam: a part struck twice under 23 ms apart, in different blocks (never).
+wait 700
+listen
+wait 40
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 60
+expect bpm10 1200
+expect change 2
+expect style 0
+tap PLAY
+wait 300
+expect accrun 1
+expect chgtakes 0
+expect accflam 0
+# STEP: in the middle of a step, taken on the next step, the chord struck there
+wait 69
+expect chgsince 34
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+expect chgsince 52
+wait 3
+expect chgtakes 0
+wait 110
+expect chgtakes 1
+expect chgoff 0
+expect chgstruck 0
+expect chgblocks 13
+# NOW, in the middle of a step: in the block it arrives in, the chord struck then and not again on the step
+tap GLO
+wait 60
+spin SELECT 4
+wait 40
+spin SELECT 3
+wait 40
+expect setrow 7
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+said CHANGE ON NOW
+tap HOME
+wait 60
+expect change 0
+wait 54
+expect chgsince 34
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+expect chgsince 52
+wait 3
+expect chgtakes 1
+expect chgoff 1
+expect chgblocks 0
+expect chgstruck 3
+wait 150
+expect chgtakes 0
+expect chgstruck 0
+expect accflam 0
+# .. arriving just after a step: taken 23 ms after that step, between steps
+wait 30
+expect chgsince 116
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+expect chgsince 5
+wait 40
+expect chgtakes 1
+expect chgoff 1
+expect chgblocks 3
+expect chgstruck 3
+expect accflam 0
+# .. arriving under 23 ms before a step: that step takes it, and strikes the chord once
+wait 48
+expect chgsince 93
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+expect chgsince 110
+wait 40
+expect chgtakes 1
+expect chgoff 0
+expect chgblocks 1
+expect chgstruck 0
+expect accflam 0
+# 32ND: early in a step, taken half a step on (62 ms after the step), between steps
+tap GLO
+wait 60
+expect setrow 7
+spin K1 1
+wait 40
+said CHANGE ON 32ND
+tap HOME
+wait 60
+expect change 1
+wait 33
+expect chgsince 5
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+expect chgsince 23
+wait 3
+expect chgtakes 0
+wait 60
+expect chgtakes 1
+expect chgoff 1
+expect chgblocks 6
+expect chgstruck 3
+expect accflam 0
+# .. after the half: on the step
+wait 93
+expect chgsince 58
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+expect chgsince 75
+wait 3
+expect chgtakes 0
+wait 60
+expect chgtakes 1
+expect chgoff 0
+expect chgstruck 0
+expect accflam 0
+# BEAT and BAR: on the grid (a beat is 86 blocks, a bar 344), the chord struck on it
+tap GLO
+wait 60
+expect setrow 7
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+said CHANGE ON BEAT
+tap HOME
+wait 60
+expect change 3
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+expect chgsince 11
+wait 520
+expect chgtakes 1
+expect chgoff 0
+expect chgblocks 18
+expect chordpos 8
+tap GLO
+wait 60
+expect setrow 7
+spin K1 1
+wait 40
+said CHANGE ON BAR
+tap HOME
+wait 60
+expect change 4
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 2020
+expect chgtakes 1
+expect chgoff 0
+expect chgblocks 129
+expect chgstruck 0
+expect accflam 0
+# NOW with changes arriving at every place in the step: each is taken, and nothing is struck twice in an instant
+tap GLO
+wait 60
+expect setrow 7
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+tap HOME
+wait 60
+expect change 0
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 137
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 151
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 163
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 119
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 173
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 131
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 149
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 127
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 157
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 143
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 167
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 139
+expect chgtakes 12
+expect chgstruck 24
+expect accflam 0
+# .. over a polyrhythm made EVEN, 5/4 over everything
+press PLAY
+wait 30
+turn K3 1
+turn K3 1
+wait 30
+release PLAY
+wait 2100
+expect rationow 7
+expect chgtakes 0
+expect chgstruck 0
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 137
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 151
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 163
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 119
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 173
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 131
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 149
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 127
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 157
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 143
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 167
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 139
+expect chgtakes 12
+expect chgstruck 27
+expect accflam 0
+expect rgoff 0
+# .. made SNAPPED
+press PLAY
+wait 30
+turn PRESET 1
+wait 30
+release PLAY
+wait 2100
+expect polyfeelnow 1
+expect chgtakes 0
+expect chgstruck 0
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 137
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 151
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 163
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 119
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 173
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 131
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 149
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 127
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 157
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 143
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 167
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 139
+expect chgtakes 12
+expect chgstruck 21
+expect accflam 0
+expect rglate 0
+expect rgshort 0
+# .. and with a bar of five beats, the polyrhythm off
+press PLAY
+wait 30
+turn PRESET -1
+turn K3 -1
+turn K3 -1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+wait 30
+release PLAY
+wait 2600
+expect meternow 5
+expect rationow 5
+expect chgtakes 0
+expect chgstruck 0
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 137
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 151
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 163
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 119
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 173
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 131
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 149
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 127
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 157
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 143
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 167
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 139
+expect chgtakes 12
+expect chgstruck 30
+expect accflam 0
+expect beatoff 0
+press PLAY
+wait 30
+turn SELECT -1
+turn SELECT -1
+turn SELECT -1
+turn SELECT -1
+wait 30
+release PLAY
+wait 2600
+expect meternow 0
+expect chgtakes 0
+expect chgstruck 0
+# 32ND with changes arriving at every place in the step: each is taken, and nothing is struck twice in an instant
+tap GLO
+wait 60
+expect setrow 7
+spin K1 1
+wait 40
+tap HOME
+wait 60
+expect change 1
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 137
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 151
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 163
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 119
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 173
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 131
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 149
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 127
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 157
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 143
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 167
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 139
+expect chgtakes 12
+expect chgstruck 15
+expect accflam 0
+# .. over a polyrhythm made EVEN, 5/4 over everything
+press PLAY
+wait 30
+turn K3 1
+turn K3 1
+wait 30
+release PLAY
+wait 2100
+expect rationow 7
+expect chgtakes 0
+expect chgstruck 0
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 137
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 151
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 163
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 119
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 173
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 131
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 149
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 127
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 157
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 143
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 167
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 139
+expect chgtakes 12
+expect chgstruck 21
+expect accflam 0
+expect rgoff 0
+# .. made SNAPPED
+press PLAY
+wait 30
+turn PRESET 1
+wait 30
+release PLAY
+wait 2100
+expect polyfeelnow 1
+expect chgtakes 0
+expect chgstruck 0
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 137
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 151
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 163
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 119
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 173
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 131
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 149
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 127
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 157
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 143
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 167
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 139
+expect chgtakes 12
+expect chgstruck 15
+expect accflam 0
+expect rglate 0
+expect rgshort 0
+# .. and with a bar of five beats, the polyrhythm off
+press PLAY
+wait 30
+turn PRESET -1
+turn K3 -1
+turn K3 -1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+wait 30
+release PLAY
+wait 2600
+expect meternow 5
+expect rationow 5
+expect chgtakes 0
+expect chgstruck 0
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 137
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 151
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 163
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 119
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 173
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 131
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 149
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 39
+wait 127
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 04
+midi BF 6B 09
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 05
+wait 157
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 3B
+wait 143
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 167
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 0B
+wait 139
+expect chgtakes 12
+expect chgstruck 18
+expect accflam 0
+expect beatoff 0
+press PLAY
+wait 30
+turn SELECT -1
+turn SELECT -1
+turn SELECT -1
+turn SELECT -1
+wait 30
+release PLAY
+wait 2600
+expect meternow 0
+expect chgtakes 0
+expect chgstruck 0
+# kept: still 32ND after the settings are kept and the power is cycled
+tap PLAY
+wait 100
+expect accrun 0
+tap SAVE
+wait 200
+reboot
+wait 300
+expect change 1
+# RESET EVERYTHING puts it back to STEP
+tap GLO
+wait 60
+spin SELECT 4
+wait 40
+spin SELECT 4
+wait 40
+expect setrow 8
+spin K1 1
+wait 40
+tap SEL
+wait 200
+expect change 2

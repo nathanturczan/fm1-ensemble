@@ -32,7 +32,8 @@ typedef struct {
 
 enum { ACC_REST, ACC_CHORD, ACC_SCALE, ACC_APPROACH, ACC_TARGET };   /* a note's role */
 enum { ACC_CHROMA_OFF, ACC_CHROMA_LIGHT, ACC_CHROMA_FULL };     /* how chromatic approach notes may be */
-enum { ACC_CHANGE_NOW, ACC_CHANGE_BEAT, ACC_CHANGE_BAR };       /* when a new harmony takes effect */
+enum { ACC_CHANGE_STEP, ACC_CHANGE_BEAT, ACC_CHANGE_BAR };      /* when a new harmony takes effect: on the next
+                                                                 * step, beat, or bar (sooner: acc_take_harmony) */
 enum { ACC_PART_BASS, ACC_PART_CHORD, ACC_PART_DRUM };          /* (a drum's note is the sound its row names) */
 enum { ACC_L_BASS = 1, ACC_L_CHORD = 2, ACC_L_DRUM = 4, ACC_L_ALL = 7 };   /* the layers (acc_step_layers) */
 enum { ACC_MOVE_MIXED, ACC_MOVE_CHORD, ACC_MOVE_SCALE };          /* what a contour's step up or down is (below) */
@@ -178,6 +179,7 @@ typedef struct {
     uint8_t bass_left;
     uint8_t restrike;                        /* a harmony took effect: bit 0 the bass note it let go, bit 1 the
                                               * chord held then, is to be sounded again on that layer's next step */
+    uint32_t takes;                          /* harmonies that have taken effect (the tests, and the caller's count) */
     uint8_t rs_left;                         /* .. the steps the bass note had left (0: to the next hit) */
     uint8_t chord_notes[ACC_MAX_CHORD], chord_n, chord_left;   /* the last voicing (the next leads from it) */
     uint8_t chord_on;                        /* bit i: chord_notes[i] is sounding */
@@ -213,6 +215,14 @@ unsigned acc_step_in(unsigned step, unsigned from_spb, unsigned to_spb);
  * let go is taken again as the new bottom note on the bass's next step. Where the pattern has a hit on that step it
  * is played as written, once. A chord that was not sounding waits for the pattern's next hit. */
 void acc_set_harmony(acc_t *a, const acc_harmony_t *h, const acc_harmony_t *next);
+/* The harmony waiting takes effect now, between steps (the caller's clock chooses the moment: at once, or half a
+ * step on). What no longer belongs is let go as on a step. For each layer in `strike` (ACC_L_BASS, ACC_L_CHORD) what
+ * a step would strike again is struck now: a chord that was held, as the new chord for the steps the old one had
+ * left; a bass note the new harmony let go, as its bottom note. A layer left out of `strike` is struck again on its
+ * own next step, as if the harmony had taken effect there, so the caller leaves out a layer whose next step is
+ * only an instant away and nothing sounds twice in that instant. A layer playing a fill-in's figure is left to its
+ * figure. Nothing waiting: nothing happens. */
+void acc_take_harmony(acc_t *a, unsigned strike);
 /* The bottom note (the inversion), as a note: the chord is voiced upward from that very note, so of two notes the
  * higher gives the higher chord, and the bass stands a->bottom_bass semitones from it (one octave under: it rises
  * with the note chosen too, with no wrap). A chord tone is remembered by its position above the root, so a new

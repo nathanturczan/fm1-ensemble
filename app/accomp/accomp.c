@@ -692,6 +692,49 @@ static const acc_fillpart_t *fill_part(acc_t *a, unsigned layer)   /* the layer'
     return fp;
 }
 
+void acc_take_harmony(acc_t *a, unsigned strike)
+{
+    acc_harmony_t now;
+    uint8_t i;
+    if (!a->has_pending)
+        return;
+    {
+        const acc_harmony_t was = a->now;
+        a->now = a->pending;
+        a->has_pending = 0;
+        a->takes++;
+        harmony_took(a, &was);
+    }
+    now = with_bottom(a, &a->now);
+    if ((a->restrike & 1u) && (strike & ACC_L_BASS) && a->lfill[0] != 1) {
+        const int note = clamp_note(bass_base(a, &now));
+        a->bass_note = a->last_bass = (int16_t)note;    /* (harmony_took let the old one go) */
+        a->bass_left = a->rs_left;       /* for what it had left: the steps still count it down */
+        a->emit(a->user, ACC_PART_BASS, (uint8_t)note, 90, 1);
+        a->restrike &= (uint8_t)~1u;
+    }
+    if ((a->restrike & 2u) && (strike & ACC_L_CHORD) && a->lfill[1] != 1) {
+        uint8_t v[ACC_MAX_CHORD];
+        const uint8_t left = a->chord_left;
+        int n, max = a->chord_voices > ACC_MAX_CHORD ? ACC_MAX_CHORD : a->chord_voices;
+        if (bottom_chosen(a, &a->now))
+            n = acc_voice_from(&now, a->bottom_note, v, max);
+        else
+            n = acc_voice_chord(&now, a->chord_notes, a->chord_n, v, max, a->chord_lo, a->chord_hi);
+        chord_off(a);
+        if (n > 0) {
+            a->chord_n = (uint8_t)n;
+            for (i = 0; i < a->chord_n; i++) {
+                a->chord_notes[i] = v[i];
+                a->chord_on |= (uint8_t)(1u << i);
+                a->emit(a->user, ACC_PART_CHORD, v[i], 80, 1);
+            }
+            a->chord_left = left;
+        }
+        a->restrike &= (uint8_t)~2u;
+    }
+}
+
 void acc_step_layers(acc_t *a, unsigned layers)
 {
     const acc_style_t *s = a->style;
@@ -708,11 +751,12 @@ void acc_step_layers(acc_t *a, unsigned layers)
     const uint32_t tick = a->cnt[0];
     if (!(layers & ACC_L_ALL))
         return;
-    if (a->has_pending && (a->change == ACC_CHANGE_NOW || a->pos[lead] == 0 ||
+    if (a->has_pending && (a->change == ACC_CHANGE_STEP || a->pos[lead] == 0 ||
                            (a->change == ACC_CHANGE_BEAT && a->pos[lead] % s->steps_per_beat == 0))) {
         const acc_harmony_t was = a->now;
         a->now = a->pending;
         a->has_pending = 0;
+        a->takes++;
         harmony_took(a, &was);
     }
     now = with_bottom(a, &a->now);

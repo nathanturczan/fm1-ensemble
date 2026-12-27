@@ -52,8 +52,10 @@ static const acc_harmony_t SCALE_ONLY = {C_DIATONIC, 2, 0, 0, ACC_NO_BASS};     
 typedef struct { uint8_t part, note, vel, on; } ev_t;
 static ev_t log_[8192];
 static int nlog;
+static int bal_[4];                       /* each part's notes begun less its notes ended, whatever the log holds */
 static void emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_t on)
 {
+    bal_[part & 3] += on ? 1 : -1;
     (void)user;
     if (nlog < 8192) {
         ev_t e = {part, note, vel, on};
@@ -180,7 +182,7 @@ int main(void)
      * chord (D) stays D */
     nlog = 0;
     acc_init(&a, &BASIC, emit, 0);
-    a.change = ACC_CHANGE_NOW;
+    a.change = ACC_CHANGE_STEP;
     acc_set_harmony(&a, &C_MAJ, 0);
     acc_step(&a);
     CHECK("no choice: C", bass_on_at(0), 36);
@@ -215,7 +217,7 @@ int main(void)
      * struck until the pattern's next hit */
     nlog = 0;
     acc_init(&a, &HELD, emit, 0);
-    a.change = ACC_CHANGE_NOW;
+    a.change = ACC_CHANGE_STEP;
     acc_set_harmony(&a, &C_MAJ, 0);
     acc_step(&a);
     CHECK("C held", held(ACC_PART_CHORD, -1), 3);
@@ -428,7 +430,7 @@ int main(void)
                 a.bass_lo = 48;
                 a.chord_lo = 55;
                 a.chord_hi = 79;
-                a.change = ACC_CHANGE_NOW;
+                a.change = ACC_CHANGE_STEP;
                 acc_set_harmony(&a, H[c], 0);
                 acc_step(&a);
                 acc_stop(&a);
@@ -454,7 +456,7 @@ int main(void)
         }
         nlog = 0;
         acc_init(&a, &HELD, emit, 0);
-        a.change = ACC_CHANGE_NOW;
+        a.change = ACC_CHANGE_STEP;
         acc_set_harmony(&a, &C_MAJ, 0);
         acc_step(&a);
         acc_set_bottom(&a, 64);              /* E4: the third */
@@ -549,7 +551,7 @@ int main(void)
         CHECK("four bars: started again at its head", bass_on_at(0), 36);
         CHECK("four bars: and its second note", bass_on_at(1), 40);
         /* the harmony changes in the middle: the next note is found in the new one, from the last sounded */
-        a.change = ACC_CHANGE_NOW;
+        a.change = ACC_CHANGE_STEP;
         acc_set_harmony(&a, &G_MAJ, 0);
         for (i = 0; i < 16; i++)
             acc_step(&a);
@@ -1600,7 +1602,7 @@ int main(void)
         unsigned i, j;
         int ons, offs;
         acc_init(&a, &HELD, emit, 0);                    /* one chord a bar, held to the next */
-        a.change = ACC_CHANGE_NOW;
+        a.change = ACC_CHANGE_STEP;
         a.bass = &LONG;
         acc_set_harmony(&a, &C_MAJ, 0);
         for (i = 0; i < 3; i++)
@@ -1658,7 +1660,7 @@ int main(void)
         CHECK("restrike: .. and the old one let go", offs, 1);
         /* a chord of four steps, changed after two: the new one lasts the two that were left */
         acc_init(&a, &LEN4, emit, 0);
-        a.change = ACC_CHANGE_NOW;
+        a.change = ACC_CHANGE_STEP;
         acc_set_harmony(&a, &C_MAJ, 0);
         for (i = 0; i < 2; i++)
             acc_step(&a);
@@ -1693,6 +1695,151 @@ int main(void)
         for (ons = 0, j = 0; j < (unsigned)nlog; j++)
             ons += log_[j].part == ACC_PART_CHORD && log_[j].on;
         CHECK("restrike: and the chord on the beat", ons, a.chord_n);
+    }
+
+    /* a harmony taken between steps (acc_take_harmony: CHANGE ON at NOW or 32ND): what a step would strike again is
+     * struck then, once, for the time that was left; a layer left out is struck on its own next step; a written hit
+     * on the next step is still played, once; nothing is left sounding */
+    {
+        static const acc_harmony_t D_MAJ = {0xAD6u, 2, 0x244u, 2, ACC_NO_BASS};
+        static const acc_style_t LEN4 = {"LEN4", 8, 2, &BASIC_BASS, "10000000", 4, ACC_CHROMA_OFF, {{0, 0}}, {{{0, 0}}},
+                                         {{0, 0, 0, 0}}};
+        static const acc_bass_t LONG = {"LONG", 2, "20000000", BASIC_ROLES, 1, 0, 0, 0};
+        acc_t a;
+        unsigned i, j, mode;
+        int ons, offs;
+#define CHORD_ONS() for (ons = 0, j = 0; j < (unsigned)nlog; j++) ons += log_[j].part == ACC_PART_CHORD && log_[j].on
+        acc_init(&a, &HELD, emit, 0);
+        bal_[ACC_PART_CHORD] = bal_[ACC_PART_BASS] = 0;
+        a.change = ACC_CHANGE_STEP;
+        a.bass = &LONG;
+        acc_set_harmony(&a, &C_MAJ, 0);
+        for (i = 0; i < 3; i++)
+            acc_step(&a);
+        nlog = 0;
+        acc_take_harmony(&a, ACC_L_ALL);                 /* nothing waiting */
+        CHECK("take: nothing waiting, nothing done", nlog, 0);
+        acc_set_harmony(&a, &G_MAJ, 0);
+        nlog = 0;
+        acc_take_harmony(&a, ACC_L_ALL);
+        CHECK("take: the harmony is in effect", a.has_pending == 0 && a.now.chord == G_MAJ.chord, 1);
+        CHECK("take: counted", a.takes > 0, 1);
+        for (ons = 0, j = 0; j < (unsigned)nlog; j++)
+            if (log_[j].part == ACC_PART_CHORD && log_[j].on) {
+                ons++;
+                CHECK("take: the new chord's notes", G_MAJ.chord >> (log_[j].note % 12) & 1, 1);
+            }
+        CHECK("take: the chord is struck at once", ons, a.chord_n);
+        CHECK("take: it has notes", ons > 0, 1);
+        for (j = 0; j < a.chord_n; j++)
+            CHECK("take: and they are sounding", a.chord_on >> j & 1, 1);
+        nlog = 0;
+        for (i = 0; i < 2; i++)
+            acc_step(&a);
+        CHORD_ONS();
+        CHECK("take: not struck again on the steps after", ons, 0);
+        CHECK("take: held to the next hit", a.chord_on != 0, 1);
+        /* a layer left out: let go now, struck on its next step */
+        acc_set_harmony(&a, &F_MAJ, 0);
+        nlog = 0;
+        acc_take_harmony(&a, 0);
+        CHORD_ONS();
+        CHECK("take, the chords left out: nothing struck now", ons, 0);
+        for (j = 0; j < a.chord_n; j++)
+            if (a.chord_on >> j & 1)
+                CHECK("take, the chords left out: what stays belongs", F_MAJ.chord >> (a.chord_notes[j] % 12) & 1, 1);
+        nlog = 0;
+        acc_step(&a);
+        CHORD_ONS();
+        CHECK("take, the chords left out: struck on their next step", ons, a.chord_n);
+        nlog = 0;
+        acc_step(&a);
+        CHORD_ONS();
+        CHECK("take, the chords left out: once", ons, 0);
+        /* the next step has a written hit: the chord taken now, and the hit as written, once each */
+        for (i = 0; a.pos[1] != 7 && i < 16; i++)
+            acc_step(&a);
+        acc_step(&a);                                    /* (step 7 sounded: the next is the bar's first, the hit) */
+        acc_set_harmony(&a, &C_MAJ, 0);
+        nlog = 0;
+        acc_take_harmony(&a, ACC_L_ALL);
+        CHORD_ONS();
+        CHECK("take before a written hit: struck now", ons, a.chord_n);
+        nlog = 0;
+        acc_step(&a);
+        CHORD_ONS();
+        CHECK("take before a written hit: the hit plays once", ons, a.chord_n);
+        /* the bass: a note the new harmony does not have is its bottom note at once, and once */
+        acc_step(&a);
+        CHECK("take: the bass holds C", a.bass_note % 12, 0);
+        acc_set_harmony(&a, &D_MAJ, 0);
+        nlog = 0;
+        acc_take_harmony(&a, ACC_L_ALL);
+        CHECK("take: the bass takes the new bottom note at once", a.bass_note % 12, 2);
+        for (ons = offs = 0, j = 0; j < (unsigned)nlog; j++)
+            if (log_[j].part == ACC_PART_BASS) {
+                ons += log_[j].on;
+                offs += !log_[j].on;
+            }
+        CHECK("take: the bass, one note begun", ons, 1);
+        CHECK("take: .. and the old one let go", offs, 1);
+        nlog = 0;
+        acc_step(&a);
+        for (ons = 0, j = 0; j < (unsigned)nlog; j++)
+            ons += log_[j].part == ACC_PART_BASS && log_[j].on;
+        CHECK("take: the bass is not begun again on the next step", ons, 0);
+        acc_stop(&a);
+        CHECK("take: nothing left sounding (chords)", bal_[ACC_PART_CHORD], 0);
+        CHECK("take: nothing left sounding (bass)", bal_[ACC_PART_BASS], 0);
+        /* a chord of four steps, changed between its second and third: the new one lasts the two that were left */
+        acc_init(&a, &LEN4, emit, 0);
+        bal_[ACC_PART_CHORD] = bal_[ACC_PART_BASS] = 0;
+        a.change = ACC_CHANGE_STEP;
+        acc_set_harmony(&a, &C_MAJ, 0);
+        for (i = 0; i < 2; i++)
+            acc_step(&a);
+        acc_set_harmony(&a, &F_MAJ, 0);
+        nlog = 0;
+        acc_take_harmony(&a, ACC_L_ALL);
+        CHORD_ONS();
+        CHECK("take: struck again", ons, a.chord_n);
+        acc_step(&a);                                    /* (step 2, which the old chord would have sounded through) */
+        acc_step(&a);
+        CHECK("take: still sounding on step 3", a.chord_on != 0, 1);
+        acc_step(&a);
+        CHECK("take: and over when the old chord would have been", a.chord_on, 0);
+        CHECK("take: with nothing left sounding", bal_[ACC_PART_CHORD], 0);
+        /* .. after it has ended: nothing until its hit */
+        acc_set_harmony(&a, &G_MAJ, 0);
+        nlog = 0;
+        acc_take_harmony(&a, ACC_L_ALL);
+        CHORD_ONS();
+        CHECK("take: a chord that had ended is not struck", ons, 0);
+        /* on the grid: STEP the next step, BEAT the next beat, BAR the next bar, the chord once each */
+        for (mode = ACC_CHANGE_STEP; mode <= ACC_CHANGE_BAR; mode++) {
+            const unsigned want = mode == ACC_CHANGE_STEP ? 1 : mode == ACC_CHANGE_BEAT ? 2 : 8;
+            unsigned at = 99, total = 0;
+            acc_init(&a, &HELD, emit, 0);                /* eight steps, two to a beat, one chord a bar */
+            bal_[ACC_PART_CHORD] = bal_[ACC_PART_BASS] = 0;
+            a.change = (uint8_t)mode;
+            acc_set_harmony(&a, &C_MAJ, 0);
+            acc_step(&a);                                /* step 0 */
+            acc_set_harmony(&a, &G_MAJ, 0);
+            for (i = 1; i <= 8; i++) {
+                nlog = 0;
+                acc_step(&a);
+                CHORD_ONS();
+                if (ons && at == 99)
+                    at = i;
+                total += (unsigned)ons;
+            }
+            CHECK("on the grid: the step the new chord sounds on", at, want);
+            CHECK("on the grid: struck once (and the bar's hit, where the bar is reached)", total,
+                  (unsigned)a.chord_n * (mode == ACC_CHANGE_BAR ? 1u : 2u));
+            acc_stop(&a);
+            CHECK("on the grid: nothing left sounding", bal_[ACC_PART_CHORD] | bal_[ACC_PART_BASS], 0);
+        }
+#undef CHORD_ONS
     }
 
     printf(fails ? "accomp: %d check(s) failed\n" : "accomp: all checks passed\n", fails);

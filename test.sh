@@ -16,3 +16,6 @@ python3 tools/test_twelvekey.py
 cc -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_filter app/filter.c app/tests/test_filter.c -lm
 app/build/host/test_filter
 app/build/host/ensemble_host app/tests/basic.txt app/build/host
+# when the accompaniment takes a new harmony (CHANGE ON), from a first start of its own
+rm -rf app/build/host/change && mkdir -p app/build/host/change
+app/build/host/ensemble_host app/tests/change.txt app/build/host/change

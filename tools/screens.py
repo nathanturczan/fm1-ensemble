@@ -111,7 +111,7 @@ def script():
     add(state(), home(5), spin("SELECT", 1), "wait 1800", "shot drums.png", spin("SELECT", -1), "wait 400", "tap HOME",
         "wait 200")
     add("tap GLO", "wait 1800", "shot settings.png")
-    add(*spin("SELECT", 7), "wait 60", *spin("K1", 1), "wait 1800", "shot settings_reset.png")
+    add(*spin("SELECT", 8), "wait 60", *spin("K1", 1), "wait 1800", "shot settings_reset.png")
     add(*spin("K1", -1), "wait 60", *spin("SELECT", -7), "tap HOME", "wait 200")
     # the accompaniment: its page while it plays
     add(state(), "tap SEQ", "wait 200", spin("SELECT", 5), "wait 200", "tap PLAY", "wait 2300", "shot accompaniment.png")
