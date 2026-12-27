@@ -257,8 +257,14 @@ MIDI are moved the same; the accompaniment is not. Press <b class="k">OCT−</b>
 put the octave and the transpose back to 0. Turned by itself, ALGO is still the sound's algorithm.</p>
 <p>Notes arriving over MIDI go
 through the same mapping as the keys, are sounded, and are passed on to USB and Bluetooth, so a larger keyboard
-plugged in plays in the ensemble's harmony too. The harmony itself is ordinary MIDI on channel 16, so anything that
-can send it can lead an FM-1; the message is written down in the project's <code>docs/PROTOCOL.md</code>.</p>
+plugged in plays in the ensemble's harmony too. Pitch bend from that keyboard bends your part, by the ranges BEND UP
+and BEND DOWN on the settings page (2 semitones each to begin with), and the bend is added to a key's own tuning when
+the scale has quarter tones. Its wheel (control change 1) and channel pressure are a vibrato, its pedal (64) holds
+notes, and control changes 5 and 65 are the glide's time and switch. Notes are taken from any channel but 2 and 3,
+which play the accompaniment's bass and chords, 10, which plays the drums, and 16; MIDI CHANNEL on the settings page
+names one channel instead, which is then also the channel your keys send on (channel 1 otherwise). The harmony
+itself is ordinary MIDI on channel 16, so anything that can send it can lead an FM-1; the message is written down
+in the project's <code>docs/PROTOCOL.md</code>.</p>
 </section>
 
 <!-- ------------------------------------------------------------------ -->
@@ -310,6 +316,12 @@ release.</figcaption></figure>
 <p>The slow wave that makes vibrato and tremolo, drawn at its speed: <b class="k k1">K1</b> speed,
 <b class="k k2">K2</b> the delay before it comes in, <b class="k k3">K3</b> how deep the vibrato is, and
 <b class="k k4">K4</b> how deep the tremolo is.</p>
+<p>That vibrato belongs to the sound and is always there. For one you play, hold <b class="k">LFO</b> on any page:
+the notes sounding begin to waver a moment after the button goes down and stop when you let it go. While it is held,
+<b class="k k3">K3</b> is how deep it goes (up to half a semitone either way) and <b class="k k1">K1</b> is its
+speed, 3 to 9 times a second; both are kept with the settings. A short tap of LFO still opens this page. With
+PRESSURE set to VIBRATO on the settings page, leaning on a held key does the same, deeper the harder you lean; this
+works on the twenty keys from F3 to C5, which are the ones that sense pressure. Only your own part wavers.</p>
 </div>
 <figure><img src="../img/lfo.png" alt="The LFO page"><figcaption>LFO.</figcaption></figure>
 </div>
@@ -342,13 +354,20 @@ are doing.</p>
 <b class="k k3">K3</b> fine, <b class="k k4">K4</b> detune. <b class="k">SELECT</b> turns to the operator's
 envelope (attack rate, decay rate, sustain level, release rate), and then to its velocity, key rate, LFO reach, and
 fixed pitch. The page says whether the operator is a carrier or a modulator in the loaded algorithm.</td></tr>
-<tr><th>PIT</th><td><b class="k k1">K1</b> transpose, <b class="k k2">K2</b> glide.</td></tr>
+<tr><th>PIT</th><td><b class="k k1">K1</b> transpose, <b class="k k2">K2</b> glide, <b class="k k3">K3</b> the
+glissando: OFF, or its speed from 1 to 9.</td></tr>
 <tr><th>GLO</th><td>The whole voice: <b class="k k1">K1</b> brightness, <b class="k k2">K2</b> feedback,
 <b class="k k3">K3</b> the modulators' ratio, <b class="k k4">K4</b> detune between the carriers.</td></tr>
 <tr><th>MONO</th><td>One voice: the last key pressed sounds, and overlapping notes are joined. With glide on PIT,
 this is the lead sound.</td></tr>
 <tr><th>POLY</th><td>Eight voices.</td></tr>
 </table>
+<p><b>The glissando.</b> With GLISS on, hold one key and press another: the notes of the harmony that lie between
+the two are run through, one after the other, and the key you pressed sounds at the end of the run and stays. The
+run uses the scale's notes or the chord's, whichever <b class="k k1">K1</b> on the harmony view is set to, so it is
+always in the ensemble's harmony. Keys pressed together, within about a twentieth of a second, are a chord and
+sound as usual; letting the new key go stops the run; neighbouring notes, with nothing between them, simply sound.
+At speed 1 each note of the run lasts about an eighth of a second, and at 9 about a fortieth.</p>
 </div>
 <div class="stack">
 <figure><img src="../img/edit.png" alt="The EDIT page on operator 2"><figcaption>EDIT, after the black key
@@ -568,6 +587,10 @@ chooses the row and <b class="k k1">K1</b> changes its value.</p>
 <tr><th>ARP PATTERN</th><td>UP, DOWN, UP DOWN, UP DOWN ENDS, RANDOM, or AS PLAYED.</td></tr>
 <tr><th>CHANGE ON</th><td>When the accompaniment takes a new harmony: NOW, 32ND, STEP, BEAT, or BAR. See below.</td></tr>
 <tr><th>LISTEN TO</th><td>Where the harmony is taken from: ANY, USB, BLUETOOTH, TRS, or NONE. See below.</td></tr>
+<tr><th>MIDI CHANNEL</th><td>The channel your notes are sent on and taken from: ANY (sent on 1), or 1, 4 to 9, or 11
+to 15.</td></tr>
+<tr><th>BEND UP, BEND DOWN</th><td>How far pitch bend from a MIDI keyboard goes each way: 0 to 12 semitones.</td></tr>
+<tr><th>PRESSURE</th><td>OFF, or VIBRATO: leaning on a held key makes it waver.</td></tr>
 <tr><th>RESET EVERYTHING</th><td>Turn K1 to YES, then press SEL. See below.</td></tr>
 <tr><th>FIRMWARE</th><td>The version installed.</td></tr>
 </table>
@@ -635,7 +658,7 @@ view.</figcaption></figure>
 <tr><th>SEL</th><td>Ensembles; opens a list's entry</td></tr>
 <tr><th>EDIT</th><td>Operators: black keys OP1–OP6, PIT, GLO, MONO, POLY</td></tr>
 <tr><th>ENV</th><td>Envelope</td></tr>
-<tr><th>LFO</th><td>LFO</td></tr>
+<tr><th>LFO</th><td>LFO; held: a vibrato, K3 its depth, K1 its speed</td></tr>
 <tr><th>FX</th><td>Filter</td></tr>
 <tr><th>GLO</th><td>Settings (in EDIT: the GLO section)</td></tr>
 <tr><th>SAVE</th><td>Keep the settings now</td></tr>
@@ -701,7 +724,7 @@ view.</figcaption></figure>
 <tr><th>FX</th><td>K1 cutoff, K2 resonance, K3 envelope amount, K4 drive; SELECT: K1 key tracking, K2 attack, K3
 decay</td></tr>
 <tr><th>EDIT, OP</th><td>K1 level, K2 ratio, K3 fine, K4 detune; SELECT: more rows</td></tr>
-<tr><th>EDIT, PIT</th><td>K1 transpose, K2 glide</td></tr>
+<tr><th>EDIT, PIT</th><td>K1 transpose, K2 glide, K3 glissando</td></tr>
 <tr><th>EDIT, GLO</th><td>K1 brightness, K2 feedback, K3 modulators' ratio, K4 carriers' detune</td></tr>
 </table>
 <h4>Drums page</h4>
@@ -715,6 +738,9 @@ decay</td></tr>
 <tr><th>SELECT, K1</th><td>The row; its value</td></tr>
 <tr><th>CHANGE ON</th><td>NOW, 32ND, STEP, BEAT, BAR</td></tr>
 <tr><th>LISTEN TO</th><td>ANY, USB, BLUETOOTH, TRS, NONE</td></tr>
+<tr><th>MIDI CHANNEL</th><td>ANY, 1, 4 to 9, 11 to 15</td></tr>
+<tr><th>BEND UP, DOWN</th><td>0 to 12 semitones</td></tr>
+<tr><th>PRESSURE</th><td>OFF, VIBRATO</td></tr>
 <tr><th>Last row</th><td>RESET EVERYTHING: K1 to YES, then SEL. Or HOME held at switch-on</td></tr>
 </table>
 </div>
@@ -738,6 +764,8 @@ keeps settings only. <span class="via">#30</span></td></tr>
 <span class="via">#33</span></td></tr>
 <tr><th>Tuning on MIDI out</th><td>Quarter tones sound on the FM-1 itself; the notes it passes on to other
 instruments are plain. <span class="via">#40</span></td></tr>
+<tr><th>Control changes for effects</th><td>Pitch bend, the wheel, pressure, and the pedal are taken; there are no
+effects yet for other control changes to move. <span class="via">#42</span></td></tr>
 <tr><th>Melody maker</th><td>Listed on the home screen. <span class="via">#35</span></td></tr>
 <tr><th>Filters for the accompaniment</th><td>The filter is over your own part only. <span class="via">#37</span></td></tr>
 <tr><th>The phone, for everyone</th><td>The iPhone app leads FM-1s on a branch of the Dashboard, not in the App
