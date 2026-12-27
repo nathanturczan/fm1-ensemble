@@ -15,13 +15,10 @@ bass, chords, and drums that works every note out from the ensemble's harmony at
 **[The manual (PDF)](docs/Scale-Navigator-Ensemble-Manual.pdf)** has every screen, button, and knob. This page is
 the short version, and the notes for working on the firmware.
 
-The latest release is v0.3.0: the synth, the arp, sound editing, and the ensemble following. Everything since is on
-the branch `parts` and is not in a release yet: the accompaniment (bass, chords, and a drum synth, thirteen styles,
-fill-ins, a bank of bass lines and a walking bass), polyrhythm and bar length, the filter and the drawn envelope and
-LFO pages, the home screen with its pages for sounds, drums, and settings, RESET EVERYTHING, the title screen,
-flats and sharps as signs in names, quarter tones, and the Dashboard's root colours. To try the branch, take
-`ensemble-fwsc` from one of its [builds](https://github.com/nathanturczan/fm1-ensemble/actions) in place of the
-release's file.
+The latest release is v0.4.0. Since v0.3.0 it adds the accompaniment (bass, chords, and a drum synth, thirteen
+styles, fill-ins, a bank of bass lines and a walking bass), polyrhythm and bar length, the filter and the drawn
+envelope and LFO pages, the home screen with its pages for sounds, drums, and settings, RESET EVERYTHING, the title
+screen, flats and sharps as signs in names, quarter tones, and the Dashboard's root colours.
 
 <p>
   <img src="docs/img/home.png" width="180" alt="The home screen">
@@ -46,8 +43,7 @@ can be put back the same way (the manual's chapter 3, and `docs/RESEARCH.md` for
     cd fm1-ensemble
     python3 -m pip install -r requirements.txt
 
-1. Download `ensemble.fwsc` from the [latest release](https://github.com/nathanturczan/fm1-ensemble/releases/latest),
-   or `ensemble-fwsc` from a build of `parts`.
+1. Download `ensemble.fwsc` from the [latest release](https://github.com/nathanturczan/fm1-ensemble/releases/latest).
 2. Plug the FM-1 in and switch it on, then: `python3 base/tools/fm1_install.py ensemble.fwsc`
 
 ## Follow an ensemble

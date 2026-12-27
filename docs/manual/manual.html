@@ -12,7 +12,7 @@
   <h1><span>Scale Navigator</span> <span class="lilac">Ensemble</span></h1>
   <p class="cover-sub">Firmware for the M-VAVE FM-1</p>
   <p class="cover-what">Manual</p>
-  <p class="cover-foot">Describes the firmware on the branch <code>parts</code>, 26 December 2026.<br>
+  <p class="cover-foot">Describes the firmware of release v0.4.0, 26 December 2026.<br>
   github.com/nathanturczan/fm1-ensemble</p>
 </section>
 
@@ -52,10 +52,7 @@ and pages for shaping a sound. Beside your own playing it can run an accompanime
 works every note out from the harmony of the moment and so follows the ensemble wherever it goes.</p>
 <p>The FM-1 also plays without an ensemble. Until a host is heard it sits in C diatonic at 120 beats a minute, and
 everything in this manual works the same way.</p>
-<p class="note">This manual describes the firmware as it stands on the branch <code>parts</code>. The latest
-release, v0.3.0, has the synthesizer, the arpeggiator, sound editing, and the following of an ensemble; the
-accompaniment, the drums, the filter, the home screen, and the title screen are on the branch and not yet in a
-release.</p>
+<p class="note">This manual describes release v0.4.0 of the firmware.</p>
 </div>
 <figure><img src="../img/title.png" alt="The title screen"><figcaption>The title at switch-on. It stays for under
 two seconds, and anything you touch ends it.</figcaption></figure>
@@ -85,10 +82,8 @@ Terminal app.</p>
 <pre>git clone --recursive https://github.com/nathanturczan/fm1-ensemble
 cd fm1-ensemble
 python3 -m pip install -r requirements.txt</pre></li>
-<li>Get the firmware file. A release's <code>ensemble.fwsc</code> is on the project's
-<span class="url">Releases</span> page. For everything in this manual, take the artifact
-<code>ensemble-fwsc</code> from the newest build of the branch <code>parts</code> on the project's
-<span class="url">Actions</span> page (GitHub asks you to sign in to download it) and unzip it.</li>
+<li>Get the firmware file: <code>ensemble.fwsc</code>, from the newest release on the project's
+<span class="url">Releases</span> page.</li>
 <li>Plug the FM-1 into the computer, switch it on, and install:
 <pre>python3 base/tools/fm1_install.py ensemble.fwsc</pre>
 The installer asks before it writes. It takes about a minute, and the FM-1 restarts into the title screen.</li>
