@@ -1019,7 +1019,7 @@ wait 60
 expect acc 0
 expect accheld 0
 # the bass list is long: it stops at its ends, and a quick turn (clicks 20 ms apart here) goes three at a time. The DROP lines are contours
-# (the fifteenth of the list on is DROP A); ALGO on SEQ's page sets what their steps are
+# (the fifteenth of the list on is DROP 1); ALGO on SEQ's page sets what their steps are
 tap SEQ
 wait 100
 expect page 5
@@ -1044,7 +1044,7 @@ turn ALGO 1
 wait 100
 expect accmove 0
 shot seq_drop.ppm
-# the DANCE style (the fifth), with DROP A under it
+# the DANCE style (the fifth), with DROP 1 under it
 turn SELECT 1
 wait 60
 turn SELECT 1
@@ -1072,7 +1072,7 @@ expect acc 0
 expect accheld 0
 key 14 up
 key 16 up
-# a DROP line in triplets (DROP D) goes on SWING, not on DANCE
+# a DROP line in triplets (DROP 8) goes on SWING, not on DANCE
 tap SEQ
 wait 100
 turn K2 3 20
@@ -1846,7 +1846,7 @@ wait 60
 expect mono 0
 turn SELECT 8
 wait 30
-expect setrow 6
+expect setrow 7
 shot settings.png
 tap GLO
 wait 60
@@ -2326,9 +2326,9 @@ wait 60
 expect page 9
 spin SELECT 4
 wait 40
-spin SELECT 2
+spin SELECT 3
 wait 40
-expect setrow 6
+expect setrow 7
 expect resetarm 0
 spin K1 1
 wait 40
@@ -2377,9 +2377,9 @@ tap GLO
 wait 60
 spin SELECT 4
 wait 40
-spin SELECT 2
+spin SELECT 3
 wait 40
-expect setrow 6
+expect setrow 7
 # SEL without YES: nothing
 tap SEL
 wait 100
@@ -2405,7 +2405,7 @@ expect page 0
 tap GLO
 wait 60
 expect resetarm 0
-expect setrow 6
+expect setrow 7
 expect octave 1
 expect ratio 6
 # YES and back to NO, then SEL: nothing
@@ -3938,6 +3938,311 @@ expect polyfeel 0
 tap PLAY
 wait 100
 expect accrun 0
+tap SEQ
+wait 60
+expect page 0
+# ---------------------------------------------------------------- the arp's patterns (issue #14)
+# ARP held, K3. Three keys held, quarters: the place of the list played at each step (arpat), half a second apart.
+expect page 0
+expect acc 0
+expect arp 0
+expect source 0
+expect fix 0
+press ARP
+wait 30
+turn K1 -1
+turn K1 -1
+wait 30
+release ARP
+wait 30
+expect arprate 0
+expect arpmode 0
+key 18 down
+wait 40
+key 14 down
+wait 40
+key 16 down
+wait 40
+tap ARP
+wait 250
+expect arp 1
+expect arpat 0
+wait 500
+expect arpat 1
+wait 500
+expect arpat 2
+wait 500
+expect arpat 0
+# DOWN
+press ARP
+wait 20
+turn K3 1
+wait 20
+release ARP
+expect arpmode 1
+said ARP PATTERN DOWN
+wait 460
+expect arpat 1
+wait 500
+expect arpat 0
+wait 500
+expect arpat 2
+wait 500
+expect arpat 1
+# UP DOWN: the top and the bottom once each (0 1 2 1 0 1 2 1)
+press ARP
+wait 20
+turn K3 1
+wait 20
+release ARP
+expect arpmode 2
+wait 460
+expect arpat 2
+wait 500
+expect arpat 1
+wait 500
+expect arpat 0
+wait 500
+expect arpat 1
+wait 500
+expect arpat 2
+# UP DOWN ENDS: the top and the bottom twice (0 1 2 2 1 0 0 1)
+press ARP
+wait 20
+turn K3 1
+wait 20
+release ARP
+expect arpmode 3
+wait 460
+expect arpat 1
+wait 500
+expect arpat 0
+wait 500
+expect arpat 0
+wait 500
+expect arpat 1
+wait 500
+expect arpat 2
+wait 500
+expect arpat 2
+wait 500
+expect arpat 1
+# AS PLAYED: the keys went down highest, lowest, middle
+press ARP
+wait 20
+turn K3 1
+turn K3 1
+wait 20
+release ARP
+expect arpmode 5
+wait 460
+expect arpnote 69
+wait 500
+expect arpnote 71
+wait 500
+expect arpnote 67
+wait 500
+expect arpnote 69
+# RANDOM: never the place just played
+press ARP
+wait 20
+turn K3 -1
+wait 20
+release ARP
+expect arpmode 4
+said ARP PATTERN RANDOM
+wait 460
+expect arpat 0
+wait 500
+expect arpat 2
+wait 500
+expect arpat 0
+wait 500
+expect arpat 1
+wait 500
+expect arpat 2
+wait 500
+expect arpat 1
+# the pattern is a row of the settings too, and is kept; as it was
+key 18 up
+key 14 up
+key 16 up
+wait 30
+tap ARP
+wait 30
+tap ARP
+wait 60
+expect arp 0
+press ARP
+wait 30
+turn K1 1
+turn K1 1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+wait 30
+release ARP
+wait 30
+expect arprate 2
+expect arpmode 0
+expect arp 0
+# ---------------------------------------------------------------- the transpose (issue #45)
+# OCT- or OCT+ held and ALGORITHM turned: semitones on what the player's part sounds, after the mapping. The octave
+# does not step for a hold that was used, and ALGORITHM alone is still the algorithm
+expect octave 0
+expect transpose 0
+expect algorithm 5
+key 14 down
+wait 60
+expect note 67
+key 14 up
+wait 60
+press OCT+
+wait 30
+turn ALGO 1
+turn ALGO 1
+turn ALGO 1
+wait 30
+release OCT+
+wait 60
+said TRANSPOSE +3
+expect transpose 3
+expect octave 0
+expect algorithm 5
+key 14 down
+wait 60
+expect note 70
+key 14 up
+wait 60
+expect voices 0
+# OCT alone still steps the octave, when let go
+tap OCT+
+wait 60
+expect octave 1
+key 14 down
+wait 60
+expect note 82
+key 14 up
+wait 60
+# down past nothing: OCT- held
+press OCT-
+wait 30
+turn ALGO -1
+turn ALGO -1
+turn ALGO -1
+turn ALGO -1
+turn ALGO -1
+wait 30
+release OCT-
+wait 60
+expect transpose -2
+expect octave 1
+said TRANSPOSE -2
+# it stops at twelve
+press OCT+
+wait 30
+turn ALGO 20 10
+wait 300
+release OCT+
+wait 60
+expect transpose 12
+expect octave 1
+# the arp is moved the same
+key 14 down
+wait 40
+tap ARP
+wait 20
+expect arpnote 91
+tap ARP
+wait 30
+tap ARP
+wait 30
+key 14 up
+wait 60
+expect arp 0
+# both together: the octave and the transpose back to 0
+press OCT-
+wait 30
+press OCT+
+wait 30
+release OCT+
+release OCT-
+wait 60
+expect transpose 0
+expect octave 0
+said OCTAVE AND TRANSPOSE 0
+key 14 down
+wait 60
+expect note 67
+key 14 up
+wait 60
+turn ALGO 1
+wait 60
+expect algorithm 6
+turn ALGO -1
+wait 60
+expect algorithm 5
+expect transpose 0
+# ------------------------------------------------- K3 on the accompaniment's page, and the DROP lines' names
+# K3 (how chromatic the bass may be) acts on a walking bass and on a line with an approach note (SWING's and TANGO's
+# own): the page draws it dim with a dash for any other. The twenty contour lines are DROP 1 to DROP 20, at the
+# places in the list they always had
+tap SEQ
+wait 60
+expect page 5
+expect style 0
+expect bassline 0
+expect chromaused 0
+turn K2 1
+wait 60
+expect bassline 1
+expect chromaused 1
+said BASS WALK
+turn K2 -1
+wait 60
+expect chromaused 0
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+wait 60
+expect style 3
+expect chromaused 1
+turn SELECT -1
+turn SELECT -1
+turn SELECT -1
+wait 60
+expect style 0
+turn K2 3 20
+wait 100
+turn K2 3 20
+wait 100
+expect bassline 14
+said BASS DROP 1
+expect chromaused 0
+shot accomp_chroma_unused.png
+turn K2 1
+wait 100
+said BASS DROP 2
+turn K2 3 20
+wait 100
+turn K2 3 20
+wait 100
+turn K2 3 20
+wait 100
+expect bassline 33
+said BASS DROP 20
+turn K2 -3 20
+wait 100
+turn K2 -3 20
+wait 100
+turn K2 -3 20
+wait 100
+turn K2 -3 20
+wait 100
+turn K2 -3 20
+wait 100
+expect bassline 0
 tap SEQ
 wait 60
 expect page 0

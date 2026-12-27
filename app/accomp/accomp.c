@@ -380,14 +380,25 @@ void acc_change_style(acc_t *a, const acc_style_t *style)
     a->bass_was = 0;                     /* (the roles' list is found again by the hit's place) */
 }
 
-static void harmony_took(acc_t *a)       /* a->now is new: what no longer belongs is let go */
+/* a->now is new (it was `was`): what no longer belongs is let go. A chord held then, between its rhythm's hits, is
+ * struck again as the new chord on the chords' next step, for the time the old one had left, so the change is heard
+ * at once and not at the pattern's next hit; a bass note let go because the new harmony does not have it is taken
+ * again as the new bottom note on the bass's next step (a->restrike). A hit written on that step is played as
+ * written, once. */
+static void harmony_took(acc_t *a, const acc_harmony_t *was)
 {
     uint8_t i;
+    if (a->chord_on && a->now.chord && (was->chord != a->now.chord || was->chord_root != a->now.chord_root
+                                        || was->bass_pc != a->now.bass_pc))
+        a->restrike |= 2u;
     if (a->bottom == ACC_BOTTOM_TONE && a->now.chord)    /* the same tone on the bottom, as near the note chosen as it can be */
         a->bottom_note = (int16_t)clamp_note(near(acc_bottom_pc(a, &a->now), a->bottom_ref));
     a->walk_dirty = 1;
-    if (a->bass_note >= 0 && !((a->now.chord | a->now.scale) >> (a->bass_note % 12) & 1u))
+    if (a->bass_note >= 0 && !((a->now.chord | a->now.scale) >> (a->bass_note % 12) & 1u)) {
+        a->restrike |= 1u;
+        a->rs_left = a->bass_left;
         bass_off(a);
+    }
     for (i = 0; i < a->chord_n; i++)
         if ((a->chord_on >> i & 1u) && !(a->now.chord >> (a->chord_notes[i] % 12) & 1u)) {
             a->emit(a->user, ACC_PART_CHORD, a->chord_notes[i], 0, 0);
@@ -690,7 +701,7 @@ void acc_step_layers(acc_t *a, unsigned layers)
     acc_harmony_t now, tgt;
     const acc_harmony_t *target = 0;
     uint8_t i;
-    int h, f, note = -1, blen = -1;
+    int h, f, note = -1, blen = -1, rs_chord = -1;
     const acc_fillpart_t *fp;
     const unsigned lead = layers & ACC_L_BASS ? 0 : layers & ACC_L_CHORD ? 1 : 2;
     const uint8_t step = a->pos[0];          /* the bass's place: its steps and its rows */
@@ -699,9 +710,10 @@ void acc_step_layers(acc_t *a, unsigned layers)
         return;
     if (a->has_pending && (a->change == ACC_CHANGE_NOW || a->pos[lead] == 0 ||
                            (a->change == ACC_CHANGE_BEAT && a->pos[lead] % s->steps_per_beat == 0))) {
+        const acc_harmony_t was = a->now;
         a->now = a->pending;
         a->has_pending = 0;
-        harmony_took(a);
+        harmony_took(a, &was);
     }
     now = with_bottom(a, &a->now);
     /* what an approach note aims at: a harmony waiting to take effect, else the one announced after this, else this */
@@ -714,6 +726,8 @@ void acc_step_layers(acc_t *a, unsigned layers)
         goto chords;
     if (a->bass_left && !a->g_bass && --a->bass_left == 0)   /* (a note begun in this group lasts past it) */
         bass_off(a);
+    if ((a->restrike & 1u) && a->rs_left && --a->rs_left == 0)   /* (the note let go would have ended here) */
+        a->restrike &= (uint8_t)~1u;
     if ((fp = fill_part(a, 0u)) != 0) {  /* a fill-in: its figure in place of the line */
         f = 1;
         h = row_hit(fp->bass, step, 1);
@@ -768,6 +782,13 @@ void acc_step_layers(acc_t *a, unsigned layers)
     } else {
         h = f = 0;
     }
+    if ((a->restrike & 1u) && !fp && !(h && note >= 0) && !a->g_bass) {   /* the note the new harmony let go:
+                                                                           * its bottom note, for what was left */
+        h = 1;
+        note = clamp_note(bass_base(a, &now));
+        blen = a->rs_left;
+    }
+    a->restrike &= (uint8_t)~1u;
     if (h && note >= 0 && a->g_bass) {       /* a group has its bass note: this one is passed over */
         a->last_bass = (int16_t)note;
         if (h > 1)
@@ -775,7 +796,7 @@ void acc_step_layers(acc_t *a, unsigned layers)
     } else if (h && note >= 0) {
         bass_off(a);
         a->bass_note = a->last_bass = (int16_t)note;
-        a->bass_left = (uint8_t)(blen >= 0 ? blen : b->walk ? 0 : b->len * f);
+        a->bass_left = (uint8_t)(blen >= 0 ? blen : !b || b->walk ? 0 : b->len * f);
         if (a->grp)
             a->g_bass = (uint8_t)(h > 1 ? 108 : 90);   /* (sounded when the group is whole) */
         else
@@ -787,14 +808,27 @@ void acc_step_layers(acc_t *a, unsigned layers)
 chords:
     if (!(layers & ACC_L_CHORD))
         goto drums;
-    if (a->chord_left && !a->g_chord && --a->chord_left == 0)
-        chord_off(a);
+    {
+        int left = -1;                   /* a chord to strike again: the steps the one held had left (0: to the next hit) */
+        if (a->chord_left && !a->g_chord && --a->chord_left == 0) {
+            chord_off(a);
+            a->restrike &= (uint8_t)~2u; /* (it ends here anyway) */
+        }
+        if (a->restrike & 2u)
+            left = a->chord_left;
+        a->restrike &= (uint8_t)~2u;
+        rs_chord = left;
+    }
     if ((fp = fill_part(a, 1u)) != 0) {  /* a fill-in: its figure in place of the rhythm */
         h = row_hit(fp->chord, a->pos[1], 1);
         if (!h && a->pos[1] == 0)
             chord_off(a);                /* (a figure that begins with a rest) */
     } else {
         h = cpat ? row_hit(cpat->rhythm, a->cnt[1], acc_fit(s, cpat->steps_per_beat)) : row_hit(s->chord, a->cnt[1], 1);
+        if (h)
+            rs_chord = -1;               /* (a written hit: played as written) */
+        else if (rs_chord >= 0 && !a->g_chord)
+            h = 1;
     }
     if (h && a->g_chord) {
         if (h > 1)
@@ -817,7 +851,7 @@ chords:
             }
             if (a->grp)
                 a->g_chord = (uint8_t)(h > 1 ? 105 : 80);
-            a->chord_left = fp ? fp->chord_len : s->chord_len;
+            a->chord_left = (uint8_t)(rs_chord >= 0 && !fp ? rs_chord : fp ? fp->chord_len : s->chord_len);
         }
     }
 

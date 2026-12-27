@@ -271,9 +271,13 @@ typedef struct {
     uint8_t acc_meter;                   /* the bar's length in beats, 2..9 (PLAY held, SELECT); 0: the style's own */
     uint8_t acc_mtgt;                    /* .. and what has it: PT_* (PLAY held, ALGO) */
     uint8_t acc_pfeel;                   /* how a polyrhythm is made: PF_* (PLAY held, PRESET) */
+    int8_t transpose;                    /* -12 .. +12 semitones on what the player's part sounds (OCT held, ALGORITHM) */
+    uint8_t arp_mode;                    /* the arp's pattern: ARP_* (ARP held, K3) */
 } settings_t;
 #define METER_LO 2u
 #define METER_HI 9u
+#define TRANSPOSE_MAX 12
+enum { ARP_UP, ARP_DOWN, ARP_UPDOWN, ARP_UPDOWN_ENDS, ARP_RANDOM, ARP_PLAYED, ARP_NMODE };
 static settings_t set;
 static uint8_t set_dirty;
 static uint32_t set_dirty_at;
@@ -594,35 +598,47 @@ static void voice_off(int32_t note)
 #define NACT 32
 typedef struct {
     int16_t orig, mapped;                /* orig -1: free; mapped -1: silent */
+    int16_t snd;                         /* the note it sounds: mapped, moved by the transpose; -1: none */
     uint8_t vel, to, src;                /* to: where it is passed on (TO_*); src: 0 the keys, 1 MIDI in */
 } act_t;
+/* The transpose (issue #45): semitones added to what the player's part sounds, after the mapping. The keys, the
+ * arp and notes from MIDI in are mapped to the harmony as ever, and the note that results is moved: so in a mode
+ * that follows the scale the FM-1 plays the ensemble's notes that far up or down, in parallel with it, as a
+ * transposing instrument does, and what it sends on over MIDI is moved the same. The screen and the keys' lights
+ * show the harmony's notes, not the moved ones. The accompaniment is not transposed. A note moved out of MIDI's
+ * range is silent. */
+static volatile int8_t tr_now;           /* main loop: set.transpose */
 static act_t act[NACT];
 static uint32_t act_hs_seq, act_map_seq;
 static volatile uint32_t act_in_seq;     /* notes from MIDI in started or ended: the screen's arrows */
 
-static int act_shared(int32_t mapped, const act_t *but)
+static int act_shared(int32_t snd, const act_t *but)
 {
     uint32_t i;
     for (i = 0; i < NACT; i++)
-        if (&act[i] != but && act[i].orig >= 0 && act[i].mapped == mapped)
+        if (&act[i] != but && act[i].orig >= 0 && act[i].snd == snd)
             return 1;
     return 0;
 }
 
-static void sound_on(const act_t *a)
+static void sound_on(act_t *a)
 {
-    if (a->mapped < 0)
+    int32_t n = a->mapped < 0 ? -1 : a->mapped + tr_now;
+    a->snd = (int16_t)(n < 0 || n > 127 ? -1 : n);
+    if (a->snd < 0)
         return;
-    voice_on(a->mapped, a->vel);
-    plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)a->mapped << 16 | (uint32_t)a->vel << 24, a->to);
+    voice_on(a->snd, a->vel);
+    plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)a->snd << 16 | (uint32_t)a->vel << 24, a->to);
 }
 
-static void sound_off(const act_t *a)    /* unless another held note sounds the same one */
+static void sound_off(act_t *a)          /* unless another held note sounds the same one */
 {
-    if (a->mapped < 0 || act_shared(a->mapped, a))
+    int32_t n = a->snd;
+    a->snd = -1;
+    if (n < 0 || act_shared(n, a))
         return;
-    voice_off(a->mapped);
-    plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)a->mapped << 16, a->to);
+    voice_off(n);
+    plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)n << 16, a->to);
 }
 
 static void in_off(int32_t orig, uint32_t src)
@@ -643,6 +659,7 @@ static void in_on(int32_t orig, uint32_t vel, uint32_t to, uint32_t src)
     for (i = 0; i < NACT; i++)
         if (act[i].orig < 0) {
             act[i].orig = (int16_t)orig;
+            act[i].snd = -1;
             act[i].mapped = (int16_t)map_note(orig);
             act[i].vel = (uint8_t)vel;
             act[i].to = (uint8_t)to;
@@ -657,8 +674,11 @@ static void in_remap(void)               /* the harmony or the mapping changed: 
     uint32_t i;
     for (i = 0; i < NACT; i++) {
         int32_t m;
-        if (act[i].orig < 0 || (m = map_note(act[i].orig)) == act[i].mapped)
+        if (act[i].orig < 0)
             continue;
+        m = map_note(act[i].orig);
+        if (m == act[i].mapped && act[i].snd == (m < 0 || m + tr_now < 0 || m + tr_now > 127 ? -1 : m + tr_now))
+            continue;                    /* (the same note still: nothing to move) */
         sound_off(&act[i]);
         act[i].mapped = (int16_t)m;
         sound_on(&act[i]);
@@ -727,16 +747,50 @@ static uint32_t arp_on_step, arp_off_step;   /* (the tests) */
 static uint8_t acc_running;              /* the accompaniment sounds (below) */
 
 /* ------------------------------------------------------------------ arp --- */
-/* ARP: the held keys' notes one at a time, upward, through one to three octaves, a quarter to a thirty-second each
- * at the host's tempo (ARP held: K1 the rate, K2 the octaves). ARP again latches: the notes go on after the keys
- * are let go, and the next key pressed with none held starts a new set. The main loop keeps the notes (mapped) in
- * one of two lists and points at the finished one; the audio interrupt counts frames. */
+/* ARP: the held keys' notes one at a time through one to three octaves, a quarter to a thirty-second each at the
+ * host's tempo (ARP held: K1 the rate, K2 the octaves, K3 the pattern). ARP again latches: the notes go on after
+ * the keys are let go, and the next key pressed with none held starts a new set. The main loop keeps the notes
+ * (mapped) in one of two lists and points at the finished one; the audio interrupt counts frames.
+ * The pattern (issue #14) is the order the list's places are taken in, a place being a note in one of the octaves,
+ * lowest first: UP, from the bottom to the top and round; DOWN, from the top; UP DOWN, up and back down with the
+ * top and the bottom played once each; UP DOWN ENDS, the same with the top and the bottom played twice; RANDOM, any
+ * place but the one just played; AS PLAYED, the notes in the order their keys went down (the list is kept in that
+ * order), octave by octave. */
 #define ARP_MAX NKEYS
 static uint8_t arp_list[2][ARP_MAX], arp_len[2];
 static volatile uint8_t arp_cur, arp_on;
-static uint32_t arp_idx, arp_steps;
+static uint32_t arp_idx, arp_steps, arp_rng = 0x2545F491u, arp_last;
 static int32_t arp_note = -1;
+static const char *const ARP_MODE_NAME[ARP_NMODE] = {"UP", "DOWN", "UP DOWN", "UP DOWN ENDS", "RANDOM", "AS PLAYED"};
+
+/* the place of the arp's step idx in a list of `total` places, by the pattern (arp_idx counts the steps) */
+static uint32_t arp_place(uint32_t mode, uint32_t idx, uint32_t total)
+{
+    uint32_t q, per;
+    if (total < 2u)
+        return 0;
+    switch (mode) {
+    case ARP_DOWN:
+        return total - 1u - idx % total;
+    case ARP_UPDOWN:
+        per = 2u * total - 2u;
+        q = idx % per;
+        return q < total ? q : per - q;
+    case ARP_UPDOWN_ENDS:
+        q = idx % (2u * total);
+        return q < total ? q : 2u * total - 1u - q;
+    case ARP_RANDOM:
+        arp_rng ^= arp_rng << 13;
+        arp_rng ^= arp_rng >> 17;
+        arp_rng ^= arp_rng << 5;
+        q = arp_rng % (total - 1u);      /* one of the others */
+        return q >= arp_last % total ? q + 1u : q;
+    default:
+        return idx % total;
+    }
+}
 static uint8_t arp_going;                /* it has notes to play: the beat clock steps it */
+static uint8_t arp_at;                   /* (the tests: the place last played) */
 
 static void arp_set(const uint8_t *notes, uint32_t n)   /* main loop: ascending notes */
 {
@@ -790,12 +844,24 @@ static void arp_tick(uint32_t t, int acc_stepped)
         else if (acc_running)
             arp_off_step++;
         arp_stop();
-        arp_idx %= total;
-        arp_note = arp_list[cur][arp_idx % len] + 12 * (int32_t)(arp_idx / len);
-        if (arp_note > 127)
-            arp_note = arp_list[cur][arp_idx % len];
-        arp_idx = (arp_idx + 1u) % total;
+        {
+            uint32_t mode = set.arp_mode, at,
+                     per = total < 2u ? 1u : mode == ARP_UPDOWN ? 2u * total - 2u : mode == ARP_UPDOWN_ENDS ? 2u * total : total;
+            arp_idx %= per;                  /* (the list may have grown or shrunk: it goes on from where it is) */
+            at = arp_place(mode, arp_idx, total);
+            arp_idx = (arp_idx + 1u) % per;
+            arp_last = at;
+            arp_note = arp_list[cur][at % len] + 12 * (int32_t)(at / len);
+            if (arp_note > 127)
+                arp_note = arp_list[cur][at % len];
+            arp_note += tr_now;              /* (the transpose, as for a key: issue #45) */
+            arp_at = (uint8_t)at;
+        }
         arp_steps++;
+        if (arp_note < 0 || arp_note > 127) {    /* moved out of range: a rest */
+            arp_note = -1;
+            return;
+        }
         voice_on(arp_note, 100);
         plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)arp_note << 16 | 100u << 24, TO_USB | TO_BLE);
     }
@@ -949,7 +1015,7 @@ static int acc_ready(void)               /* audio interrupt */
             acc_set_style(&acc, &ACC_STYLES[style]);
         acc.chord_lo = 55;
         acc.chord_hi = 79;
-        acc.change = ACC_CHANGE_BEAT;
+        acc.change = ACC_CHANGE_NOW;     /* a new harmony on the next step (a sixteenth in most styles), not the next beat */
         acc_style_now = (uint8_t)style;
         acc_harmony();
     }
@@ -1351,6 +1417,8 @@ static void settings_defaults(void)
     set.chord_name = 0;
     set.arp_rate = 2;
     set.arp_oct = 1;
+    set.arp_mode = 0;
+    set.transpose = 0;
     set.mono = 0;
     set.glide = 0;
     set.acc_style = 0;
@@ -1385,6 +1453,7 @@ static void settings_apply(void)         /* main loop: the settings as they are,
         set.acc_csound = ACC_CHORD_SOUND;
     for (i = 0; i < DR_N; i++)
         dr_par[i] = set.drum[i];
+    tr_now = set.transpose;
     acc_style_want = set.acc_style;
     acc_pat_want = set.acc_pat;
     acc_bass_want = set.acc_bass;
@@ -1423,8 +1492,9 @@ void app_init(void)
     }
     /* the settings as kept before the bar's length was one of them (a record that ends after the drums): the rest
      * is kept, and the bar is the style's own */
-    if (n >= (int)__builtin_offsetof(settings_t, acc_meter) && n < (int)sizeof set && set.magic == SET_MAGIC) {
-        n = (int)sizeof set;
+    if (n >= (int)__builtin_offsetof(settings_t, acc_meter) && n < (int)__builtin_offsetof(settings_t, acc_pfeel)
+        && set.magic == SET_MAGIC) {
+        n = (int)__builtin_offsetof(settings_t, transpose);
         set.acc_meter = set.acc_mtgt = 0;
         set.acc_pfeel = PF_EVEN;
         set_dirty = 1;
@@ -1433,13 +1503,26 @@ void app_init(void)
         set.acc_meter = set.acc_mtgt = 0;    /* (where the record was as long with nothing there) */
     /* .. and as kept before a polyrhythm had two ways: a record that ends before the choice, or has nothing that is
      * one there, is EVEN */
-    if (n >= (int)__builtin_offsetof(settings_t, acc_pfeel) && n < (int)sizeof set && set.magic == SET_MAGIC) {
-        n = (int)sizeof set;
+    if (n >= (int)__builtin_offsetof(settings_t, acc_pfeel) && n < (int)__builtin_offsetof(settings_t, transpose)
+        && set.magic == SET_MAGIC) {
+        n = (int)__builtin_offsetof(settings_t, transpose);
         set.acc_pfeel = PF_EVEN;
         set_dirty = 1;
     }
     if (set.acc_pfeel >= PF_N)
         set.acc_pfeel = PF_EVEN;
+    /* .. and as kept before the transpose and the arp's pattern (release 0.4.0's record ends before them): the rest
+     * is kept, with no transpose and the arp going up */
+    if (n >= (int)__builtin_offsetof(settings_t, transpose) && n < (int)sizeof set && set.magic == SET_MAGIC) {
+        n = (int)sizeof set;
+        set.transpose = 0;
+        set.arp_mode = 0;
+        set_dirty = 1;
+    }
+    if (set.transpose < -TRANSPOSE_MAX || set.transpose > TRANSPOSE_MAX)
+        set.transpose = 0;
+    if (set.arp_mode >= ARP_NMODE)
+        set.arp_mode = 0;
     for (i = 0; i < DR_N; i++)
         if (set.drum[i].tune < DRUM_TUNE_LO || set.drum[i].tune > DRUM_TUNE_HI || set.drum[i].decay < DRUM_DECAY_LO
             || set.drum[i].decay > DRUM_DECAY_HI || set.drum[i].tone > 127u || set.drum[i].snap > 127u || set.drum[i].level > 127u)
@@ -1512,8 +1595,11 @@ static struct {
     uint32_t seq;                        /* the harmonic state drawn */
     uint32_t arp_seq, arp_map;           /* the harmony and mapping the arp's notes were taken in */
     uint32_t arp_keys, arp_keys_set;     /* the keys in the arp (held, or latched), and the ones its list was made of */
+    uint8_t arp_order[NKEYS], arp_norder; /* .. in the order they went down (AS PLAYED) */
+    uint8_t arp_mode_set;                /* .. and the pattern the list was made for */
     uint8_t arp_latch;
     uint8_t arp_held, arp_used;          /* ARP is down; a knob was turned under it (so letting go changes nothing) */
+    uint8_t oct_held;                    /* bit 0 OCT- is down, bit 1 OCT+; bit 2: it was used held (no octave step) */
     uint8_t play_held, play_used;        /* PLAY the same: K1 under it is the accompaniment's level */
     uint8_t acc_part;                    /* SEQ's page: what PRESET sets there: 0 the bass's sound, 1 the chords', 2 the
                                           * drums' level */
@@ -2170,9 +2256,36 @@ static int acc_bass_fits(uint32_t style)   /* the bass line chosen goes on that 
     return !set.acc_bass || b->walk || acc_fit(&ACC_STYLES[style % ACC_NSTYLES], b->steps_per_beat);
 }
 
+/* Whether the chromatic setting (K3) changes the bass line that plays on that style: a walking bass, or a line with
+ * an approach note among its roles (of the styles' own, SWING's and TANGO's). The other lines never ask for a note
+ * outside the harmony; on them it acts on a fill-in's run only, and the page draws it dim with a dash. */
+static int acc_chroma_used(uint32_t style)
+{
+    const acc_bass_t *b = set.acc_bass && acc_bass_fits(style) ? &ACC_BASSES[set.acc_bass % ACC_NBASSES]
+                                                               : ACC_STYLES[style % ACC_NSTYLES].bass;
+    uint32_t i;
+    if (!b)
+        return 0;
+    if (b->walk)
+        return 1;
+    for (i = 0; b->roles && !b->contour && i < b->nroles; i++)
+        if (b->roles[i].role == ACC_APPROACH)
+            return 1;
+    return 0;
+}
+
 static int acc_pat_fits(uint32_t style)
 {
     return !set.acc_pat || acc_fit(&ACC_STYLES[style % ACC_NSTYLES], ACC_CHORD_PATS[set.acc_pat % ACC_NCHORD_PATS].steps_per_beat);
+}
+
+static void transpose_text(char *t)      /* 4 bytes: +5, -12, 0 */
+{
+    int32_t v = set.transpose;
+    t[0] = 0;
+    if (v)
+        text_cat(t, v < 0 ? "-" : "+");
+    int_text(v < 0 ? -v : v, t + (v != 0));
 }
 
 static void acc_sound_name(uint32_t chords, char *name)   /* 11 bytes: the bass's sound, or the chords' */
@@ -2212,9 +2325,9 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"LFO", "LFO", PG_LFO},
     {"FILTER", "FX", PG_FILTER},         /* (FX for now: the printed word is the effects', issue #30) */
 };
-enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_RESET, ST_N };
+enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_ARP_MODE, ST_RESET, ST_N };
 static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "ARP RATE", "ARP OCTAVES",
-                                         "RESET EVERYTHING"};
+                                         "ARP PATTERN", "RESET EVERYTHING"};
 static const char *const BOCT_NAME[ACC_NBOCT] = {"LOW", "MIDDLE", "HIGH", "HIGHEST"};   /* the bass's octave, as drawn and said */
 static const char *const ARP_RATE_NAME[4] = {"1/4", "1/8", "1/16", "1/32"};
 
@@ -2294,6 +2407,8 @@ static void setup_text(uint32_t row, char *t)   /* 8 bytes: a setting's value as
         text_cat(t, ARP_RATE_NAME[set.arp_rate & 3u]);
     else if (row == ST_ARP_OCT)
         int_text(set.arp_oct, t);
+    else if (row == ST_ARP_MODE)
+        text_cat(t, ARP_MODE_NAME[set.arp_mode % ARP_NMODE]);
     else
         text_cat(t, ui.reset_arm ? "YES" : "NO");
 }
@@ -2356,6 +2471,8 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
         set.arp_rate = (uint8_t)clamp((int32_t)set.arp_rate + (e > 0 ? 1 : -1), 0, 3);
     } else if (row == ST_ARP_OCT) {
         set.arp_oct = (uint8_t)clamp((int32_t)set.arp_oct + (e > 0 ? 1 : -1), 1, 3);
+    } else if (row == ST_ARP_MODE) {
+        set.arp_mode = (uint8_t)clamp((int32_t)set.arp_mode + (e > 0 ? 1 : -1), 0, (int32_t)ARP_NMODE - 1);
     }
     changed();
     setup_text(row, t);
@@ -2474,20 +2591,36 @@ static void input(void)
         else if (ak & ~was)                  /* latched: a key with none held starts a new set, more keys join it */
             ui.arp_keys = (was ? ui.arp_keys : 0u) | (ak & ~was);
     }
-    if (arp_on && (ui.arp_keys != ui.arp_keys_set || hs_seq != ui.arp_seq || map_seq != ui.arp_map)) {
-        uint8_t held[NKEYS];                 /* the held keys' notes, as the harmony has them now */
-        uint32_t n = 0, j;
-        for (k = 0; k < NKEYS; k++)
-            if (ui.arp_keys >> k & 1u) {
-                int32_t m = map_note(key_in(k));
-                if (m < 0)
-                    continue;
-                for (j = n; j > 0 && held[j - 1] > (uint8_t)m; j--)
-                    held[j] = held[j - 1];
-                held[j] = (uint8_t)m;
-                n++;
+    {                                        /* the order the arp's keys went down: those let go leave it, new ones
+                                              * join at its end (keys pressed together, lowest first) */
+        uint32_t n = 0, j, have = 0;
+        for (j = 0; j < ui.arp_norder; j++)
+            if (ui.arp_keys >> ui.arp_order[j] & 1u) {
+                have |= 1u << ui.arp_order[j];
+                ui.arp_order[n++] = ui.arp_order[j];
             }
+        for (k = 0; k < NKEYS; k++)
+            if ((ui.arp_keys & ~have) >> k & 1u)
+                ui.arp_order[n++] = (uint8_t)k;
+        ui.arp_norder = (uint8_t)n;
+    }
+    if (arp_on && (ui.arp_keys != ui.arp_keys_set || hs_seq != ui.arp_seq || map_seq != ui.arp_map
+                   || set.arp_mode != ui.arp_mode_set)) {
+        uint8_t held[NKEYS];                 /* the held keys' notes, as the harmony has them now */
+        uint32_t n = 0, j, q;
+        for (q = 0; q < ui.arp_norder; q++) {
+            int32_t m = map_note(key_in(ui.arp_order[q]));
+            if (m < 0)
+                continue;
+            j = n;
+            if (set.arp_mode != ARP_PLAYED)  /* lowest first (AS PLAYED: as they went down) */
+                for (; j > 0 && held[j - 1] > (uint8_t)m; j--)
+                    held[j] = held[j - 1];
+            held[j] = (uint8_t)m;
+            n++;
+        }
         arp_set(held, n);
+        ui.arp_mode_set = set.arp_mode;
         ui.arp_keys_set = ui.arp_keys;
         ui.arp_seq = hs_seq;
         ui.arp_map = map_seq;
@@ -2499,18 +2632,21 @@ static void input(void)
         if (!(btn & bit) || (ui.btn & bit))
             continue;
         acted = 1;
-        if (k == B_OCTDN || k == B_OCTUP) {
-            int32_t o = clamp(set.octave + (k == B_OCTUP ? 1 : -1), -2, 2);
-            if (o != set.octave) {
-                char t[4];
-                keys_release();
-                set.octave = (int8_t)o;
-                changed();
-                t[0] = o < 0 ? '-' : '+';
-                t[1] = (char)('0' + (o < 0 ? -o : o));
-                t[2] = 0;
-                app_say("OCTAVE", t);
+        if (k == B_OCTDN || k == B_OCTUP) {  /* acts when let go: held, ALGORITHM is the transpose; with the other
+                                              * OCT button down too, the octave and the transpose go back to 0 */
+            if (ui.oct_held & 3u) {
+                ui.oct_held |= 4u;
+                if (set.octave || set.transpose) {
+                    keys_release();
+                    set.octave = 0;
+                    set.transpose = 0;
+                    tr_now = 0;
+                    map_seq++;
+                    changed();
+                }
+                app_say("OCTAVE AND TRANSPOSE", "0");
             }
+            ui.oct_held |= (uint8_t)(k == B_OCTUP ? 2u : 1u);
         } else if (k == B_ARP) {             /* acts when let go: held, K1 and K2 set its rate and range */
             ui.arp_held = 1;
             ui.arp_used = 0;
@@ -2590,6 +2726,27 @@ static void input(void)
             app_say(acc_want ? "PLAY" : "STOP", acc_want ? ACC_STYLES[set.acc_style].name : "");
         }
     }
+    for (k = 0; k < 2u; k++) {               /* OCT- or OCT+ let go: the octave steps, unless it was held for something */
+        uint32_t b = k ? B_OCTUP : B_OCTDN;
+        if (!(ui.oct_held >> k & 1u) || (btn >> b & 1u))
+            continue;
+        ui.oct_held &= (uint8_t)~(1u << k);
+        if (!(ui.oct_held & 4u)) {
+            int32_t o = clamp(set.octave + (k ? 1 : -1), -2, 2);
+            if (o != set.octave) {
+                char t[4];
+                keys_release();
+                set.octave = (int8_t)o;
+                changed();
+                t[0] = o < 0 ? '-' : '+';
+                t[1] = (char)('0' + (o < 0 ? -o : o));
+                t[2] = 0;
+                app_say("OCTAVE", t);
+            }
+        }
+        if (!(ui.oct_held & 3u))
+            ui.oct_held = 0;
+    }
     if (ui.arp_held && !(btn >> B_ARP & 1u)) {   /* ARP let go: off, on, latched */
         ui.arp_held = 0;
         if (!ui.arp_used) {
@@ -2617,7 +2774,35 @@ static void input(void)
         if ((e = plat_enc((int)k)) == 0)
             continue;
         acted = 1;
-        if (ui.play_held && k == EN_K1) {    /* PLAY held, K1: the accompaniment's level */
+        if ((ui.oct_held & 3u) && k == EN_ALGO) {   /* OCT- or OCT+ held, ALGORITHM: the transpose */
+            char t[8];
+            int32_t v = clamp(set.transpose + (e > 0 ? 1 : -1), -TRANSPOSE_MAX, TRANSPOSE_MAX);
+            ui.oct_held |= 4u;               /* (letting go does not step the octave) */
+            if (v != set.transpose) {
+                keys_release();
+                set.transpose = (int8_t)v;
+                tr_now = set.transpose;
+                map_seq++;                   /* (notes held from MIDI in move with it) */
+                changed();
+            }
+            transpose_text(t);
+            app_say("TRANSPOSE", t);
+        } else if (ui.arp_held && k >= EN_K1 && k <= EN_K3) {   /* ARP held: K1 its rate, K2 its range, K3 its pattern */
+            ui.arp_used = 1;
+            if (k == EN_K1) {
+                set.arp_rate = (uint8_t)clamp((int32_t)set.arp_rate + (e > 0 ? 1 : -1), 0, 3);
+                app_say("ARP RATE", ARP_RATE_NAME[set.arp_rate]);
+            } else if (k == EN_K2) {
+                char t[4];
+                set.arp_oct = (uint8_t)clamp((int32_t)set.arp_oct + (e > 0 ? 1 : -1), 1, 3);
+                int_text(set.arp_oct, t);
+                app_say("ARP OCTAVES", t);
+            } else {
+                set.arp_mode = (uint8_t)clamp((int32_t)set.arp_mode + (e > 0 ? 1 : -1), 0, (int32_t)ARP_NMODE - 1);
+                app_say("ARP PATTERN", ARP_MODE_NAME[set.arp_mode]);
+            }
+            changed();
+        } else if (ui.play_held && k == EN_K1) {    /* PLAY held, K1: the accompaniment's level */
             char t[8];
             ui.play_used = 1;
             set.acc_level = (uint8_t)clamp((int32_t)set.acc_level + clamp(e, -4, 4) * 5, 0, 125);
@@ -2738,19 +2923,6 @@ static void input(void)
             app_say("SETTING", ST_NAME[ui.setrow]);
         } else if (ui.page == PG_SETUP && k == EN_K1) {
             setup_edit(ui.setrow, e);
-        } else if (ui.arp_held && (k == EN_K1 || k == EN_K2)) {
-            static const char *const *const RATE = ARP_RATE_NAME;
-            ui.arp_used = 1;
-            if (k == EN_K1) {
-                set.arp_rate = (uint8_t)clamp((int32_t)set.arp_rate + (e > 0 ? 1 : -1), 0, 3);
-                app_say("ARP RATE", RATE[set.arp_rate]);
-            } else {
-                char t[4];
-                set.arp_oct = (uint8_t)clamp((int32_t)set.arp_oct + (e > 0 ? 1 : -1), 1, 3);
-                int_text(set.arp_oct, t);
-                app_say("ARP OCTAVES", t);
-            }
-            changed();
         } else if (PG_VOICE(ui.page) && k >= EN_K1 && k <= EN_K4) {   /* a page of the voice: its four */
             const par_t *p = par_at(k - EN_K1);
             char t[8];
@@ -3063,7 +3235,14 @@ static void draw(void)
         cv_text(214, 36, &FONT_XS, t, C_DIM);
         cv_text(10, 48, &FONT_XS, "K3", C_DIM);
         cv_text(28, 48, &FONT_XS, "CHROMA", C_GRAY);
-        cv_text(84, 48, &FONT_XS, ACC_CHROMA_NAME[ch + 1u], set.acc_chroma ? C_WHITE : C_GRAY);   /* gray: the style's own */
+        if (acc_chroma_used(ui.pick)) {
+            cv_text(84, 48, &FONT_XS, ACC_CHROMA_NAME[ch + 1u], set.acc_chroma ? C_WHITE : C_GRAY);   /* gray: the style's own */
+        } else {                         /* this bass line has no approach notes: dim, with a dash */
+            t[0] = 0;
+            text_cat(t, ACC_CHROMA_NAME[ch + 1u]);
+            text_cat(t, " -");
+            cv_text(84, 48, &FONT_XS, t, C_DIM);
+        }
         cv_text(132, 48, &FONT_XS, "ALGO", C_DIM);   /* a contour bass (the DROP lines): what a step up or down is */
         cv_text(164, 48, &FONT_XS, "DROP", C_GRAY);
         cv_text(198, 48, &FONT_XS, ACC_MOVE_NAME[set.acc_move % 3u], C_WHITE);
@@ -3182,9 +3361,9 @@ static void draw(void)
         uint32_t r;
         char v[8];
         for (r = 0; r < ST_N; r++) {
-            int32_t y = 2 + (int32_t)r * 14;
+            int32_t y = 2 + (int32_t)r * 12; /* (eight rows above the firmware's line) */
             if (r == ui.setrow)
-                cv_rect(4, y - 1, 232, 14, C_WHITE);
+                cv_rect(4, y, 232, 12, C_WHITE);
             cv_text(10, y, &FONT_XS, ST_NAME[r], r == ui.setrow ? C_BLACK : C_GRAY);
             setup_text(r, v);
             cv_text(150, y, &FONT_XS, v, r == ui.setrow ? C_BLACK : C_WHITE);
@@ -3384,6 +3563,10 @@ static void draw(void)
     t[2] = 0;
     cv_text(196, 84, &FONT_XS, "OCT", C_GRAY);
     cv_text(196, 98, &FONT_B, t, C_WHITE);
+    if (set.transpose) {                 /* the transpose, when there is one, beside the octave */
+        transpose_text(t);
+        cv_text(219, 84, &FONT_XS, t, C_WHITE);
+    }
     }
     cv_blit(0, 36);
     /* Tonalign's keyboard (its MappingVisualizer): one octave, C to B. A key of the scale or chord is in the
@@ -3681,6 +3864,8 @@ int app_expect(const char *what, int *got)
         *got = acc_bass_fits(set.acc_style);
     else if (!strcmp(what, "chroma"))
         *got = set.acc_chroma;
+    else if (!strcmp(what, "chromaused")) /* K3 acts on the bass line that plays on the style shown */
+        *got = acc_chroma_used(ui.page == PG_STYLES ? ui.pick : set.acc_style);
     else if (!strcmp(what, "accmove"))
         *got = set.acc_move;
     else if (!strcmp(what, "accpart"))
@@ -3937,6 +4122,14 @@ int app_expect(const char *what, int *got)
         *got = arp_len[arp_cur];
     else if (!strcmp(what, "latch"))
         *got = ui.arp_latch;
+    else if (!strcmp(what, "transpose"))
+        *got = set.transpose;
+    else if (!strcmp(what, "arpmode"))
+        *got = set.arp_mode;
+    else if (!strcmp(what, "arpat"))     /* the place of the arp's list last played */
+        *got = arp_at;
+    else if (!strcmp(what, "arpnote"))   /* the arp's note sounding, or -1 */
+        *got = (int)arp_note;
     else if (!strcmp(what, "arprate"))
         *got = set.arp_rate;
     else if (!strcmp(what, "arpoct"))

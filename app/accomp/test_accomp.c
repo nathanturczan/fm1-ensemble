@@ -1588,6 +1588,113 @@ int main(void)
         }
     }
 
+    /* a harmony taking effect while a chord is held: the chord is struck again as the new one on that step, for the
+     * time the old one had left; a chord that had ended waits for its next hit; a hit written on the step is played
+     * once; a bass note the new harmony does not have is taken again as its bottom note */
+    {
+        static const acc_harmony_t D_MAJ = {0xAD6u, 2, 0x244u, 2, ACC_NO_BASS};   /* D F# A in D diatonic: no C */
+        static const acc_style_t LEN4 = {"LEN4", 8, 2, &BASIC_BASS, "10000000", 4, ACC_CHROMA_OFF, {{0, 0}}, {{{0, 0}}},
+                                         {{0, 0, 0, 0}}};
+        static const acc_bass_t LONG = {"LONG", 2, "20000000", BASIC_ROLES, 1, 0, 0, 0};
+        acc_t a;
+        unsigned i, j;
+        int ons, offs;
+        acc_init(&a, &HELD, emit, 0);                    /* one chord a bar, held to the next */
+        a.change = ACC_CHANGE_NOW;
+        a.bass = &LONG;
+        acc_set_harmony(&a, &C_MAJ, 0);
+        for (i = 0; i < 3; i++)
+            acc_step(&a);
+        CHECK("restrike: the chord is held", held(ACC_PART_CHORD, -1) > 0, 1);
+        acc_set_harmony(&a, &G_MAJ, 0);
+        nlog = 0;
+        acc_step(&a);
+        for (ons = 0, j = 0; j < (unsigned)nlog; j++)
+            if (log_[j].part == ACC_PART_CHORD && log_[j].on) {
+                ons++;
+                CHECK("restrike: the new chord's notes", G_MAJ.chord >> (log_[j].note % 12) & 1, 1);
+            }
+        CHECK("restrike: the new chord is struck on the step the harmony took", ons, a.chord_n);
+        CHECK("restrike: it has notes", ons > 0, 1);
+        for (j = 0; j < a.chord_n; j++)
+            CHECK("restrike: and they are sounding", a.chord_on >> j & 1, 1);
+        CHECK("restrike: the bass note C stays, being in the scale", a.bass_note % 12, 0);
+        nlog = 0;
+        for (i = 0; i < 3; i++)
+            acc_step(&a);
+        for (ons = 0, j = 0; j < (unsigned)nlog; j++)
+            ons += log_[j].part == ACC_PART_CHORD && log_[j].on;
+        CHECK("restrike: once only, and held to the next hit", ons, 0);
+        /* the same harmony again, or only another scale under the same chord: nothing is struck */
+        acc_set_harmony(&a, &G_MAJ, 0);
+        nlog = 0;
+        acc_step(&a);
+        for (ons = 0, j = 0; j < (unsigned)nlog; j++)
+            ons += log_[j].part == ACC_PART_CHORD && log_[j].on;
+        CHECK("restrike: the same chord is not struck again", ons, 0);
+        /* a change that lands on the written hit: the chord once */
+        acc_set_harmony(&a, &F_MAJ, 0);
+        for (i = 0; a.pos[1] != 0 && i < 8; i++)
+            acc_step(&a);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        nlog = 0;
+        acc_step(&a);
+        for (ons = 0, j = 0; j < (unsigned)nlog; j++)
+            ons += log_[j].part == ACC_PART_CHORD && log_[j].on;
+        CHECK("restrike: on a written hit the chord sounds once", ons, a.chord_n);
+        /* a bass note the new harmony does not have: its bottom note at once, and the chord with it */
+        acc_step(&a);
+        CHECK("restrike: the bass holds C", a.bass_note % 12, 0);
+        acc_set_harmony(&a, &D_MAJ, 0);
+        nlog = 0;
+        acc_step(&a);
+        CHECK("restrike: the bass takes the new bottom note on that step", a.bass_note % 12, 2);
+        for (ons = offs = 0, j = 0; j < (unsigned)nlog; j++)
+            if (log_[j].part == ACC_PART_BASS) {
+                ons += log_[j].on;
+                offs += !log_[j].on;
+            }
+        CHECK("restrike: the bass, one note begun", ons, 1);
+        CHECK("restrike: .. and the old one let go", offs, 1);
+        /* a chord of four steps, changed after two: the new one lasts the two that were left */
+        acc_init(&a, &LEN4, emit, 0);
+        a.change = ACC_CHANGE_NOW;
+        acc_set_harmony(&a, &C_MAJ, 0);
+        for (i = 0; i < 2; i++)
+            acc_step(&a);
+        acc_set_harmony(&a, &F_MAJ, 0);
+        acc_step(&a);
+        CHECK("restrike: struck again", held(ACC_PART_CHORD, -1) > 0, 1);
+        acc_step(&a);
+        CHECK("restrike: still sounding a step on", a.chord_on != 0, 1);
+        acc_step(&a);
+        CHECK("restrike: and over when the old chord would have been", a.chord_on, 0);
+        /* .. changed after it has ended: nothing until the next hit */
+        acc_set_harmony(&a, &G_MAJ, 0);
+        nlog = 0;
+        for (i = 0; i < 3; i++)
+            acc_step(&a);
+        for (ons = 0, j = 0; j < (unsigned)nlog; j++)
+            ons += log_[j].part == ACC_PART_CHORD && log_[j].on;
+        CHECK("restrike: a chord that had ended is not struck", ons, 0);
+        acc_step(&a);
+        CHECK("restrike: .. it comes with its hit", a.chord_on != 0, 1);
+        /* with the change waiting for a beat, the same on that beat */
+        acc_init(&a, &HELD, emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        acc_step(&a);
+        acc_set_harmony(&a, &G_MAJ, 0);
+        nlog = 0;
+        acc_step(&a);                                    /* step 1: inside the beat, nothing yet */
+        for (ons = 0, j = 0; j < (unsigned)nlog; j++)
+            ons += log_[j].part == ACC_PART_CHORD && log_[j].on;
+        CHECK("restrike: a change waiting for the beat strikes nothing before it", ons, 0);
+        acc_step(&a);
+        for (ons = 0, j = 0; j < (unsigned)nlog; j++)
+            ons += log_[j].part == ACC_PART_CHORD && log_[j].on;
+        CHECK("restrike: and the chord on the beat", ons, a.chord_n);
+    }
+
     printf(fails ? "accomp: %d check(s) failed\n" : "accomp: all checks passed\n", fails);
     return fails != 0;
 }

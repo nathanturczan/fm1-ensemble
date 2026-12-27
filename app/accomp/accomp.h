@@ -176,6 +176,9 @@ typedef struct {
     int16_t bass_note;                       /* sounding bass note, or -1 */
     int16_t last_bass;                       /* the last bass note sounded, or -1 */
     uint8_t bass_left;
+    uint8_t restrike;                        /* a harmony took effect: bit 0 the bass note it let go, bit 1 the
+                                              * chord held then, is to be sounded again on that layer's next step */
+    uint8_t rs_left;                         /* .. the steps the bass note had left (0: to the next hit) */
     uint8_t chord_notes[ACC_MAX_CHORD], chord_n, chord_left;   /* the last voicing (the next leads from it) */
     uint8_t chord_on;                        /* bit i: chord_notes[i] is sounding */
     uint8_t drum_on;                         /* bit r: drum r was struck on the last step (let go on this one) */
@@ -205,7 +208,10 @@ void acc_change_style(acc_t *a, const acc_style_t *style);
 unsigned acc_step_in(unsigned step, unsigned from_spb, unsigned to_spb);
 /* The harmony to play, and the one after it if known (null if not). Takes effect as a->change says. When it does,
  * a sounding chord note that the new chord does not have is let go, and so is a bass note in neither the new chord
- * nor the new scale; the rest ring on, and the chord is struck again at the pattern's next hit. */
+ * nor the new scale. A chord that was held is struck again as the new chord on the chords' next step (the step the
+ * harmony took effect on, when the chords are stepped with it), for as long as the old one had left; a bass note
+ * let go is taken again as the new bottom note on the bass's next step. Where the pattern has a hit on that step it
+ * is played as written, once. A chord that was not sounding waits for the pattern's next hit. */
 void acc_set_harmony(acc_t *a, const acc_harmony_t *h, const acc_harmony_t *next);
 /* The bottom note (the inversion), as a note: the chord is voiced upward from that very note, so of two notes the
  * higher gives the higher chord, and the bass stands a->bottom_bass semitones from it (one octave under: it rises
