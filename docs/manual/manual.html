@@ -115,6 +115,20 @@ second, so the FM-1 follows about a second behind the host.</p>
 <p>Whatever hosts the ensemble leads the FM-1 this way, the Dashboard's plugin in a DAW included: with the plugin
 hosting an ensemble inside Ableton Live and the bridge following it, pressing play in Live moves the FM-1 through
 the piece's scales and chords, quarter tones and all.</p>
+<h3>The beat, from a DAW</h3>
+<pre>python3 tools/room_bridge.py --clock "IAC Driver Bus 1"</pre>
+<p>The ensemble carries a tempo and no beat, so by itself the FM-1's bar starts wherever its own PLAY was pressed.
+With <code>--clock</code> the bridge also listens to a DAW's MIDI clock and tells the FM-1 where the beat and the
+bar line are, a few times a bar, along with the DAW's tempo and whether it is playing. In Ableton Live, switch Sync
+on for a MIDI output (Settings, Link, Tempo, MIDI) and give the bridge that port's name. MIDI clock does not say the
+time signature, so anything but 4/4 is given with <code>--bar 3/4</code>. What the FM-1 does with the beat is its
+FOLLOW HOST setting (chapter 13): to begin with its beat and bar line are the host's, its bar has the host's number
+of beats, and PLAY pressed on the FM-1 starts on the host's next bar line.</p>
+<p>With no DAW, <code>--own-beat</code> has the bridge count the bar itself at the ensemble's tempo, so that all the
+FM-1s on that bridge share one downbeat.</p>
+<p>The bridge also passes on the harmony the host is about to move to, when the ensemble says so: the scale or
+chord under the Dashboard's pointer before it is clicked, or the next change of a prewritten piece. The
+accompaniment's bass aims its approach notes there.</p>
 <h3>Without the cable</h3>
 <pre>python3 tools/room_bridge.py --ble</pre>
 <p>With <code>--ble</code> the bridge also finds every FM-1 in Bluetooth range and feeds it in the same way. The
@@ -260,7 +274,8 @@ through the same mapping as the keys, are sounded, and are passed on to USB and 
 plugged in plays in the ensemble's harmony too. Pitch bend from that keyboard bends your part, by the ranges BEND UP
 and BEND DOWN on the settings page (2 semitones each to begin with), and the bend is added to a key's own tuning when
 the scale has quarter tones. Its wheel (control change 1) and channel pressure are a vibrato, its pedal (64) holds
-notes, and control changes 5 and 65 are the glide's time and switch. Notes are taken from any channel but 2 and 3,
+notes, and control changes 5 and 65 are the glide's time and switch. The bend, the wheel, the pressure, and the
+pedal are passed on with the notes, to the outputs they did not come in at. Notes are taken from any channel but 2 and 3,
 which play the accompaniment's bass and chords, 10, which plays the drums, and 16; MIDI CHANNEL on the settings page
 names one channel instead, which is then also the channel your keys send on (channel 1 otherwise). The harmony
 itself is ordinary MIDI on channel 16, so anything that can send it can lead an FM-1; the message is written down
@@ -647,6 +662,7 @@ chooses the row and <b class="k k1">K1</b> changes its value.</p>
 to 15.</td></tr>
 <tr><th>BEND UP, BEND DOWN</th><td>How far pitch bend from a MIDI keyboard goes each way: 0 to 12 semitones.</td></tr>
 <tr><th>PRESSURE</th><td>OFF, or VIBRATO: leaning on a held key makes it waver.</td></tr>
+<tr><th>FOLLOW HOST</th><td>How far a host's beat is followed: OFF, BEAT, BAR, or PLAY. See below.</td></tr>
 <tr><th>RESET EVERYTHING</th><td>Turn K1 to YES, then press SEL. See below.</td></tr>
 <tr><th>FIRMWARE</th><td>The version installed.</td></tr>
 </table>
@@ -660,6 +676,15 @@ that step plays the new harmony instead. Your own keys and the arpeggiator alway
 <p><b>LISTEN TO</b> starts at ANY, which follows whichever sender was heard last. USB, BLUETOOTH, and TRS take the
 harmony from that input alone, and NONE keeps the harmony the FM-1 already has. Notes arriving at the other inputs
 still play.</p>
+<p><b>FOLLOW HOST</b> matters when the host says where its beat is (the bridge with <code>--clock</code> or
+<code>--own-beat</code>, chapter 4). It starts at BAR: the FM-1's beat and bar line fall with the host's, and its bar
+has the host's number of beats, shown beside the tempo (3/4). A bar length of your own (PLAY held, SELECT) stands
+against the host's, and then only the beat is shared. BEAT shares the beat alone. PLAY also makes the host's start
+and stop the FM-1's PLAY; it is not where the setting starts, so that a player can sit out. OFF leaves the clock to
+itself. While a host is followed, PLAY waits for the host's next bar line. The clock is brought into line by running
+a little faster or slower, and when it is far out while the accompaniment plays, the step nearest the host's bar
+line becomes the first of a bar, so nothing is struck twice or left out. Eight seconds after the host's last word
+the clock is its own again.</p>
 <p>Settings keep themselves three seconds after the last change, and <b class="k">SAVE</b> keeps them at once; its
 light is on while something is waiting to be kept. They come back when the FM-1 is switched on. A sound you have
 shaped is not among them.</p>
@@ -814,6 +839,7 @@ decay</td></tr>
 <tr><th>MIDI CHANNEL</th><td>ANY, 1, 4 to 9, 11 to 15</td></tr>
 <tr><th>BEND UP, DOWN</th><td>0 to 12 semitones</td></tr>
 <tr><th>PRESSURE</th><td>OFF, VIBRATO</td></tr>
+<tr><th>FOLLOW HOST</th><td>OFF, BEAT, BAR, PLAY</td></tr>
 <tr><th>Last row</th><td>RESET EVERYTHING: K1 to YES, then SEL. Or HOME held at switch-on</td></tr>
 </table>
 </div>
@@ -826,10 +852,12 @@ decay</td></tr>
 <p>The home screen lists two places that do not open, and a few of the printed buttons are waiting for the thing
 they are printed for. This is what is missing, with the issue on GitHub where each is followed.</p>
 <table class="def">
-<tr><th>A shared downbeat</th><td>FM-1s share a tempo and do not share a bar: each starts its bar when its own PLAY is
-pressed. <span class="via">#5</span></td></tr>
-<tr><th>The next chord</th><td>The accompaniment learns a chord when it arrives, so the bass cannot yet lead into a
-change. <span class="via">#31</span></td></tr>
+<tr><th>A beat from the ensemble</th><td>The FM-1 follows a host's beat and bar line, and today only the bridge can
+say them, from a DAW's MIDI clock or its own count. The ensemble itself, the Dashboard's plugin, and the iPhone app
+carry a tempo and no beat, and no time signature. <span class="via">#5</span></td></tr>
+<tr><th>The next chord, everywhere</th><td>The bass leads into a change when the ensemble announces it (the
+Dashboard's pointer over a target, a prewritten piece). The bridge sees that as often as it reads the ensemble, so
+a short hover is missed, and the plugin and the iPhone app do not say it. <span class="via">#31</span></td></tr>
 <tr><th>Keeping a sound</th><td>A sound shaped with ENV, LFO, EDIT, or the filter is lost at the next PRESET. SAVE
 keeps settings only. <span class="via">#30</span></td></tr>
 <tr><th>More effects</th><td>There is a chorus, a delay, and a reverb, in that order and in mono. Distortion beyond

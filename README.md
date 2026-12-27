@@ -105,7 +105,7 @@ switch-on (it then plays in C diatonic).
 - **Starting over.** RESET EVERYTHING is the last row of the settings (GLO): K1 to YES, then SEL. HOME held while
   switching on does the same.
 
-What is not there yet (a shared downbeat between FM-1s, the next chord ahead of time, keeping a shaped sound) is the manual's chapter 15 and the [issues](https://github.com/nathanturczan/fm1-ensemble/issues).
+What is not there yet (a beat and a time signature from the ensemble itself, which today only the bridge's `--clock` and `--own-beat` supply; keeping a shaped sound) is the manual's chapter 15 and the [issues](https://github.com/nathanturczan/fm1-ensemble/issues).
 
 <br clear="right">
 
