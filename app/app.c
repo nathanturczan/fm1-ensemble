@@ -2745,7 +2745,8 @@ enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_EDIT, PG_STYLES, PG_MENU, PG_SOUNDS
  * switch the voices. SELECT moves through an operator's three rows. */
 enum { SC_OP1, SC_PIT = 6, SC_GLO, SC_N };
 static const uint8_t EDIT_KEY[10] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22};   /* the labelled black keys, left to right */
-enum { PK_NONE, PK_TW, PK_OP, PK_VOICE, PK_GLIDE, PK_GLISS, PK_FX };   /* (PK_FX: byte `at` of set.fx) */
+enum { PK_NONE, PK_TW, PK_OP, PK_VOICE, PK_GLIDE, PK_GLISS, PK_FX, PK_ALG };   /* (PK_FX: byte `at` of set.fx;
+                                                                                * PK_ALG: the algorithm, as ALGO's) */
 typedef struct {
     const char *name;
     uint8_t kind, at;                    /* PK_TW: tw[at]; PK_OP: byte `at` of the operator; PK_VOICE: of the voice */
@@ -2753,10 +2754,20 @@ typedef struct {
 } par_t;
 static const par_t PAR_ENV[4] = {{"ATTACK", PK_TW, TW_ATK, -60, 60, 0, 3}, {"DECAY", PK_TW, TW_DEC, -60, 60, 0, 3},
     {"SUSTAIN", PK_TW, TW_SUS, -60, 60, 0, 3}, {"RELEASE", PK_TW, TW_REL, -60, 60, 0, 3}};
-static const par_t PAR_LFO[4] = {{"SPEED", PK_TW, TW_LSPD, 0, 99, 0, 3}, {"DELAY", PK_TW, TW_LDLY, 0, 99, 0, 3},
-    {"PITCH", PK_TW, TW_LPIT, 0, 99, 0, 3}, {"AMP", PK_TW, TW_LAMP, 0, 99, 0, 3}};
-static const par_t PAR_GLO[4] = {{"BRIGHT", PK_TW, TW_BRI, -64, 63, 0, 4}, {"FEEDBACK", PK_TW, TW_FB, -7, 7, 0, 1},
-    {"RATIO", PK_TW, TW_RATIO, -8, 8, 0, 1}, {"DETUNE", PK_TW, TW_DET, 0, 126, 0, 6}};
+/* LFO: the four that shape it; SELECT: its wave, whether a key starts it again, and how far it reaches the pitch */
+#define LFO_ROWS 2u
+static const par_t PAR_LFO[LFO_ROWS][4] = {
+    {{"SPEED", PK_TW, TW_LSPD, 0, 99, 0, 3}, {"DELAY", PK_TW, TW_LDLY, 0, 99, 0, 3},
+     {"PITCH", PK_TW, TW_LPIT, 0, 99, 0, 3}, {"AMP", PK_TW, TW_LAMP, 0, 99, 0, 3}},
+    {{"WAVE", PK_VOICE, 142, 0, 5, 0, 1}, {"KEY SYNC", PK_VOICE, 141, 0, 1, 0, 1},
+     {"PIT SENS", PK_VOICE, 143, 0, 7, 0, 1}, {0, PK_NONE, 0, 0, 0, 0, 0}}};
+/* GLO: the tone's four, laid over the voice; SELECT: the voice's own algorithm, feedback, and oscillator sync */
+#define GLO_ROWS 2u
+static const par_t PAR_GLO[GLO_ROWS][4] = {
+    {{"BRIGHT", PK_TW, TW_BRI, -64, 63, 0, 4}, {"FEEDBACK", PK_TW, TW_FB, -7, 7, 0, 1},
+     {"RATIO", PK_TW, TW_RATIO, -8, 8, 0, 1}, {"DETUNE", PK_TW, TW_DET, 0, 126, 0, 6}},
+    {{"ALGORITHM", PK_ALG, 0, 0, 31, -1, 1}, {"FB LEVEL", PK_VOICE, 135, 0, 7, 0, 1},
+     {"OSC SYNC", PK_VOICE, 136, 0, 1, 0, 1}, {0, PK_NONE, 0, 0, 0, 0, 0}}};
 static const par_t PAR_FLT[2][4] = {     /* the filter's page (FX): what is heard; then how it moves (SELECT) */
     {{"CUTOFF", PK_TW, TW_FCUT, 0, 127, 0, 2}, {"RESO", PK_TW, TW_FRES, 0, 127, 0, 4},
      {"ENV AMT", PK_TW, TW_FENV, -63, 63, 0, 3}, {"DRIVE", PK_TW, TW_FDRV, 0, 127, 0, 4}},
@@ -2777,15 +2788,37 @@ static const par_t PAR_FX[FX_ROWS - 2u][4] = {
      {0, PK_NONE, 0, 0, 0, 0, 0}, {0, PK_NONE, 0, 0, 0, 0, 0}}};
 static const char *const FX_ROW_NAME[FX_ROWS] = {"CUTOFF AND DRIVE", "KEY AND ENVELOPE", "CHORUS", "DELAY", "REVERB",
                                                  "SENDS"};
-static const par_t PAR_PIT[4] = {{"TRANSPOSE", PK_VOICE, 144, 0, 48, 24, 1}, {"GLIDE", PK_GLIDE, 0, 0, 99, 0, 3},
-    {"GLISS", PK_GLISS, 0, 0, GLISS_MAX, 0, 1}, {0, PK_NONE, 0, 0, 0, 0, 0}};
-static const par_t PAR_OP[3][4] = {      /* an operator's: its level and pitch; its envelope (99 fastest); the rest */
+/* PIT: the transpose and the glides; SELECT: the pitch envelope's four rates, then its four levels (50: no bend) */
+#define PIT_ROWS 3u
+static const par_t PAR_PIT[PIT_ROWS][4] = {
+    {{"TRANSPOSE", PK_VOICE, 144, 0, 48, 24, 1}, {"GLIDE", PK_GLIDE, 0, 0, 99, 0, 3},
+     {"GLISS", PK_GLISS, 0, 0, GLISS_MAX, 0, 1}, {0, PK_NONE, 0, 0, 0, 0, 0}},
+    {{"RATE 1", PK_VOICE, 126, 0, 99, 0, 3}, {"RATE 2", PK_VOICE, 127, 0, 99, 0, 3},
+     {"RATE 3", PK_VOICE, 128, 0, 99, 0, 3}, {"RATE 4", PK_VOICE, 129, 0, 99, 0, 3}},
+    {{"LEVEL 1", PK_VOICE, 130, 0, 99, 50, 3}, {"LEVEL 2", PK_VOICE, 131, 0, 99, 50, 3},
+     {"LEVEL 3", PK_VOICE, 132, 0, 99, 50, 3}, {"LEVEL 4", PK_VOICE, 133, 0, 99, 50, 3}}};
+/* An operator's six rows, every value a DX7 has for it: its level and pitch; its envelope's four rates (99 the
+ * fastest) and four levels; how velocity, the LFO, and the key's height reach it, and whether its pitch is fixed; its
+ * level along the keyboard (the break point, and how deep to its left and right); the shapes of those two slopes */
+#define OP_ROWS 6u
+static const par_t PAR_OP[OP_ROWS][4] = {
     {{"LEVEL", PK_OP, 16, 0, 99, 0, 3}, {"RATIO", PK_OP, 18, 0, 31, 0, 1}, {"FINE", PK_OP, 19, 0, 99, 0, 3},
      {"DETUNE", PK_OP, 20, 0, 14, 7, 1}},
-    {{"ATK RATE", PK_OP, 0, 0, 99, 0, 3}, {"DEC RATE", PK_OP, 1, 0, 99, 0, 3}, {"SUS LEVEL", PK_OP, 6, 0, 99, 0, 3},
-     {"REL RATE", PK_OP, 3, 0, 99, 0, 3}},
-    {{"VELOCITY", PK_OP, 15, 0, 7, 0, 1}, {"KEY RATE", PK_OP, 13, 0, 7, 0, 1}, {"LFO AMP", PK_OP, 14, 0, 3, 0, 1},
-     {"FIXED HZ", PK_OP, 17, 0, 1, 0, 1}}};
+    {{"RATE 1", PK_OP, 0, 0, 99, 0, 3}, {"RATE 2", PK_OP, 1, 0, 99, 0, 3}, {"RATE 3", PK_OP, 2, 0, 99, 0, 3},
+     {"RATE 4", PK_OP, 3, 0, 99, 0, 3}},
+    {{"LEVEL 1", PK_OP, 4, 0, 99, 0, 3}, {"LEVEL 2", PK_OP, 5, 0, 99, 0, 3}, {"LEVEL 3", PK_OP, 6, 0, 99, 0, 3},
+     {"LEVEL 4", PK_OP, 7, 0, 99, 0, 3}},
+    {{"VELOCITY", PK_OP, 15, 0, 7, 0, 1}, {"KEY RATE", PK_OP, 13, 0, 7, 0, 1}, {"AMP MOD", PK_OP, 14, 0, 3, 0, 1},
+     {"FIXED HZ", PK_OP, 17, 0, 1, 0, 1}},
+    {{"BREAK PT", PK_OP, 8, 0, 99, 0, 1}, {"L DEPTH", PK_OP, 9, 0, 99, 0, 3}, {"R DEPTH", PK_OP, 10, 0, 99, 0, 3},
+     {0, PK_NONE, 0, 0, 0, 0, 0}},
+    {{"L CURVE", PK_OP, 11, 0, 3, 0, 1}, {"R CURVE", PK_OP, 12, 0, 3, 0, 1}, {0, PK_NONE, 0, 0, 0, 0, 0},
+     {0, PK_NONE, 0, 0, 0, 0, 0}}};
+static const char *const OP_ROW_NAME[OP_ROWS] = {"LEVEL AND PITCH", "ENVELOPE RATES", "ENVELOPE LEVELS",
+                                                 "VELOCITY AND LFO", "KEY SCALING", "SCALING CURVES"};
+static const char *const PIT_ROW_NAME[PIT_ROWS] = {"TRANSPOSE AND GLIDE", "ENVELOPE RATES", "ENVELOPE LEVELS"};
+static const char *const GLO_ROW_NAME[GLO_ROWS] = {"TONE", "ALGORITHM"};
+static const char *const LFO_ROW_NAME[LFO_ROWS] = {"SPEED AND DEPTH", "WAVE"};
 static struct {
     char msg[2][24];
     uint32_t msg_until;
@@ -2826,6 +2859,7 @@ static struct {
     uint32_t boot_at, boot_t0;
     uint8_t menu, drum, setrow;          /* the cursors of the home screen, the drums' page, and the settings' */
     uint8_t design, frow;                /* .. of the sound design's list, and the filter's row of knobs */
+    uint8_t lrow;                        /* .. and the LFO's */
     uint8_t sq_cur, sq_rec;              /* the sequencer's page: the step under the cursor; REC is on (a key writes
                                           * its note there and the cursor moves on) */
     uint8_t sq_rec_dn;                   /* REC is down there, its hold not yet acted */
@@ -2840,10 +2874,15 @@ static struct {
 
 static const par_t *par_at(uint32_t j)   /* what K(j + 1) edits on the page shown */
 {
-    return ui.page == PG_ENV ? &PAR_ENV[j] : ui.page == PG_LFO ? &PAR_LFO[j]
+    return ui.page == PG_ENV ? &PAR_ENV[j] : ui.page == PG_LFO ? &PAR_LFO[ui.lrow % LFO_ROWS][j]
         : ui.page == PG_FILTER ? (ui.frow < 2u ? &PAR_FLT[ui.frow][j] : &PAR_FX[(ui.frow - 2u) % (FX_ROWS - 2u)][j])
-        : ui.sect == SC_GLO ? &PAR_GLO[j]
-        : ui.sect == SC_PIT ? &PAR_PIT[j] : &PAR_OP[ui.row % 3u][j];
+        : ui.sect == SC_GLO ? &PAR_GLO[ui.row % GLO_ROWS][j]
+        : ui.sect == SC_PIT ? &PAR_PIT[ui.row % PIT_ROWS][j] : &PAR_OP[ui.row % OP_ROWS][j];
+}
+
+static uint32_t edit_rows(void)          /* EDIT: the rows SELECT goes through in the section chosen */
+{
+    return ui.sect == SC_GLO ? GLO_ROWS : ui.sect == SC_PIT ? PIT_ROWS : OP_ROWS;
 }
 
 static uint8_t *par_byte(const par_t *p)  /* the voice's byte (the operators are stored the sixth first) */
@@ -2854,7 +2893,7 @@ static uint8_t *par_byte(const par_t *p)  /* the voice's byte (the operators are
 static int32_t par_get(const par_t *p)
 {
     return p->kind == PK_TW ? tw[p->at] : p->kind == PK_GLIDE ? set.glide : p->kind == PK_GLISS ? set.gliss
-        : p->kind == PK_FX ? ((const uint8_t *)&set.fx)[p->at] : *par_byte(p);
+        : p->kind == PK_FX ? ((const uint8_t *)&set.fx)[p->at] : p->kind == PK_ALG ? snd_alg : *par_byte(p);
 }
 
 static void changed(void);
@@ -2878,6 +2917,8 @@ static void par_set(const par_t *p, int32_t v)
         fx_set(&set.fx);
         changed();
         return;
+    } else if (p->kind == PK_ALG) {
+        snd_alg = (uint8_t)v;
     } else {
         *par_byte(p) = (uint8_t)v;
     }
@@ -2911,6 +2952,26 @@ static void par_text(const par_t *p, char *t)   /* its value as shown: signed wh
             int_text((int32_t)fx_time_ms((uint32_t)v, 1200), t);
             text_cat(t, "MS");
         }
+        return;
+    }
+    if ((p->kind == PK_OP && p->at == 17u) || (p->kind == PK_VOICE && (p->at == 136u || p->at == 141u))) {
+        text_cat(t, v ? "ON" : "OFF");   /* a fixed pitch, the oscillators' sync, the LFO's */
+        return;
+    }
+    if (p->kind == PK_OP && (p->at == 11u || p->at == 12u)) {   /* a scaling curve: down or up, straight or bent */
+        static const char *const CURVE[4] = {"-LIN", "-EXP", "+EXP", "+LIN"};
+        text_cat(t, CURVE[v & 3]);
+        return;
+    }
+    if (p->kind == PK_VOICE && p->at == 142u) {
+        static const char *const WAVE[6] = {"TRI", "SAW DN", "SAW UP", "SQUARE", "SINE", "S+HOLD"};
+        text_cat(t, WAVE[v < 6 ? v : 0]);
+        return;
+    }
+    if (p->kind == PK_OP && p->at == 8u) {   /* the break point as its key: 0 is A-1, 39 C3 (a DX7's C3: middle C) */
+        static const char *const KEY[12] = {"A", "A#", "B", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#"};
+        text_cat(t, KEY[v % 12]);
+        int_text((v + 9) / 12 - 1, t + (KEY[v % 12][1] ? 2 : 1));
         return;
     }
     if ((p->lo - p->bias) < 0 && v > 0)
@@ -3984,9 +4045,9 @@ static void input(void)
             if (!(keys & bit) || (ui.keys & bit))
                 continue;
             if (ek < SC_N) {
+                if ((ek >= SC_PIT) != (ui.sect >= SC_PIT) || ek >= SC_PIT)
+                    ui.row = 0;          /* (from one operator to another the row stays: the same four of each) */
                 ui.sect = (uint8_t)ek;
-                if (ek >= SC_PIT)
-                    ui.row = 0;
                 app_say("EDIT", SECT[ek]);
             } else if (set.mono != (ek == 8u)) {
                 set.mono = (uint8_t)(ek == 8u);
@@ -4592,9 +4653,18 @@ static void input(void)
             } else
             app_say(p->name, t);
             ui.hot = (uint8_t)(k - EN_K1 + 1u);
-        } else if (k == EN_SELECT && ui.page == PG_EDIT) {   /* SELECT: an operator's rows */
-            if (ui.sect < SC_PIT)
-                ui.row = (uint8_t)((ui.row + (e > 0 ? 1u : 2u)) % 3u);
+        } else if (k == EN_SELECT && ui.page == PG_EDIT) {   /* SELECT: the section's rows */
+            static const char *const SECT[SC_N] = {"OP1", "OP2", "OP3", "OP4", "OP5", "OP6", "PITCH", "GLOBAL"};
+            char t[32] = "";
+            uint32_t n = edit_rows();
+            ui.row = (uint8_t)((ui.row % n + (e > 0 ? 1u : n - 1u)) % n);
+            text_cat(t, ui.sect == SC_GLO ? GLO_ROW_NAME[ui.row] : ui.sect == SC_PIT ? PIT_ROW_NAME[ui.row]
+                     : OP_ROW_NAME[ui.row]);
+            app_say(SECT[ui.sect], t);
+            ui.redraw = 1;
+        } else if (k == EN_SELECT && ui.page == PG_LFO) {    /* .. and the LFO's two */
+            ui.lrow = (uint8_t)((ui.lrow + 1u) % LFO_ROWS);
+            app_say("LFO", LFO_ROW_NAME[ui.lrow]);
             ui.redraw = 1;
         } else if (k == EN_SELECT && ui.page != PG_SOUNDS) {   /* SELECT: the cursor in the list of ensembles */
             if (ui.page == PG_ROOMS && rl_n)
@@ -5228,7 +5298,8 @@ static void draw(void)
             cv_text(x, 95, &FONT_B, t, p->lo - p->bias < 0 && !v ? C_GRAY : C_WHITE);
         }
         cv_text(10, 118, &FONT_XS, ui.page == PG_ENV ? "0: as made (the thin line)   HOME back"
-                : ui.page == PG_LFO ? "the sound's own   hold LFO: a vibrato to play"
+                : ui.page == PG_LFO ? (ui.lrow ? "SELECT: its speed and depth   HOME back"
+                                               : "SELECT: its wave   hold LFO: a vibrato to play")
                 : ui.frow == 0u ? "SELECT: key, envelope, effects   HOME back"
                 : ui.frow == 1u ? "SELECT: chorus, delay, reverb   HOME back"
                 : ui.frow == FX_ROWS - 1u ? "what else the effects are sent" : "K4: on or off   SELECT: the others", C_GRAY);
@@ -5244,10 +5315,15 @@ static void draw(void)
         if (ui.page == PG_EDIT) {            /* the section, as the black key that chose it is labelled */
             static const char *const SECT[SC_N] = {"OP1", "OP2", "OP3", "OP4", "OP5", "OP6", "PIT", "GLO"};
             int32_t x = cv_text(84, 2, &FONT_XS, SECT[ui.sect], C_WHITE);
-            if (ui.sect < SC_PIT) {
-                static const char *const ROW[3] = {"1/3", "2/3", "3/3"};
-                x = cv_text(x + 6, 2, &FONT_XS, sa_synth_carriers(snd_alg) >> (5u - ui.sect) & 1u ? "carrier" : "modulator", C_GRAY);
-                cv_text(x + 5, 2, &FONT_XS, ROW[ui.row % 3u], C_DIM);
+            {                                /* the row of the section's, "2/6" */
+                char r[8] = "", n[4];
+                int_text((int32_t)(ui.row % edit_rows()) + 1, r);
+                text_cat(r, "/");
+                int_text((int32_t)edit_rows(), n);
+                text_cat(r, n);
+                if (ui.sect < SC_PIT)
+                    x = cv_text(x + 6, 2, &FONT_XS, sa_synth_carriers(snd_alg) >> (5u - ui.sect) & 1u ? "carrier" : "modulator", C_GRAY);
+                cv_text(x + 5, 2, &FONT_XS, r, C_DIM);
             }
         }
         for (j = 0; j < 4u; j++) {
@@ -5268,8 +5344,12 @@ static void draw(void)
             else
                 cv_rect(x + at, 72, zero - at + 2, 7, C_WHITE);
         }
-        cv_text(10, 96, &FONT_XS, ui.sect < SC_PIT ? "black keys choose   SELECT: more rows"
-                : "black keys choose, as printed above them", C_GRAY);
+        {                                    /* what the row is, then how to move */
+            const char *rn = ui.sect == SC_GLO ? GLO_ROW_NAME[ui.row % GLO_ROWS]
+                : ui.sect == SC_PIT ? PIT_ROW_NAME[ui.row % PIT_ROWS] : OP_ROW_NAME[ui.row % OP_ROWS];
+            cv_text(10, 84, &FONT_XS, rn, C_GRAY);
+        }
+        cv_text(10, 100, &FONT_XS, "black keys choose   SELECT: more rows", C_GRAY);
         cv_text(10, 118, &FONT_XS, "PRESET starts afresh   HOME back", C_GRAY);
     } else if (ui.page == PG_ROOMS) {    /* the ensembles the bridge can follow: SELECT moves, SEL follows, HOME leaves */
         if (rl_seq == ui.pick_seq) {

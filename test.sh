@@ -42,5 +42,8 @@ app/build/host/ensemble_host app/tests/beat.txt app/build/host/beat
 # the 128 places for sounds, SAVE held, FACTORY SOUNDS, and DX7 banks and voices over MIDI
 rm -rf app/build/host/sounds && mkdir -p app/build/host/sounds
 app/build/host/ensemble_host app/tests/sounds.txt app/build/host/sounds
+# the full DX7 voice on EDIT: every operator row, the pitch envelope, the voice's own under GLO, the LFO's wave
+rm -rf app/build/host/edit && mkdir -p app/build/host/edit
+app/build/host/ensemble_host app/tests/edit.txt app/build/host/edit
 # the bridge's side of the beat and of what comes next: the messages, a DAW's MIDI clock, the room's next fields
 python3 tools/test_bridge.py
