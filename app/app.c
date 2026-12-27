@@ -338,7 +338,11 @@ typedef struct {
     } sq;
     uint8_t follow;                      /* how far the host's beat is followed: 0 its bar (also for what an earlier
                                           * build kept), else FH_* + 1 (the settings' FOLLOW HOST) */
+    uint8_t dim;                         /* the screen dims when nothing is touched: 0 never (also for what an earlier
+                                          * build kept), else DIM_MIN[] (the settings' DIM SCREEN) */
 } settings_t;
+#define DIM_N 4u
+static const uint8_t DIM_MIN[DIM_N] = {0, 1, 5, 15};   /* minutes */
 #define VIB_RATE_LO 30u
 #define VIB_RATE_HI 90u
 #define GLISS_MAX 9
@@ -2426,6 +2430,109 @@ static void lead_fx(int32_t *b, uint32_t n)
     }
 }
 
+/* The oscilloscope (the home screen's OSCILLOSCOPE, as the stock FM-1's home shows the output): the sound as a line.
+ * The screen asks for a picture (scope.arm) and the render takes one: it waits for the wave to go up through nothing,
+ * so the line stands still from one picture to the next (or for SCOPE_WAIT frames, with no wave to wait for), then
+ * keeps every scope.dec-th frame until the line is full, and says so (scope.ready). Off the page nothing asks, and
+ * the render's part is one test a block. */
+#define SCOPE_N 232u                     /* points: the line's width */
+#define SCOPE_WAIT 2048u
+static struct {
+    volatile uint8_t arm, ready;         /* the screen's; the render's */
+    uint8_t go;                          /* the render: the picture has begun */
+    uint8_t dec, k;                      /* a point every dec frames; frames to the next */
+    uint16_t at, wait;
+    int32_t was;
+    int16_t y[SCOPE_N];                  /* the sum before MASTER, 1/512 of its 24-bit scale */
+} scope;
+
+static void scope_run(const int32_t *b, uint32_t n)   /* audio interrupt, while a picture is asked for */
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        int32_t v = b[i];
+        if (!scope.go) {
+            if ((scope.was < 0 && v >= 0) || ++scope.wait >= SCOPE_WAIT) {
+                scope.go = 1;
+                scope.at = 0;
+                scope.k = 0;
+            }
+            scope.was = v;
+            if (!scope.go)
+                continue;
+        }
+        if (scope.k) {
+            scope.k--;
+            continue;
+        }
+        scope.k = (uint8_t)(scope.dec ? scope.dec - 1u : 0u);
+        v >>= 9;
+        scope.y[scope.at++] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        if (scope.at >= SCOPE_N) {
+            scope.go = 0;
+            scope.wait = 0;
+            scope.arm = 0;
+            scope.ready = 1;
+            return;
+        }
+    }
+}
+
+/* The audio's time. Twelve voices with the accompaniment and the effects can ask for more than a block has; a block
+ * that is late is a click and a gap, where a voice given up is one note fading out in 0.7 ms. So before the time
+ * runs out a voice is given up (sa_synth_shed: a released one first, else by the engine's order) and the engine's
+ * limit comes down to what was sounding less one: when the load averaged over the last blocks (plat_cpu_pct: about
+ * sixteen) reaches OVL_HIGH, and at once when a single block takes over 90 % (app_overload, from the platform).
+ * At most one voice every OVL_HOLD blocks, since the average takes that long to show what the last one saved. The
+ * limit goes back up a voice at a time after OVL_CALM blocks under OVL_LOW. Between the two marks nothing changes,
+ * so a load that sits there neither loses voices nor gets them back. The screen reader gives the load now, the
+ * highest since it was last asked, the voices sounding, the limit when it is down, and the voices given up. */
+#define OVL_HIGH 84u
+#define OVL_LOW 70u
+#define OVL_HOLD 12u                     /* 70 ms */
+#define OVL_CALM 345u                    /* 2 s */
+static uint8_t ovl_lim = SA_TOTAL, ovl_hold;
+static uint16_t ovl_calm;
+static volatile uint8_t cpu_peak;        /* the highest load since the screen reader last gave it */
+static volatile uint32_t ovl_sheds;      /* voices given up for time, since the start */
+#ifdef PLAT_HOST
+static uint8_t ovl_fake;                 /* (the tests: a load to see in place of the simulator's own, 0: none) */
+#endif
+
+static void ovl_shed(void)
+{
+    if (ovl_hold)
+        return;
+    if (sa_synth_voices() > 1u) {
+        uint32_t lim = sa_synth_shed();
+        ovl_sheds += lim < ovl_lim;      /* (at the least it goes to, nothing more is given up) */
+        ovl_lim = (uint8_t)lim;
+    }
+    ovl_hold = OVL_HOLD;
+    ovl_calm = 0;
+}
+void app_overload(void) { ovl_shed(); }   /* audio interrupt, after the block */
+
+static void ovl_run(void)                /* audio interrupt, each block */
+{
+    uint32_t c = plat_cpu_pct();
+#ifdef PLAT_HOST
+    c = ovl_fake ? ovl_fake : 0u;        /* (the simulator's own load is the computer's: not looked at) */
+#endif
+    if (c > cpu_peak)
+        cpu_peak = (uint8_t)(c > 255u ? 255u : c);
+    if (ovl_hold)
+        ovl_hold--;
+    if (c >= OVL_HIGH) {
+        ovl_shed();
+    } else if (c >= OVL_LOW || ovl_lim >= SA_TOTAL) {
+        ovl_calm = 0;
+    } else if (++ovl_calm >= OVL_CALM) {
+        ovl_calm = 0;
+        ovl_lim = (uint8_t)sa_synth_limit(ovl_lim + 1u);
+    }
+}
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     /* the engine's sum is Q23 with one loud voice near full scale: a third of it, so a chord has room, and a soft
@@ -2437,6 +2544,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         sa_synth_mono(set.mono);
         memset(snd_gate, 0, sizeof snd_gate);
     }
+    ovl_run();
     midi_in();
     gl_run(n);
     beat_run(n);
@@ -2498,6 +2606,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 #endif
         }
     }
+    if (scope.arm)
+        scope_run(snd_mono, n);
     for (i = 0; i < n; i++) {
         float y = (float)snd_mono[i] * g, a = y < 0.0f ? -y : y;
         if (a > 0.8f) {
@@ -2567,6 +2677,7 @@ static void settings_defaults(void)
     set.bend_up = set.bend_dn = 0;
     set.vib_depth = set.vib_rate = set.pressure = set.gliss = 0;
     set.follow = 0;
+    set.dim = 0;
     set.transpose = 0;
     set.mono = 0;
     set.glide = 0;
@@ -2717,6 +2828,8 @@ void app_init(void)
         set.pressure = 0;
     if (set.follow > FH_N)
         set.follow = 0;
+    if (set.dim >= DIM_N)
+        set.dim = 0;
     if (set.gliss > GLISS_MAX)
         set.gliss = 0;
     if (set.transpose < -TRANSPOSE_MAX || set.transpose > TRANSPOSE_MAX)
@@ -2749,11 +2862,11 @@ int ens_ble_off(void) { return set.ble_off; }
 /* The pages. PG_HOME is the harmony view, where the FM-1 starts and HOME returns; PG_MENU is the home screen, the list
  * of all of them (HOME from the harmony view). */
 enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_EDIT, PG_STYLES, PG_MENU, PG_SOUNDS, PG_DRUMS, PG_SETUP, PG_FILTER,
-       PG_DESIGN, PG_SEQ, PG_BANK };     /* (PG_DESIGN: the sound design's four pages, listed from the home screen;
+       PG_DESIGN, PG_SEQ, PG_BANK, PG_SCOPE };     /* (PG_DESIGN: the sound design's four pages, listed from the home screen;
                                           * PG_SEQ: the step sequencer, SEQ twice; PG_BANK: a bank came in from a
                                           * computer and the screen asks where it goes) */
 #define PG_LIST(p) ((p) == PG_MENU || (p) == PG_SOUNDS || (p) == PG_DESIGN)
-#define PG_OWN_KNOBS(p) ((p) >= PG_ENV && !PG_LIST(p))   /* K1 to K4 are the page's there */
+#define PG_OWN_KNOBS(p) ((p) >= PG_ENV && !PG_LIST(p) && (p) != PG_SCOPE)   /* K1 to K4 are the page's there */
 #define TITLE_MS 1800u                   /* the title at switch-on stays this long, unless something is touched */
 #define TITLE_STEP_MS 70u                /* .. its pieces appearing this far apart */
 #define PG_VOICE(p) (((p) >= PG_ENV && (p) <= PG_EDIT) || (p) == PG_FILTER)   /* the voice's pages */
@@ -2886,6 +2999,10 @@ static struct {
     uint8_t title, title_st;             /* the title is showing; how much of it is drawn */
     uint32_t title_at;
     uint32_t pick_seq, pick_at;          /* rl_seq when the list was asked for, and when */
+    uint32_t touch_at;                   /* when a key, a button, a knob, or MASTER last moved (the screen's dimming) */
+    uint8_t dimmed;
+    uint16_t vol;                        /* MASTER as last shown, 0..4096; 0xFFFF: not read yet */
+    uint32_t scope_at;                   /* when the oscilloscope last drew */
     uint8_t redraw;
 } ui;
 
@@ -3505,7 +3622,7 @@ static void lights(uint32_t btn, uint32_t keys)
         | (ui.page == PG_LFO ? 1u << B_LFO : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u)
         | (ui.page == PG_STYLES || ui.page == PG_SEQ ? 1u << B_SEQ : 0u) | (acc_want ? 1u << B_PLAY : 0u)
         | (ui.sq_rec ? 1u << B_REC : 0u)
-        | (ui.page == PG_MENU ? 1u << B_HOME | 1u << B_SEL : 0u) | (ui.page == PG_SETUP ? 1u << B_GLO : 0u)
+        | (ui.page == PG_MENU || ui.page == PG_SCOPE ? 1u << B_HOME : 0u) | (ui.page == PG_MENU ? 1u << B_SEL : 0u) | (ui.page == PG_SETUP ? 1u << B_GLO : 0u)
         | (ui.page == PG_FILTER ? 1u << B_FX : 0u) | (ui.page == PG_DESIGN ? 1u << B_SEL : 0u)
         | (ui.reset_arm ? 1u << B_SEL : 0u);
     uint32_t stack = set.fix == FIX_STACK || set.fix == FIX_STACK_WHITE;
@@ -3701,6 +3818,7 @@ static const struct { const char *name, *by; uint8_t page, there; } MENU[] = {
     {"DRUMS", "", PG_DRUMS, 1},
     {"SETTINGS", "GLO", PG_SETUP, 1},
     {"SEQUENCER", "SEQ SEQ", PG_SEQ, 1},
+    {"OSCILLOSCOPE", "", PG_SCOPE, 1},   /* the sound as a line (the stock FM-1's home screen) */
     {"MELODY MAKER", "NOT YET", 0, 0},
 };
 #define MENU_N (sizeof MENU / sizeof MENU[0])
@@ -3711,13 +3829,14 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"FILTER AND FX", "FX", PG_FILTER},  /* the filter's rows, then the effects' (SELECT) */
 };
 enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_ARP_MODE, ST_CHANGE, ST_LISTEN, ST_CHANNEL,
-       ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_FOLLOW, ST_FACTORY, ST_RESET, ST_N };
+       ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_FOLLOW, ST_DIM, ST_FACTORY, ST_RESET, ST_N };
 static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "ARP RATE", "ARP OCTAVES",
                                          "ARP PATTERN", "CHANGE ON", "LISTEN TO", "MIDI CHANNEL", "BEND UP",
-                                         "BEND DOWN", "PRESSURE", "FOLLOW HOST", "FACTORY SOUNDS",
+                                         "BEND DOWN", "PRESSURE", "FOLLOW HOST", "DIM SCREEN", "FACTORY SOUNDS",
                                          "RESET EVERYTHING"};
 static const char *const FACT_NAME[3] = {"NO", "THIS SOUND", "ALL SOUNDS"};
 static const char *const FH_NAME[FH_N] = {"OFF", "BEAT", "BAR", "PLAY"};
+static const char *const DIM_NAME[DIM_N] = {"NEVER", "1 MIN", "5 MIN", "15 MIN"};
 static const char *const LS_NAME[LS_N] = {"ANY", "USB", "BLUETOOTH", "TRS", "NONE"};
 static const char *const CH_NAME[CH_N] = {"NOW", "32ND", "STEP", "BEAT", "BAR"};
 static const char *const BOCT_NAME[ACC_NBOCT] = {"LOW", "MIDDLE", "HIGH", "HIGHEST"};   /* the bass's octave, as drawn and said */
@@ -3818,6 +3937,8 @@ static void setup_text(uint32_t row, char *t)   /* 16 bytes: a setting's value a
         text_cat(t, set.pressure ? "VIBRATO" : "OFF");
     else if (row == ST_FOLLOW)
         text_cat(t, FH_NAME[follow_mode()]);
+    else if (row == ST_DIM)
+        text_cat(t, DIM_NAME[set.dim % DIM_N]);
     else if (row == ST_FACTORY)
         text_cat(t, FACT_NAME[ui.fact_arm % 3u]);
     else
@@ -3960,6 +4081,8 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
         set.pressure = (uint8_t)(e > 0);
     } else if (row == ST_FOLLOW) {
         set.follow = (uint8_t)(clamp((int32_t)follow_mode() + (e > 0 ? 1 : -1), 0, (int32_t)FH_N - 1) + 1);
+    } else if (row == ST_DIM) {
+        set.dim = (uint8_t)clamp((int32_t)set.dim + (e > 0 ? 1 : -1), 0, (int32_t)DIM_N - 1);
     }
     changed();
     setup_text(row, t);
@@ -4725,6 +4848,12 @@ static void input(void)
         lcd_fill(0, 0, 240, 240, C_BLACK);
         ui.redraw = 1;
     }
+    {
+        static uint32_t keys_was;
+        if (acted || btn != ui.btn || keys != keys_was)
+            ui.touch_at = plat_ms();
+        keys_was = keys;
+    }
     if (btn != ui.btn)
         ui.redraw = 1;
     ui.btn = btn;
@@ -4958,6 +5087,67 @@ void app_splash(void)                    /* the boot's screen (fm1-base, before 
     cv_blit(0, 0);
 }
 
+/* The oscilloscope's picture, on the page's canvas: a yellow line on grey, as the stock FM-1 draws its own. The
+ * height is the picture's own loudest point, to the next power of two, so a soft note is not a flat line and a
+ * chord is not cut off; under it the sound's name. Two and a half turns of the lowest note held fill the width
+ * (scope_ask), so a low note and a high one are both a wave and not a blur. */
+#define SCOPE_C RGB(248, 235, 5)
+static uint32_t scope_n, scope_peak;     /* pictures drawn; the last one's loudest point (the tests') */
+static void scope_body(void)
+{
+    char name[11];
+    int32_t i, peak = 0, range = 1024, mid = 56, py = 0;
+    for (i = 0; i < (int32_t)SCOPE_N; i++) {
+        int32_t a = scope.y[i] < 0 ? -scope.y[i] : scope.y[i];
+        if (a > peak)
+            peak = a;
+    }
+    while (range < peak && range < 32768)
+        range *= 2;
+    scope_peak = (uint32_t)peak;
+    cv_rect(4, 2, (int32_t)SCOPE_N, 110, C_LINE);
+    for (i = 0; i < (int32_t)SCOPE_N; i++) {
+        int32_t y = mid - scope.y[i] * 52 / range;
+        y = clamp(y, 3, 110);
+        if (i)
+            gr_line(4 + i - 1, py, 4 + i, y, SCOPE_C, 0);
+        py = y;
+    }
+    sound_name(set.sound, name);
+    cv_text(10, 117, &FONT_XS, name, C_GRAY);
+    cv_text(232 - text_w(&FONT_XS, "HOME back"), 117, &FONT_XS, "HOME back", C_GRAY);
+}
+
+static void scope_ask(void)              /* the next picture, please: at a pace the lowest held note sets */
+{
+    /* the frames of one turn of notes 0..11 (8.18 Hz up), halved for each octave above */
+    static const uint16_t PER[12] = {5394, 5091, 4805, 4536, 4281, 4041, 3814, 3600, 3398, 3207, 3027, 2857};
+    uint32_t n, dec = 4;
+    for (n = 0; n < 128u; n++)
+        if (snd_gate[n >> 5] >> (n & 31u) & 1u) {
+            uint32_t per = PER[n % 12u] >> (n / 12u);
+            dec = (per * 5u / 2u + SCOPE_N / 2u) / SCOPE_N;
+            break;
+        }
+    scope.dec = (uint8_t)clamp((int32_t)dec, 1, 16);
+    scope.ready = 0;
+    scope.arm = 1;
+}
+
+static void scope_frame(uint32_t now)    /* the page is shown: a picture every 60 ms, the middle of the screen only */
+{
+    if (!scope.arm && !scope.ready)
+        scope_ask();
+    if (!scope.ready || now - ui.scope_at < 60u)
+        return;
+    ui.scope_at = now;
+    cv_begin(240, 132, C_BLACK);
+    scope_body();
+    cv_blit(0, 36);
+    scope_n++;
+    scope_ask();
+}
+
 static void draw(void)
 {
     char t[40];
@@ -4994,7 +5184,8 @@ static void draw(void)
                     : ui.page == PG_LFO ? "LFO" : ui.page == PG_EDIT ? "EDIT" : ui.page == PG_STYLES ? "ACCOMPANIMENT"
                     : ui.page == PG_MENU ? "HOME" : ui.page == PG_SOUNDS ? "SOUNDS" : ui.page == PG_DRUMS ? "DRUMS"
                     : ui.page == PG_SETUP ? "SETTINGS" : ui.page == PG_FILTER ? (ui.frow < 2u ? "FILTER" : FX_ROW_NAME[ui.frow % FX_ROWS])
-                    : ui.page == PG_DESIGN ? "SOUND DESIGN" : ui.page == PG_SEQ ? "SEQUENCER" : APP_NAME, C_WHITE);
+                    : ui.page == PG_DESIGN ? "SOUND DESIGN" : ui.page == PG_SEQ ? "SEQUENCER"
+                    : ui.page == PG_SCOPE ? "OSCILLOSCOPE" : APP_NAME, C_WHITE);
             if (acc_want && ui.page != PG_STYLES && x <= 124) {   /* PLAY running: the style, where the title leaves room, */
                 x = cv_text(x + 8, 9, &FONT_XS, ACC_STYLES[set.acc_style].name, C_GRAY);   /* and a polyrhythm */
                 if (set.acc_ratio != POLY_ONE && x <= 160)
@@ -5226,6 +5417,8 @@ static void draw(void)
         cv_text(170, 89, &FONT_XS, "AS MADE", C_GRAY);
         cv_text(10, 103, &FONT_XS, "the white keys play the drums, from the left", C_GRAY);
         cv_text(10, 117, &FONT_XS, "kept with the settings   HOME back", C_GRAY);
+    } else if (ui.page == PG_SCOPE) {
+        scope_body();
     } else if (ui.page == PG_BANK) {     /* a bank from a computer: which of the four banks of places takes it */
         static const char *const RANGE[4] = {"1-32", "33-64", "65-96", "97-128"};
         uint32_t b, i, any = 0;
@@ -5247,17 +5440,19 @@ static void draw(void)
         for (b = 0; b < 4u; b++) {
             static const char *const LETTER[4] = {"A", "B", "C", "D"};
             int32_t x = 8 + (int32_t)b * 57;
-            uint32_t held = 0;
+            uint32_t held = 0, built = 0;    /* places with a sound kept there; with a built-in sound showing */
             char n[12] = "";
-            for (i = 0; i < BANK_N; i++)
+            for (i = 0; i < BANK_N; i++) {
                 held += slot[b * BANK_N + i].state != SLOT_MADE;
+                built += slot[b * BANK_N + i].state == SLOT_MADE && b * BANK_N + i < NROM;
+            }
             if (b == bank_to)
                 cv_rect(x - 2, 52, 53, 46, C_WHITE);
             cv_text(x + 4, 54, &FONT_B, LETTER[b], b == bank_to ? C_BLACK : C_WHITE);
             cv_text(x + 4, 74, &FONT_XS, RANGE[b], b == bank_to ? C_BLACK : C_GRAY);
-            int_text((int32_t)held, n);
-            text_cat(n, " kept");
-            cv_text(x + 4, 85, &FONT_XS, held ? n : "free", b == bank_to ? C_BLACK : C_DIM);
+            int_text((int32_t)(held ? held : built), n);
+            text_cat(n, held ? " kept" : " built");
+            cv_text(x + 4, 85, &FONT_XS, held || built ? n : "free", b == bank_to ? C_BLACK : C_DIM);
         }
         cv_text(10, 103, &FONT_XS, "what a bank's places kept is replaced", C_GRAY);
         cv_text(10, 117, &FONT_XS, "any knob: the bank   SEL keep   HOME drop", C_GRAY);
@@ -5326,7 +5521,7 @@ static void draw(void)
         sound_name(set.sound, name);
         cv_text(10, 2, &FONT_XS, name, C_GRAY);
         {                                    /* (at the right edge, clear of the section's line) */
-            const char *v = set.mono ? "MONO" : "POLY 8";
+            const char *v = set.mono ? "MONO" : "POLY 12";
             cv_text(232 - text_w(&FONT_XS, v), 2, &FONT_XS, v, C_GRAY);
         }
         if (ui.page == PG_EDIT) {            /* the section, as the black key that chose it is labelled */
@@ -5595,6 +5790,9 @@ void app_ui_init(void)
     ui.title = 1;                        /* the title first, a moment (app_frame) */
     ui.title_st = 0;
     ui.title_at = plat_ms();
+    ui.touch_at = plat_ms();
+    ui.dimmed = 0;
+    ui.vol = 0xFFFFu;
     ui.redraw = 1;
 }
 
@@ -5617,14 +5815,15 @@ void app_frame(void)
     }
     if (ann_on() && ann_where()) {           /* a screen reader asks: the whole screen (a page, and what its cursor is
                                               * on, before the harmony) */
-        char t[280], s[56];
+        char t[320], s[56];
         t[0] = 0;
         text_cat(t, APP_NAME);
         if (ui.title)
             text_cat(t, ". TITLE");
         if (ui.page) {
             static const char *const PAGE[] = {"", "ENSEMBLES", "ENVELOPE", "LFO", "EDIT", "ACCOMPANIMENT", "HOME", "SOUNDS",
-                                               "DRUMS", "SETTINGS", "FILTER", "SOUND DESIGN", "SEQUENCER", "BANK RECEIVED"};
+                                               "DRUMS", "SETTINGS", "FILTER", "SOUND DESIGN", "SEQUENCER", "BANK RECEIVED",
+                                               "OSCILLOSCOPE"};
             text_cat(t, ". PAGE ");
             text_cat(t, ui.page == PG_FILTER && ui.frow >= 2u ? "EFFECTS" : PAGE[ui.page]);
             s[0] = 0;
@@ -5723,9 +5922,23 @@ void app_frame(void)
         text_cat(t, ". CPU ");           /* the audio's load, % of its budget, and the voices sounding */
         int_text((int32_t)plat_cpu_pct(), s);
         text_cat(t, s);
+        text_cat(t, " PEAK ");           /* .. the highest since this was last asked */
+        int_text((int32_t)cpu_peak, s);
+        cpu_peak = 0;
+        text_cat(t, s);
         text_cat(t, " VOICES ");
         int_text((int32_t)sa_synth_voices(), s);
         text_cat(t, s);
+        if (ovl_lim < SA_TOTAL) {        /* the engine's limit, while the load has it down */
+            text_cat(t, " OF ");
+            int_text((int32_t)ovl_lim, s);
+            text_cat(t, s);
+        }
+        if (ovl_sheds) {                 /* voices given up for time since the start, and blocks that were late */
+            text_cat(t, " SHED ");
+            int_text((int32_t)ovl_sheds, s);
+            text_cat(t, s);
+        }
         ann_say(t, 0, ANN_NOW);
     }
     ann_tick(now);
@@ -5781,9 +5994,36 @@ void app_frame(void)
             ui.msg_until = 0;
         ui.redraw = 1;
     }
+    {                                        /* MASTER moved: its place, 0 to 100, for a moment (as the stock FM-1) */
+        uint32_t m = plat_master();
+        int32_t d = (int32_t)m - (int32_t)ui.vol;
+        if (ui.vol == 0xFFFFu) {
+            ui.vol = (uint16_t)m;            /* (the first reading is where it stands, not a move) */
+        } else if (d >= 48 || d <= -48 || (m != ui.vol && (m == 0u || m >= 4096u))) {
+            char v[8];
+            ui.vol = (uint16_t)m;
+            ui.touch_at = now;
+            if (!ui.title) {
+                int_text((int32_t)((m * 100u + 2048u) / 4096u), v);
+                app_say("VOLUME", v);
+            }
+        }
+    }
+    {                                        /* DIM SCREEN: a quarter of its light after that long untouched */
+        uint32_t want = set.dim && now - ui.touch_at >= (uint32_t)DIM_MIN[set.dim % DIM_N] * 60000u;
+        if (want != ui.dimmed) {
+            ui.dimmed = (uint8_t)want;
+            plat_backlight(want ? PLAT_BACKLIGHT_MIN : PLAT_BACKLIGHT_FULL);
+        }
+    }
+    if (ui.page != PG_SCOPE || ui.title)
+        scope.arm = 0;                       /* (off its page the render takes no pictures) */
     if (ui.redraw) {
         ui.redraw = 0;
         draw();
+        ui.scope_at = now;
+    } else if (ui.page == PG_SCOPE && !ui.title) {
+        scope_frame(now);
     }
 }
 
@@ -6120,6 +6360,32 @@ int app_expect(const char *what, int *got)
         *got = (int)sa_synth_part_voices((uint32_t)(what[4] - '0'));   /* partN: the voices part N sounds */
     else if (!strcmp(what, "sounding"))
         *got = (int)sa_synth_voices();
+    else if (!strncmp(what, "load", 4) && what[4] >= '0' && what[4] <= '9') {   /* loadN: the render sees a load of
+                                                                                 * N % from now (0: none); the limit */
+        ovl_fake = (uint8_t)atoi(what + 4);
+        *got = ovl_lim;
+    } else if (!strcmp(what, "scopes"))
+        *got = (int)scope_n;             /* the oscilloscope's pictures drawn */
+    else if (!strcmp(what, "scopes0"))
+        *got = (int)(scope_n = 0);       /* .. counted from here */
+    else if (!strcmp(what, "vol"))
+        *got = ui.vol;                   /* MASTER as last shown */
+    else if (!strcmp(what, "scopepeak"))
+        *got = (int)scope_peak;          /* .. the last one's loudest point */
+    else if (!strcmp(what, "scopearm"))
+        *got = scope.arm;                /* .. and whether the render is asked for one */
+    else if (!strcmp(what, "dim"))
+        *got = set.dim;
+    else if (!strcmp(what, "dimmed"))
+        *got = ui.dimmed;
+    else if (!strcmp(what, "vlimit"))
+        *got = ovl_lim;                  /* the most voices the engine sounds now */
+    else if (!strcmp(what, "sheds"))
+        *got = (int)ovl_sheds;           /* voices given up for time */
+    else if (!strcmp(what, "overload")) {   /* a block that took over 90 % of its time; the limit after it */
+        app_overload();
+        *got = ovl_lim;
+    }
     else if (!strcmp(what, "bent"))
         *got = hs_bent;
     else if (!strncmp(what, "tune", 4) && what[4] >= '0' && what[4] <= '9')   /* tuneN: key N, tenths of a cent */

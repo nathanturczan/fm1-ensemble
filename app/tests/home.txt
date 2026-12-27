@@ -1,0 +1,86 @@
+# The oscilloscope on the home screen, the volume shown when MASTER moves, and DIM SCREEN (issues #48, #13). From a
+# first start of its own (./test.sh).
+wait 700
+listen
+wait 40
+# as made: nothing asks the render for a picture, the screen never dims
+expect scopearm 0
+expect scopes 0
+expect dim 0
+expect dimmed 0
+expect backlight 16
+# the oscilloscope is a place of the home screen, after the sequencer
+tap HOME
+wait 60
+expect page 6
+turn SELECT 4
+turn SELECT 4
+wait 60
+said HOME OSCILLOSCOPE
+tap SEL
+wait 200
+expect page 14
+# a note sounds: pictures are drawn, and the line is not flat
+midi 90 45 64
+wait 600
+expect scopes >3
+expect scopepeak >200
+midi 80 45 00
+# HOME: the harmony view again, and the render is asked for nothing more
+tap HOME
+wait 200
+expect page 0
+expect scopearm 0
+expect scopes0 0
+wait 300
+expect scopes 0
+# MASTER moves: the volume for a moment, 0 to 100
+master 4096
+wait 60
+said VOLUME 100
+master 1024
+wait 60
+said VOLUME 25
+master 0
+wait 60
+said VOLUME 0
+master 2048
+wait 60
+said VOLUME 50
+# .. and a tremble of the pot is nothing
+master 2060
+wait 60
+expect vol 2048
+# DIM SCREEN, a row of the settings above FACTORY SOUNDS: NEVER as made, then 1, 5, 15 minutes
+tap GLO
+wait 60
+turn SELECT 20
+wait 60
+turn SELECT -2
+wait 60
+said SETTING DIM SCREEN
+turn K1 1
+wait 60
+said DIM SCREEN 1 MIN
+expect dim 1
+tap HOME
+wait 60
+# a minute untouched: a quarter of its light; a key, and it is full again
+wait 59000
+expect dimmed 0
+expect backlight 16
+wait 1500
+expect dimmed 1
+expect backlight 4
+key 5 down
+wait 60
+key 5 up
+wait 60
+expect dimmed 0
+expect backlight 16
+# .. and MASTER wakes it as well
+wait 61000
+expect dimmed 1
+master 3000
+wait 60
+expect dimmed 0

@@ -193,35 +193,50 @@ static voice_t *sa_alloc(track_t *t, uint32_t note)
     return &v[best == cap ? 0 : best];
 }
 
-/* SA_TOTAL: before part p starts a note with that many voices sounding, one is given up (it fades out in a block).
- * The oldest that was released, of any part; else the oldest held one of the chords, then the
- * player's (while the player has more than half of them, or the note is the player's), then the bass */
-static void sa_room(uint32_t p, uint32_t note)
+/* The voices of all the parts together (sa_synth_limit: SA_TOTAL unless the render ran short of time). Before part
+ * p starts a note with that many sounding, one is given up (it fades out in a block): the oldest that was released,
+ * of any part; else a held one, of the player's while the player has more than half of them (the oldest but the
+ * lowest note held, which is the bottom of what is played), else of the chords, then the player's, then the bass.
+ * So a player holding every voice gives way to the accompaniment's parts note by note, down to half, and the
+ * accompaniment's parts are not taken for the player's notes until then. */
+static uint8_t sa_lim = SA_TOTAL;
+static uint32_t sa_sounding(uint32_t *lead)
 {
-    static const uint8_t ORDER[NTRK] = {SA_CHORDS, SA_LEAD, SA_BASS};
-    voice_t *best = 0;
-    uint32_t q, i, total = 0, lead = 0;
+    uint32_t q, i, total = 0;
+    *lead = 0;
     for (q = 0; q < NTRK; q++)
+        for (i = 0; i < SA_CAP[q]; i++)
+            if (trk[q].v[i].active && trk[q].v[i].stage != 4u) {
+                total++;
+                *lead += q == SA_LEAD;
+            }
+    return total;
+}
+static void sa_give_up(uint32_t lead)
+{
+    static const uint8_t ORDER[NTRK + 1u] = {SA_LEAD, SA_CHORDS, SA_LEAD, SA_BASS};
+    voice_t *best = 0;
+    uint32_t q, i;
+    for (q = 0; q < NTRK; q++)           /* the oldest that was released, of any part */
         for (i = 0; i < SA_CAP[q]; i++) {
             voice_t *v = &trk[q].v[i];
-            if (!v->active || v->stage == 4u)
-                continue;
-            if (q == p && v->note == note && SA_CAP[q] == 1u)
-                return;                  /* (the same note again on a part of one voice: its own voice) */
-            total++;
-            lead += q == SA_LEAD;
-            if (!v->gate && (!best || v->age < best->age))
+            if (v->active && v->stage != 4u && !v->gate && (!best || v->age < best->age))
                 best = v;
         }
-    if (total < SA_TOTAL)
-        return;
-    for (q = 0; q < NTRK && !best; q++) {
-        uint32_t o = ORDER[q];
-        if (o == SA_LEAD && p != SA_LEAD && lead <= SA_TOTAL / 2u)
-            continue;
+    for (q = lead > sa_lim / 2u ? 0u : 1u; q < NTRK + 1u && !best; q++) {
+        uint32_t o = ORDER[q], low = SA_CAP[o], n = 0;
+        if (o == SA_LEAD)                /* the player's lowest note is kept while there is another */
+            for (i = 0; i < SA_CAP[o]; i++) {
+                voice_t *v = &trk[o].v[i];
+                if (v->active && v->stage != 4u) {
+                    n++;
+                    if (low == SA_CAP[o] || v->note < trk[o].v[low].note)
+                        low = i;
+                }
+            }
         for (i = 0; i < SA_CAP[o]; i++) {
             voice_t *v = &trk[o].v[i];
-            if (v->active && v->stage != 4u && (!best || v->age < best->age))
+            if (v->active && v->stage != 4u && (i != low || n < 2u) && (!best || v->age < best->age))
                 best = v;
         }
     }
@@ -229,6 +244,34 @@ static void sa_room(uint32_t p, uint32_t note)
         best->gate = best->sus = 0;
         best->stage = 4;
     }
+}
+static void sa_room(uint32_t p, uint32_t note)
+{
+    uint32_t i, total, lead;
+    if (SA_CAP[p] == 1u)
+        for (i = 0; i < SA_CAP[p]; i++)
+            if (trk[p].v[i].active && trk[p].v[i].stage != 4u && trk[p].v[i].note == note)
+                return;                  /* (the same note again on a part of one voice: its own voice) */
+    total = sa_sounding(&lead);
+    if (total >= sa_lim)
+        sa_give_up(lead);
+}
+uint32_t sa_synth_limit(uint32_t n)
+{
+    uint32_t total, lead, k;
+    sa_lim = (uint8_t)clamp((int32_t)n, (int32_t)SA_TOTAL_MIN, (int32_t)SA_TOTAL);
+    for (k = 0; k < SA_TOTAL; k++) {     /* those over it go now */
+        total = sa_sounding(&lead);
+        if (total <= sa_lim)
+            break;
+        sa_give_up(lead);
+    }
+    return sa_lim;
+}
+uint32_t sa_synth_shed(void)
+{
+    uint32_t lead, total = sa_sounding(&lead);
+    return sa_synth_limit(total ? total - 1u : SA_TOTAL_MIN);
 }
 
 /* Keys bent out of twelve-tone tuning (a scale with quarter tones: docs/PROTOCOL.md "Bent keys"). A key's tuning is
@@ -344,6 +387,7 @@ void sa_synth_init(void)
     memset(fm6_eff, 0, sizeof fm6_eff);
     memset(&sa, 0, sizeof sa);
     memset(&sa_mn, 0, sizeof sa_mn);
+    sa_lim = SA_TOTAL;
     fm6_init();                          /* Dexed's function settings; the INIT VOICE */
     {
         uint32_t p;

@@ -20,13 +20,15 @@
 #endif
 
 #ifndef SA_POLY
-#define SA_POLY 8                        /* voices (sa_config.h: 16 in the bench build) */
+#define SA_POLY 12                       /* voices (sa_config.h: 16 in the bench build) */
 #endif
 #define SA_PARTS 3u                      /* parts: each a voice (a sound) of its own. The calls without a part are part 0's */
 /* the player's; the accompaniment's bass and chords (its drums are not FM: app/drums.c) */
 enum { SA_LEAD, SA_BASS, SA_CHORDS };
 #define SA_PART_VOICES {SA_POLY, 1, 4}   /* the most notes a part sounds at once */
-#define SA_TOTAL SA_POLY                 /* .. and all the parts together: past it a voice is given up (sa_synth.c) */
+#define SA_TOTAL SA_POLY                 /* .. and all the parts together at most: past the limit in force
+                                          * (sa_synth_limit) a voice is given up (sa_synth.c) */
+#define SA_TOTAL_MIN 6u                  /* the least that limit goes down to */
 #define SA_CTL 32u                       /* frames a block */
 #define SA_FS 44100u
 #define SA_VCED_LEN 155u                 /* a DX7 voice, unpacked (VCED: OP6 first, 21 bytes each, then the voice) */
@@ -92,6 +94,12 @@ void sa_synth_render_mono(int32_t *out, uint32_t n);   /* n frames (a multiple o
 void sa_synth_render(int32_t *lr, uint32_t n, uint32_t gain_q12);   /* fm1-base's app_render: n stereo frames,
                                                         * interleaved, 24-bit, x gain / 4096, clipped */
 uint32_t sa_synth_voices(void);                        /* voices sounding (held or ringing out), every part's */
+/* the voices all the parts may sound together: SA_TOTAL_MIN..SA_TOTAL (SA_TOTAL at sa_synth_init). Lowered, the
+ * voices over it are given up at once (each fades out in a block), by the order a new note would take them in.
+ * sa_synth_shed is one fewer than are sounding now: for a render that runs out of time. Both return the limit in
+ * force. With the render */
+uint32_t sa_synth_limit(uint32_t n);
+uint32_t sa_synth_shed(void);
 
 /* two cores: sa_synth_cores(2) renders FM6's voices as saadet's batch (each voice a job: its controls and operators,
  * into a buffer of its own), about half of them handed to the worker, which runs fn(arg) elsewhere (fm1-base's

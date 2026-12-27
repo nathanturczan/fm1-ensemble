@@ -619,7 +619,7 @@ tap EDIT
 wait 30
 expect mono 0
 # the drums are a synth of their own (channel 10, General MIDI's notes: kick, snare, closed hat): they take none of
-# the eight FM voices, and ring out by themselves
+# the twelve FM voices, and ring out by themselves
 expect drums 0
 midi 99 24 64
 midi 99 26 64
@@ -636,7 +636,8 @@ expect part2 4
 midi 99 01 64
 wait 30
 expect drums 3
-# eight FM voices in all: past that the chords give way
+# twelve FM voices in all, and the accompaniment's five are not taken for the player's notes: the player's eighth
+# takes the place of the player's own oldest but the lowest
 key 14 down
 key 16 down
 key 18 down
@@ -646,12 +647,29 @@ expect sounding 8
 key 19 down
 wait 30
 expect part0 4
-expect part2 3
-expect sounding 8
+expect part2 4
+expect sounding 9
+key 20 down
+key 21 down
+key 22 down
+key 23 down
+key 24 down
+key 25 down
+wait 30
+expect part0 7
+expect part1 1
+expect part2 4
+expect sounding 12
 key 14 up
 key 16 up
 key 18 up
 key 19 up
+key 20 up
+key 21 up
+key 22 up
+key 23 up
+key 24 up
+key 25 up
 midi 81 26 00
 midi 82 3C 00
 midi 82 40 00
@@ -1691,7 +1709,7 @@ tap HOME
 wait 60
 expect page 6
 expect menu 0
-expect menus 9
+expect menus 10
 shot home.png
 tap HOME
 wait 60
@@ -1886,17 +1904,30 @@ expect sect 7
 tap HOME
 wait 60
 expect page 0
-# the melody maker is listed and does not open; the sequencer opens its page
+# the melody maker is listed and does not open; the oscilloscope and the sequencer open their pages
 tap HOME
 wait 60
 turn SELECT 4
 turn SELECT 4
+turn SELECT 4
 wait 30
-expect menu 8
+expect menu 9
 tap SEL
 wait 60
 expect page 6
 turn SELECT -1
+wait 30
+expect menu 8
+tap SEL
+wait 60
+expect page 14
+tap HOME
+wait 60
+expect page 0
+tap HOME
+wait 60
+turn SELECT 4
+turn SELECT 3
 wait 30
 expect menu 7
 tap SEL
@@ -2347,7 +2378,7 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
-expect setrow 15
+expect setrow 16
 expect resetarm 0
 spin K1 1
 wait 40
@@ -2402,7 +2433,7 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
-expect setrow 15
+expect setrow 16
 # SEL without YES: nothing
 tap SEL
 wait 100
@@ -2428,7 +2459,7 @@ expect page 0
 tap GLO
 wait 60
 expect resetarm 0
-expect setrow 15
+expect setrow 16
 expect octave 1
 expect ratio 6
 # YES and back to NO, then SEL: nothing
@@ -3712,7 +3743,7 @@ tap SEQ
 wait 60
 expect clkstarts 10
 expect styletaken 6
-expect bars 299
+expect bars 300
 tap PLAY
 wait 100
 expect accrun 1

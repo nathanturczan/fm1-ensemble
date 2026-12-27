@@ -45,5 +45,11 @@ app/build/host/ensemble_host app/tests/sounds.txt app/build/host/sounds
 # the full DX7 voice on EDIT: every operator row, the pitch envelope, the voice's own under GLO, the LFO's wave
 rm -rf app/build/host/edit && mkdir -p app/build/host/edit
 app/build/host/ensemble_host app/tests/edit.txt app/build/host/edit
+# twelve notes at once, the accompaniment's place among them, and the voice given up when the audio runs short
+rm -rf app/build/host/voices && mkdir -p app/build/host/voices
+app/build/host/ensemble_host app/tests/voices.txt app/build/host/voices
+# the oscilloscope on the home screen, the volume shown when MASTER moves, DIM SCREEN
+rm -rf app/build/host/home && mkdir -p app/build/host/home
+app/build/host/ensemble_host app/tests/home.txt app/build/host/home
 # the bridge's side of the beat and of what comes next: the messages, a DAW's MIDI clock, the room's next fields
 python3 tools/test_bridge.py

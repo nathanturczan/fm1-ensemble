@@ -23,6 +23,9 @@ enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BLE, OBJ_BANK_A, OBJ_BANK_B, OBJ_SND0, OBJ_S
 #define APP_SYSEX_BYTE                   /* a DX7's voices from the computer (app.c sysex_take) */
 void app_sysex_byte(uint8_t b);
 
+#define APP_OVERLOAD                     /* a block of audio took over 90 % of its time: a voice is given up (app.c) */
+void app_overload(void);
+
 void app_init(void);
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12);
 void app_panic(void);
