@@ -58,6 +58,9 @@ void sa_synth_function(uint32_t fn, int32_t value);    /* SA_FN_*, clamped to it
 
 void sa_synth_note_on(uint32_t note, uint32_t vel);    /* vel 0: a note off */
 void sa_synth_note_off(uint32_t note);
+void sa_synth_tune(uint32_t key, int32_t tenths);      /* key 0..11 (C = 0) bent by tenths of a cent, in every octave and
+                                                        * part; a sounding note moves there in a few blocks */
+int32_t sa_synth_bent(uint32_t part, uint32_t note);   /* what a sounding note is bent by now, Q24 octaves (0: none) */
 void sa_synth_bend(int32_t bend);                      /* -8192..8191 (the 14-bit value - 8192) */
 void sa_synth_cc(uint32_t cc, uint32_t value);         /* 1 wheel, 2 breath, 4 foot, 5 portamento time,
                                                         * 64 sustain, 65 portamento, 120 all sound off,

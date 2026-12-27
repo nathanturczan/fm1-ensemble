@@ -15,6 +15,9 @@ import argparse, json, pathlib, sys
 DATA = pathlib.Path(__file__).resolve().parents[2] / "Ensemble-Jammer" / "src" / "data"
 STATUS, CC_FIRST, CC_COMMIT, CC_NAME, CC_ROOM = 0xBF, 102, 110, 111, 112
 CC_PICK, CC_LIST, CC_LIST_CH, CC_LIST_NAME, CC_LIST_END = 113, 114, 115, 116, 117
+CC_TUNE, CC_SCALE_NAME, CC_EXT_CHECK = 20, 44, 45     # keys bent: 20..43 (two a key), the scale's name, their check
+TUNE_ZERO, TUNE_MAX = 8192, 8191                      # a key's tuning in tenths of a cent, as 8192 + tenths
+HALF_FLAT, HALF_SHARP = "<", ">"                      # how a name writes the quarter-tone signs in ASCII
 NAME_MAX, LIST_MAX = 20, 12
 ROOTS = {"a": "A", "b": "B", "c": "C", "d": "D", "e": "E", "f": "F", "g": "G",
          "as": "Bb", "bs": "C", "cs": "Db", "ds": "Eb", "es": "F", "fs": "F#", "gs": "Ab"}
@@ -23,6 +26,11 @@ PC_NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 
 def ascii_name(text):
     """A name in the characters the FM-1 draws: b and # for the accidentals."""
+    for was, now in ((" \u00bd\u266d", HALF_FLAT), ("\u00bd\u266d", HALF_FLAT), (" \u00bd\u266f", HALF_SHARP),
+                     ("\u00bd\u266f", HALF_SHARP), ("\ue280", HALF_FLAT), ("\ue282", HALF_SHARP),
+                     ("\ue281", "b" + HALF_FLAT), ("\ue283", "#" + HALF_SHARP), ("\U0001d133", HALF_FLAT),
+                     ("\U0001d132", HALF_SHARP)):   # a quarter tone: "G\u00bd\u266d", the SMuFL signs, the Unicode ones
+        text = text.replace(was, now)
     text = text.replace("\u266d", "b").replace("\u266f", "#")
     return "".join(c for c in text if 32 <= ord(c) < 127)[:NAME_MAX]
 
@@ -104,8 +112,33 @@ def mask_of(pcs):
     return m
 
 
-def encode(scale_mask, scale_root, chord_mask=0, chord_root=0, bpm=None, name="", room=""):
-    """The control changes of one state, as (status, cc, value): the eight values, the chord's name, the commit."""
+def tenths(semitones):
+    """A key's bend in tenths of a cent, from semitones (-0.5 is a quarter tone flat: -500)."""
+    return max(-TUNE_MAX, min(TUNE_MAX, int(round(semitones * 1000))))
+
+
+def encode_ext(tuning=None, scale_name=""):
+    """The control changes that go before a state's own when a key is bent or the scale has a name of its own: two
+    for each key's tuning (all twelve, or none), the name's characters, and the XOR of every one of those values.
+    Firmware that does not know them ignores them and takes the state on its twelve keys."""
+    out = []
+    if tuning and any(tuning):
+        for k in range(12):
+            v = TUNE_ZERO + tuning[k]
+            out += [(STATUS, CC_TUNE + 2 * k, v >> 7), (STATUS, CC_TUNE + 2 * k + 1, v & 0x7F)]
+    out += [(STATUS, CC_SCALE_NAME, ord(c)) for c in ascii_name(scale_name or "")]
+    if not out:
+        return []
+    check = 0
+    for _, _, v in out:
+        check ^= v
+    return out + [(STATUS, CC_EXT_CHECK, check & 0x7F)]
+
+
+def encode(scale_mask, scale_root, chord_mask=0, chord_root=0, bpm=None, name="", room="", tuning=None,
+           scale_name=""):
+    """The control changes of one state, as (status, cc, value): the bent keys and the scale's name if there are
+    any, the eight values, the chord's name, the commit."""
     bpm10 = 0 if bpm is None else max(1, min(16383, round(bpm * 10)))
     vals = [scale_mask & 0x7F, scale_mask >> 7, scale_root % 12, chord_mask & 0x7F, chord_mask >> 7,
             chord_root % 12, bpm10 >> 7, bpm10 & 0x7F]
@@ -114,7 +147,8 @@ def encode(scale_mask, scale_root, chord_mask=0, chord_root=0, bpm=None, name=""
     check = 0
     for v in vals + chars + rchars:
         check ^= v
-    return ([(STATUS, CC_FIRST + i, v) for i, v in enumerate(vals)] + [(STATUS, CC_NAME, c) for c in chars]
+    return (encode_ext(tuning, scale_name)
+            + [(STATUS, CC_FIRST + i, v) for i, v in enumerate(vals)] + [(STATUS, CC_NAME, c) for c in chars]
             + [(STATUS, CC_ROOM, c) for c in rchars] + [(STATUS, CC_COMMIT, check)])
 
 

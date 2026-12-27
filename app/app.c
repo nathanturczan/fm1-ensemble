@@ -22,6 +22,13 @@
 #define HS_NAME_MAX 20u
 #define HS_CC_ROOM 112u                  /* a character of the ensemble's name, in order (optional) */
 #define HS_CC_COMMIT 110u
+/* keys bent out of twelve-tone tuning, and the scale's own name (docs/PROTOCOL.md "Bent keys"): sent before the
+ * eight values, with a check of their own, so a firmware that does not know them still takes the state */
+#define HS_CC_TUNE 20u                   /* 20..43: key k's tuning, 8192 + tenths of a cent: CC 20+2k high, 21+2k low */
+#define HS_CC_SNAME 44u                  /* a character of the scale's name, in order */
+#define HS_CC_EXT 45u                    /* XOR of every one of those values */
+#define HS_HALF_FLAT '<'                 /* a quarter tone flat and sharp as a name writes them in ASCII */
+#define HS_HALF_SHARP '>'
 /* the ensembles a host can follow, so the player picks one on the FM-1 (docs/PROTOCOL.md "Choosing an ensemble") */
 #define HS_CC_PICK 113u                  /* to the host: 0 = send the list; n = follow its entry n */
 #define HS_CC_LIST 114u                  /* from the host: a list begins, of this many names */
@@ -38,6 +45,13 @@ static volatile uint16_t hs_bpm10 = 1200u;    /* tenths of a beat a minute */
 static volatile uint32_t hs_seq, hs_bad;      /* states that changed something; commits refused */
 static volatile uint32_t hs_alive;            /* every good state, changed or not: the host is there */
 static uint8_t hs_rx[HS_N], hs_have;
+static uint8_t hs_tune_rx[24], hs_ext_sum, hs_ext_seen, hs_ext_ok;
+static uint32_t hs_tune_have;
+static char hs_sname_rx[HS_NAME_MAX + 1u];
+static uint32_t hs_sname_n;
+static volatile int16_t hs_tune[12];               /* each key's tuning in tenths of a cent (0: as the key is) */
+static volatile uint8_t hs_bent;                   /* some key is bent */
+static volatile char hs_sname[HS_NAME_MAX + 1u];   /* the scale's name as the host writes it; empty: none sent */
 static char hs_name_rx[HS_NAME_MAX + 1u];
 static uint32_t hs_name_n;
 static volatile char hs_cname[HS_NAME_MAX + 1u];   /* the chord's name as the host writes it; empty: none sent */
@@ -75,6 +89,23 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
     if (cc >= HS_CC_FIRST && cc < HS_CC_FIRST + HS_N) {
         hs_rx[cc - HS_CC_FIRST] = (uint8_t)v;
         hs_have |= (uint8_t)(1u << (cc - HS_CC_FIRST));
+        return;
+    }
+    if (cc >= HS_CC_TUNE && cc <= HS_CC_SNAME) {
+        hs_ext_seen = 1;
+        hs_ext_sum ^= (uint8_t)v;
+        if (cc == HS_CC_SNAME) {
+            if (hs_sname_n < HS_NAME_MAX && v >= 32u)
+                hs_sname_rx[hs_sname_n++] = (char)v;
+        } else {
+            hs_tune_rx[cc - HS_CC_TUNE] = (uint8_t)v;
+            hs_tune_have |= 1u << (cc - HS_CC_TUNE);
+        }
+        return;
+    }
+    if (cc == HS_CC_EXT) {                   /* all twelve keys or none, and the values as they were sent */
+        hs_ext_ok = (uint8_t)(hs_ext_seen && v == (hs_ext_sum & 0x7Fu) && (!hs_tune_have || hs_tune_have == 0xFFFFFFu));
+        hs_ext_seen = 2;
         return;
     }
     if (cc == HS_CC_NAME) {
@@ -131,13 +162,26 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
     for (i = 0; i < hs_room_n; i++)
         sum ^= (uint8_t)hs_room_rx[i];
     if (hs_have == 0xFFu && sum == v && hs_rx[HS_SCALE_HI] < 32u && hs_rx[HS_CHORD_HI] < 32u
-        && hs_rx[HS_SCALE_ROOT] < 12u) {
-        uint32_t bpm = (uint32_t)hs_rx[HS_BPM_HI] << 7 | hs_rx[HS_BPM_LO], diff = 0;
+        && hs_rx[HS_SCALE_ROOT] < 12u && (!hs_ext_seen || (hs_ext_seen == 2u && hs_ext_ok))) {
+        uint32_t bpm = (uint32_t)hs_rx[HS_BPM_HI] << 7 | hs_rx[HS_BPM_LO], diff = 0, bent = 0;
         uint16_t scale = (uint16_t)(hs_rx[HS_SCALE_LO] | hs_rx[HS_SCALE_HI] << 7);
         uint16_t chord = (uint16_t)(hs_rx[HS_CHORD_LO] | hs_rx[HS_CHORD_HI] << 7);
         uint8_t croot = (uint8_t)(hs_rx[HS_CHORD_ROOT] < 12u ? hs_rx[HS_CHORD_ROOT] : 0u);
         hs_name_rx[hs_name_n] = 0;
         hs_room_rx[hs_room_n] = 0;
+        hs_sname_rx[hs_sname_n] = 0;
+        for (i = 0; i < 12u; i++) {          /* no tuning sent: every key as it is */
+            int32_t t = hs_tune_have ? (int32_t)(hs_tune_rx[2u * i] << 7 | hs_tune_rx[2u * i + 1u]) - 8192 : 0;
+            diff |= t != hs_tune[i];
+            hs_tune[i] = (int16_t)t;
+            sa_synth_tune(i, t);
+            bent |= t != 0;
+        }
+        hs_bent = (uint8_t)bent;
+        for (i = 0; i <= HS_NAME_MAX; i++) {
+            diff |= hs_sname[i] != (i <= hs_sname_n ? hs_sname_rx[i] : 0);
+            hs_sname[i] = i <= hs_sname_n ? hs_sname_rx[i] : 0;
+        }
         diff |= scale != hs_scale || chord != hs_chord || hs_root_fit(scale, hs_rx[HS_SCALE_ROOT]) != hs_sroot || croot != hs_croot;
         diff |= bpm && bpm != hs_bpm10;      /* a host repeats its state so a follower knows it is there: only a */
         for (i = 0; i <= HS_NAME_MAX; i++)   /* state that changes something counts as a change */
@@ -162,6 +206,9 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
     hs_have = 0;
     hs_name_n = 0;
     hs_room_n = 0;
+    hs_sname_n = 0;
+    hs_tune_have = 0;
+    hs_ext_sum = hs_ext_seen = hs_ext_ok = 0;
 }
 
 /* the 7 scale classes of the 57-scale network, as masks relative to the root (Ensemble Jammer's
@@ -860,6 +907,8 @@ static void acc_harmony(void)            /* audio interrupt: the ensemble's harm
     h.chord = hs_chord & 0xFFFu;
     h.chord_root = hs_croot % 12u;
     h.bass_pc = ACC_NO_BASS;
+    if (hs_bent)                         /* (keys bent: no chromatic approach notes, as acc_take has it) */
+        acc.chroma = ACC_CHROMA_OFF;
     acc_set_harmony(&acc, &h, 0);
     acc_hs_seq = hs_seq;
 }
@@ -888,6 +937,9 @@ static int acc_ready(void)               /* audio interrupt */
         acc.walk_dirty = 1;
     }
     acc.chroma = acc_chroma_want ? (uint8_t)((acc_chroma_want - 1u) % 3u) : acc.style->chroma;
+    if (hs_bent)                         /* a scale with bent keys: an approach note outside it would be a plain
+                                          * twelve-tone note among them, so the bass keeps to the scale and chord */
+        acc.chroma = ACC_CHROMA_OFF;
     acc.move = (uint8_t)(acc_move_want % 3u);
     acc.bass_lo = (uint8_t)ACC_BASS_LO(boct);
     acc.bottom_bass = (int8_t)(12 * ((int32_t)boct - 1));   /* by a key: the key's own note at octave 1 (as the
@@ -1451,6 +1503,8 @@ static void scale_text(char *t)
         text_cat(t, " ");
     }
     text_cat(t, cls);
+    if (hs_bent)                         /* (the stand-in's name, and that keys of it are bent) */
+        text_cat(t, " BENT");
 }
 
 static void chord_name_text(char *t)     /* the chord's name as the host sent it ("G m7"), or empty */
@@ -1543,6 +1597,24 @@ static int32_t sign_draw(int32_t x, int32_t y, uint32_t big, int32_t acc, uint16
     return x;
 }
 
+/* The quarter-tone signs: a quarter tone flat is the flat turned round (as engravers draw it), a quarter tone sharp
+ * a sharp with one upright. Scale Navigator names a quarter tone from the note above it, lowered: G and a quarter
+ * tone flat for 6.5, A flat and a quarter tone flat for 7.5 (the Dashboard's pitchClassName). */
+static const char *const HSHARP_S[10] = {".....", "..#..", "..#..", ".###.", "..#..", "..#..", ".###.", "..#..", "..#..", "....."};
+static const char *const HSHARP_B[13] = {".......", "..##...", "..##...", "######.", "######.", "..##...", "..##...",
+                                         "######.", "######.", "..##...", "..##...", ".......", "......."};
+
+static int32_t qsign_draw(int32_t x, int32_t y, uint32_t big, int32_t up, uint16_t c, uint32_t draw)
+{
+    const char *const *art = up ? (big ? HSHARP_B : HSHARP_S) : (big ? FLAT_B : FLAT_S);
+    int32_t rows = big ? 13 : 10, w = big ? 7 : 5, r, q;
+    for (r = 0; r < rows && draw; r++)
+        for (q = 0; q < w; q++)
+            if (art[r][up ? q : w - 1 - q] == '#')
+                cv_pset(x + q, y + (big ? (up ? 2 : 0) : 1) + r, c);
+    return x + w + 1;
+}
+
 static int32_t note_draw_as(int32_t x, int32_t y, uint32_t big, int32_t letter, int32_t acc, uint16_t c, uint32_t draw)
 {
     char t[2] = {"CDEFGAB"[letter % 7], 0};
@@ -1551,18 +1623,43 @@ static int32_t note_draw_as(int32_t x, int32_t y, uint32_t big, int32_t letter, 
     return acc ? sign_draw(x + 1, y, big, acc, c, draw) : x;
 }
 
+/* A key's name as it sounds: a key bent a quarter tone is named from the note above the pitch with the quarter-tone
+ * flat (key G bent up: A flat, quarter flat; key G bent down: G, quarter flat); bent by anything else, its own name
+ * and a + or a -. */
+static int32_t note_put(int32_t x, int32_t y, uint32_t big, uint32_t pc, uint16_t c, uint32_t draw)
+{
+    int32_t l, a, t = hs_tune[pc % 12u], q = t >= 400 && t <= 600 ? 1 : t <= -400 && t >= -600 ? -1 : 0;
+    spell(q > 0 ? pc + 1u : pc, &l, &a);
+    x = note_draw_as(x, y, big, l, a, c, draw);
+    if (q)
+        return qsign_draw(x + 1, y, big, 0, c, draw);
+    if (t) {
+        const felucca_font_t *f = big ? &FONT_B : &FONT_XS;
+        const char *m = t > 0 ? "+" : "-";
+        return draw ? cv_text(x, y, f, m, c) : x + text_w(f, m);
+    }
+    return x;
+}
+
 static int32_t note_draw(int32_t x, int32_t y, uint32_t big, uint32_t pc, uint16_t c)   /* returns the x after it */
 {
-    int32_t l, a;
-    spell(pc, &l, &a);
-    return note_draw_as(x, y, big, l, a, c, 1);
+    return note_put(x, y, big, pc, c, 1);
 }
 
 static int32_t note_w(uint32_t big, uint32_t pc)
 {
-    int32_t l, a;
-    spell(pc, &l, &a);
-    return note_draw_as(0, 0, big, l, a, 0, 0);
+    return note_put(0, 0, big, pc, 0, 0);
+}
+
+static int32_t name_w(const char *s)     /* a small name's width, a quarter-tone sign counted as a sign */
+{
+    char one[2] = {0, 0};
+    int32_t w = 0;
+    for (; *s; s++) {
+        one[0] = *s;
+        w += *s == HS_HALF_FLAT || *s == HS_HALF_SHARP ? 6 : text_w(&FONT_XS, one);
+    }
+    return w;
 }
 
 /* A name with its signs drawn: each b and # of it that names.h reads as a flat or a sharp (a chord's name as the
@@ -1575,7 +1672,8 @@ static int32_t name_draw(int32_t x, int32_t y, uint32_t big, const char *s, uint
     int last = 0;
     for (i = 0;; i++) {
         int a = s[i] ? nm_sign(s, i, mode) : 0;
-        if (s[i] && !a && n < sizeof run - 1u) {
+        int qt = s[i] == HS_HALF_FLAT || s[i] == HS_HALF_SHARP;   /* a quarter-tone sign (docs/PROTOCOL.md) */
+        if (s[i] && !a && !qt && n < sizeof run - 1u) {
             run[n++] = s[i];
             last = 0;
             continue;
@@ -1587,7 +1685,10 @@ static int32_t name_draw(int32_t x, int32_t y, uint32_t big, const char *s, uint
         }
         if (!s[i])
             break;
-        if (a) {                             /* (signs side by side, a double flat, stand a pixel apart) */
+        if (qt) {
+            x = qsign_draw(x + (last ? 0 : 1), y, big, s[i] == HS_HALF_SHARP, c, 1);
+            last = 1;
+        } else if (a) {                      /* (signs side by side, a double flat, stand a pixel apart) */
             x = sign_draw(x + (last ? 0 : 1), y, big, a, c, 1);
             last = 1;
         }
@@ -2986,7 +3087,7 @@ static void draw(void)
         uint32_t root = hs_sroot % 12u;
         int c = scale_class_index(hs_scale, root), sh = c < 0 ? 7 : c;
         int32_t bx = 6, by = 2, bw = 76, bh = 72, cx = bx + bw / 2, two = CLS[sh][1] != 0;
-        int32_t ty = by + (sh == 5 ? 26 : two ? 10 : 16), w;
+        int32_t ty = by + (sh == 5 ? 26 : two ? 10 : 16), w, named_scale = 0;
         shape_fill((uint32_t)sh, bx, by, bw, bh, scale_color());
         if (c >= 4) {                    /* a mode of limited transposition has no root: its first two pitch classes */
             uint32_t pc, n = 0;
@@ -3004,9 +3105,34 @@ static void draw(void)
             w = note_w(1, root);
             note_draw(cx - w / 2, ty, 1, root, C_BLACK);
         }
-        cv_text(cx - text_w(&FONT_XS, CLS[sh][0]) / 2, ty + 20, &FONT_XS, CLS[sh][0], C_BLACK);
-        if (two)
-            cv_text(cx - text_w(&FONT_XS, CLS[sh][1]) / 2, ty + 31, &FONT_XS, CLS[sh][1], C_BLACK);
+        if (hs_sname[0] && (hs_bent || c < 0)) {   /* a scale of the host's own: its name for it, in two lines at
+                                                    * a bracket ("diatonic", "(A flat, quarter flat)") */
+            char l1[HS_NAME_MAX + 1u], l2[HS_NAME_MAX + 1u];
+            uint32_t k, n1 = 0, n2 = 0, cut = 0;
+            for (k = 0; k < HS_NAME_MAX && hs_sname[k]; k++) {
+                if (!cut && hs_sname[k] == ' ' && hs_sname[k + 1u] == '(')
+                    cut = 1;
+                else if (cut)
+                    l2[n2++] = hs_sname[k];
+                else
+                    l1[n1++] = hs_sname[k];
+            }
+            l1[n1] = l2[n2] = 0;
+            if (c < 0)
+                ty -= 10;
+            if (name_w(l1) <= bw - 8 && name_w(l2) <= bw - 8) {
+                name_draw(cx - name_w(l1) / 2, ty + 20, 0, l1, NM_WORD, C_BLACK);
+                name_draw(cx - name_w(l2) / 2, ty + 31, 0, l2, NM_WORD, C_BLACK);
+                named_scale = 1;
+            }
+        }
+        if (!named_scale) {
+            cv_text(cx - text_w(&FONT_XS, CLS[sh][0]) / 2, ty + 20, &FONT_XS, CLS[sh][0], C_BLACK);
+            if (two)
+                cv_text(cx - text_w(&FONT_XS, CLS[sh][1]) / 2, ty + 31, &FONT_XS, CLS[sh][1], C_BLACK);
+            else if (hs_bent)                /* keys bent and no name sent for it: say so */
+                cv_text(cx - text_w(&FONT_XS, "bent") / 2, ty + 31, &FONT_XS, "bent", C_BLACK);
+        }
     }
     cv_text(94, 4, &FONT_XS, "CHORD", C_GRAY);   /* large: its name, the notes small under it */
     chord_name_text(t);
@@ -3541,6 +3667,27 @@ int app_expect(const char *what, int *got)
         *got = (int)sa_synth_part_voices((uint32_t)(what[4] - '0'));   /* partN: the voices part N sounds */
     else if (!strcmp(what, "sounding"))
         *got = (int)sa_synth_voices();
+    else if (!strcmp(what, "bent"))
+        *got = hs_bent;
+    else if (!strncmp(what, "tune", 4) && what[4] >= '0' && what[4] <= '9')   /* tuneN: key N, tenths of a cent */
+        *got = hs_tune[(uint32_t)((what[4] - '0') * (what[5] ? 10 : 1) + (what[5] ? what[5] - '0' : 0)) % 12u];
+    else if (!strcmp(what, "bentnote")) {    /* what the lowest held note is bent by now, in tenths of a cent */
+        *got = 0;
+        for (i = 0; i < 128u; i++)
+            if (snd_gate[i >> 5] >> (i & 31u) & 1u) {
+                *got = sa_synth_bent(0, i) / 1398;
+                break;
+            }
+    } else if (!strncmp(what, "bentpart", 8) && what[8] >= '1' && what[8] < '0' + (int)SA_PARTS) {
+        uint32_t k;                          /* bentpartN: the largest bend among part N's sounding notes */
+        *got = 0;
+        for (k = 0; k < 128u; k++) {
+            int b = (int)(sa_synth_bent((uint32_t)(what[8] - '0'), k) / 1398);
+            if ((b < 0 ? -b : b) > (*got < 0 ? -*got : *got))
+                *got = b;
+        }
+    } else if (!strcmp(what, "scalename"))
+        *got = hs_sname[0] != 0;
     else if (!strcmp(what, "chordname"))
         *got = hs_chord && hs_cname[0];  /* the chord's name is on the screen (large, its notes under it) */
     else if (!strcmp(what, "dirty"))

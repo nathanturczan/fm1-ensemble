@@ -231,6 +231,13 @@ static void sa_room(uint32_t p, uint32_t note)
     }
 }
 
+/* Keys bent out of twelve-tone tuning (a scale with quarter tones: docs/PROTOCOL.md "Bent keys"). A key's tuning is
+ * the same in every octave and for every part, so the table is by pitch class; a voice takes its key's when its note
+ * starts, and afterwards moves to it over a few blocks (a held note retunes when the harmony changes, without a
+ * click; a glide's own movement is the engine's, and this is added after it). Q24 octaves, as vmod_t.plog. */
+static int32_t sa_tune[12];              /* what each key is bent by now */
+static int32_t sa_bent[NTRK][NVOICE];    /* what each voice is bent by, on its way there */
+
 /* a note starts on voice v (saadet's voice_start): a voice that was silent ramps up from 0 in its first block, one
  * that sounded goes on from its level (FM6 restarts its envelopes from where they are) */
 static void sa_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel)
@@ -245,6 +252,7 @@ static void sa_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel)
     v->age = ++sa.age;
     if (!sounding)
         v->env_out = 0;
+    sa_bent[t - trk][v - t->v] = sa_tune[note % 12u];
     fm6_note_on(t, v);
 }
 
@@ -287,7 +295,12 @@ static void sa_block(track_t *t, int32_t *out)
         v->env_out = env;
         m.cutoff = 0;
         m.shape = 64 << 8;
-        m.plog = 0;
+        {
+            int32_t *b = &sa_bent[t - trk][i], d = sa_tune[v->note % 12u] - *b;
+            if (d)                           /* an eighth of the way a block (0.7 ms), the last 2 cents at once */
+                *b += d > 32768 || d < -32768 ? d / 8 : d;
+            m.plog = *b;
+        }
         fm6_render(t, v, out, CTL, &m);   /* (batch: queued) */
         nr++;
     }
@@ -454,6 +467,21 @@ static void sa_pedal(int down)
         for (i = 0; i < NVOICE; i++)
             if (T->v[i].gate && T->v[i].sus)
                 sa_release(&T->v[i]);
+}
+
+void sa_synth_tune(uint32_t key, int32_t tenths)   /* a tenth of a cent is 2^24 / 12000 = 1398.1 */
+{
+    tenths = clamp(tenths, -8191, 8191);
+    sa_tune[key % 12u] = tenths * 1398 + tenths / 10;
+}
+int32_t sa_synth_bent(uint32_t part, uint32_t note)
+{
+    const track_t *t = &trk[part % NTRK];
+    uint32_t i;
+    for (i = 0; i < NVOICE; i++)
+        if (t->v[i].active && t->v[i].note == note)
+            return sa_bent[part % NTRK][i];
+    return 0;
 }
 
 void sa_synth_bend(int32_t bend) { T->bend_raw = clamp(bend, -8192, 8191); }

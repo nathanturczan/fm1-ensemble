@@ -16,11 +16,12 @@ again follows the one chosen: every FM-1 on this computer then follows it.
 
 Joins as an anonymous guest, the way strudel-scalenav does, and only reads the room. This first version asks the
 room for its state every --every seconds (strudel-scalenav listens instead); a browser bridge is issue #1.
-Pitches between the keys are left out of what is sent (issue #2). Needs mido with python-rtmidi.
+Pitches between the keys (quarter tones) go as bent keys: the 12-key rule, tools/twelvekey.py. Needs mido with python-rtmidi.
 """
 import argparse, json, pathlib, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 import snstate
+import twelvekey
 
 # Scale Navigator's public web client configuration (the same one strudel-scalenav ships).
 API_KEY = "AIzaSyBiTTX24mBjypGdel2ARBx0UUvFQEaRDf4"
@@ -158,8 +159,8 @@ class Ble:
         return sorted(n for _, n in self.links.values())
 
 
-def on_grid(pcs):
-    return [round(p) for p in pcs if isinstance(p, (int, float)) and abs(p - round(p)) < 0.01]
+def numbers(pcs):
+    return [p for p in pcs if isinstance(p, (int, float)) and not isinstance(p, bool)]
 
 
 def slug(name):
@@ -168,28 +169,45 @@ def slug(name):
 
 
 def state_of(data, tables):
-    """(scale mask, scale root, chord mask, chord root, bpm, chord name, words) from a room document, or None.
-    The room's own scaleInfo and chordInfo are enough; Ensemble Jammer's tables, if there, fill in an older room
-    that carries ids only."""
+    """(scale mask, scale root, chord mask, chord root, bpm, chord name, tuning, scale name, words) from a room
+    document, or None. The room's own scaleInfo and chordInfo are enough; Ensemble Jammer's tables, if there, fill
+    in an older room that carries ids only.
+
+    A scale with pitches between the keys goes through the 12-key rule (tools/twelvekey.py): the mask is the keys
+    it sits on, `tuning` how far each key is bent in tenths of a cent (None: no key is), and the chord, which a
+    host sends in 12-key terms, is fitted to the scale's bent pitches first."""
     scales, chords = tables
     sid, cid = data.get("scaleData"), data.get("chordData")
     si, ci = data.get("scaleInfo") or {}, data.get("chordInfo") or {}
     known = snstate.scale_from_id(sid) if isinstance(sid, str) else None
+    left, sname = [], ""
     if si.get("pitchClasses"):
-        pcs, root = on_grid(si["pitchClasses"]), round(si.get("root") or 0)
+        pcs, root = numbers(si["pitchClasses"]), si.get("root") or 0
     elif known:
         pcs, root = known
     elif sid in scales:
         pcs, root = scales[sid]["pitch_classes"], scales[sid]["root"]
     else:
         return None
+    mask, offsets, stand_in, left = twelvekey.projection(pcs)
+    tuning = [snstate.tenths(o) for o in offsets]
+    bent = any(tuning)
+    if isinstance(si.get("name"), str) and (bent or stand_in is None):
+        sname = snstate.ascii_name(si["name"])   # a scale of the host's own: its name for it
+    root = twelvekey.key_of(root, offsets, mask) if isinstance(root, (int, float)) else 0
     cm = cr = 0
     name = ""
     if ci.get("pitchClasses") or ci.get("voicing"):
-        cp = on_grid(ci.get("pitchClasses") or ci["voicing"])
-        cm = snstate.mask_of(cp)
         named = isinstance(ci.get("root"), (int, float))
-        cr = round(ci["root"]) if named else (cp[0] if cp else 0)
+        cp, croot = twelvekey.fit_chord(numbers(ci.get("pitchClasses") or ci["voicing"]),
+                                        ci["root"] if named else None, pcs)
+        keys = [twelvekey.key_of(p, offsets, mask) for p in cp]
+        left += [p for p, k in zip(cp, keys) if k is None]
+        keys = [k for k in keys if k is not None]
+        cm = snstate.mask_of(keys)
+        cr = twelvekey.key_of(croot, offsets, mask) if named else None
+        if cr is None:
+            cr = keys[0] if keys else 0
         n = ci.get("name")
         if isinstance(n, str) and n.startswith("_"):   # "_m7-42": the type and a voicing's number, no root
             n = (snstate.PC_NAMES[cr % 12] + " " if named else "") + re.sub(r"-\d+$", "", n[1:])
@@ -198,8 +216,12 @@ def state_of(data, tables):
         cm, cr = snstate.mask_of(chords[cid]["original_voicing"]), chords[cid]["root"]
         name = snstate.chord_name(cid)
     bpm = data.get("bpm") if isinstance(data.get("bpm"), (int, float)) else None
-    return (snstate.mask_of(pcs), root % 12, cm, cr % 12, bpm, name,
-            "%s | %s | %s bpm" % (sid, snstate.shown(name) if name else cid, bpm))   # (said with the signs; sent in ASCII)
+    words = "%s | %s | %s bpm" % (sid, snstate.shown(name) if name else cid, bpm)   # (said with the signs; sent in ASCII)
+    if bent:
+        words += " | bent keys " + " ".join("%s%+g" % (snstate.PC_NAMES[k], tuning[k] / 10) for k in range(12) if tuning[k])
+    if left:
+        words += " | left out (no key for them) " + " ".join("%g" % p for p in left)
+    return (mask, (root or 0) % 12, cm, cr % 12, bpm, name, tuple(tuning) if bent else None, sname, words)
 
 
 def main():
@@ -269,13 +291,14 @@ def main():
                 print("room %r: HTTP %s" % (rid, e.code), file=sys.stderr, flush=True)
             except (urllib.error.URLError, TimeoutError) as e:
                 print("no connection (%s); the FM-1s keep the last harmony" % e, file=sys.stderr, flush=True)
-            if st and (st[:6] != last or now - sent_at >= a.repeat):
-                names = send(snstate.encode(st[0], st[1], st[2], st[3], bpm=st[4], name=st[5], room=title))
-                if st[:6] != last or told != tuple(names):
-                    print(time.strftime("%H:%M:%S"), title, "|", st[6], "->", ", ".join(names) or "no FM-1 found",
+            if st and (st[:8] != last or now - sent_at >= a.repeat):
+                names = send(snstate.encode(st[0], st[1], st[2], st[3], bpm=st[4], name=st[5], room=title, tuning=st[6],
+                                            scale_name=st[7]))
+                if st[:8] != last or told != tuple(names):
+                    print(time.strftime("%H:%M:%S"), title, "|", st[8], "->", ", ".join(names) or "no FM-1 found",
                           flush=True)
                     told = tuple(names)
-                last, sent_at = st[:6], now
+                last, sent_at = st[:8], now
             if a.once:
                 return
             want = set() if ble else {n for n in mido.get_input_names() if a.port.lower() in n.lower()}

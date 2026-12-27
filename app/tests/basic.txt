@@ -2440,3 +2440,334 @@ release HOME
 wait 100
 expect page 0
 expect dirty 0
+wait 2000
+expect title 0
+# Keys bent out of twelve-tone tuning (docs/PROTOCOL.md "Bent keys"): a scale with a quarter tone, as the bridge
+# sends it. D flat diatonic with its A flat a quarter tone flat (pitch 7.5 on key 8), F sharp M9 over it, whose A
+# flat is that bent one. The keys the scale sits on are the plain scale's; key 8 is 50 cents flat.
+midi BF 14 40
+midi BF 15 00
+midi BF 16 40
+midi BF 17 00
+midi BF 18 40
+midi BF 19 00
+midi BF 1A 40
+midi BF 1B 00
+midi BF 1C 40
+midi BF 1D 00
+midi BF 1E 40
+midi BF 1F 00
+midi BF 20 40
+midi BF 21 00
+midi BF 22 40
+midi BF 23 00
+midi BF 24 3C
+midi BF 25 0C
+midi BF 26 40
+midi BF 27 00
+midi BF 28 40
+midi BF 29 00
+midi BF 2A 40
+midi BF 2B 00
+midi BF 2C 64
+midi BF 2C 69
+midi BF 2C 61
+midi BF 2C 74
+midi BF 2C 6F
+midi BF 2C 6E
+midi BF 2C 69
+midi BF 2C 63
+midi BF 2C 20
+midi BF 2C 28
+midi BF 2C 41
+midi BF 2C 62
+midi BF 2C 3C
+midi BF 2C 29
+midi BF 2D 5D
+midi BF 66 6B
+midi BF 67 0A
+midi BF 68 01
+midi BF 69 62
+midi BF 6A 0A
+midi BF 6B 06
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6F 4D
+midi BF 6F 39
+midi BF 6E 43
+wait 50
+expect rxbad 1
+expect scale 1387
+expect chord 1378
+expect bent 1
+expect tune8 -500
+expect tune7 0
+expect scalename 1
+shot bent.png
+# A flat above middle C (key 15) plays itself, a quarter tone flat; the G below it (key 14) is not in the scale and
+# goes to a neighbour, plain
+key 15 down
+wait 50
+expect note 68
+expect bentnote -500
+shot bent_held.png
+# the host goes to the plain scale while the key is held: the note stays and its pitch moves there (no new note)
+midi BF 66 6B
+midi BF 67 0A
+midi BF 68 01
+midi BF 69 62
+midi BF 6A 0A
+midi BF 6B 06
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6F 4D
+midi BF 6F 39
+midi BF 6E 43
+wait 60
+expect note 68
+expect bent 0
+expect bentnote 0
+expect scalename 0
+# and back to the bent one: the held note retunes again
+midi BF 14 40
+midi BF 15 00
+midi BF 16 40
+midi BF 17 00
+midi BF 18 40
+midi BF 19 00
+midi BF 1A 40
+midi BF 1B 00
+midi BF 1C 40
+midi BF 1D 00
+midi BF 1E 40
+midi BF 1F 00
+midi BF 20 40
+midi BF 21 00
+midi BF 22 40
+midi BF 23 00
+midi BF 24 3C
+midi BF 25 0C
+midi BF 26 40
+midi BF 27 00
+midi BF 28 40
+midi BF 29 00
+midi BF 2A 40
+midi BF 2B 00
+midi BF 2C 64
+midi BF 2C 69
+midi BF 2C 61
+midi BF 2C 74
+midi BF 2C 6F
+midi BF 2C 6E
+midi BF 2C 69
+midi BF 2C 63
+midi BF 2C 20
+midi BF 2C 28
+midi BF 2C 41
+midi BF 2C 62
+midi BF 2C 3C
+midi BF 2C 29
+midi BF 2D 5D
+midi BF 66 6B
+midi BF 67 0A
+midi BF 68 01
+midi BF 69 62
+midi BF 6A 0A
+midi BF 6B 06
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6F 4D
+midi BF 6F 39
+midi BF 6E 43
+wait 60
+expect bentnote -500
+key 15 up
+wait 50
+# a key bent upwards: A flat diatonic with its G a quarter tone sharp (7.5 on key 7)
+midi BF 14 40
+midi BF 15 00
+midi BF 16 40
+midi BF 17 00
+midi BF 18 40
+midi BF 19 00
+midi BF 1A 40
+midi BF 1B 00
+midi BF 1C 40
+midi BF 1D 00
+midi BF 1E 40
+midi BF 1F 00
+midi BF 20 40
+midi BF 21 00
+midi BF 22 43
+midi BF 23 74
+midi BF 24 40
+midi BF 25 00
+midi BF 26 40
+midi BF 27 00
+midi BF 28 40
+midi BF 29 00
+midi BF 2A 40
+midi BF 2B 00
+midi BF 2C 64
+midi BF 2C 69
+midi BF 2C 61
+midi BF 2C 74
+midi BF 2C 6F
+midi BF 2C 6E
+midi BF 2C 69
+midi BF 2C 63
+midi BF 2C 20
+midi BF 2C 28
+midi BF 2C 41
+midi BF 2C 62
+midi BF 2C 3C
+midi BF 2C 29
+midi BF 2D 5A
+midi BF 66 2B
+midi BF 67 0B
+midi BF 68 08
+midi BF 69 28
+midi BF 6A 0B
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6F 6D
+midi BF 6F 39
+midi BF 6E 63
+wait 50
+expect tune7 500
+expect tune8 0
+key 14 down
+wait 50
+expect note 67
+expect bentnote 500
+key 14 up
+wait 50
+# the bent keys' check wrong: the whole state is refused and the last one stays
+midi BF 14 40
+midi BF 15 00
+midi BF 16 40
+midi BF 17 00
+midi BF 18 40
+midi BF 19 00
+midi BF 1A 40
+midi BF 1B 00
+midi BF 1C 40
+midi BF 1D 00
+midi BF 1E 40
+midi BF 1F 00
+midi BF 20 40
+midi BF 21 00
+midi BF 22 3C
+midi BF 23 0C
+midi BF 24 40
+midi BF 25 00
+midi BF 26 40
+midi BF 27 00
+midi BF 28 40
+midi BF 29 00
+midi BF 2A 40
+midi BF 2B 00
+midi BF 2C 64
+midi BF 2C 69
+midi BF 2C 61
+midi BF 2C 74
+midi BF 2C 6F
+midi BF 2C 6E
+midi BF 2C 69
+midi BF 2C 63
+midi BF 2C 20
+midi BF 2C 28
+midi BF 2C 47
+midi BF 2C 3C
+midi BF 2C 29
+midi BF 2D 38
+midi BF 66 2D
+midi BF 67 0B
+midi BF 68 03
+midi BF 69 24
+midi BF 6A 09
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6F 6D
+midi BF 6F 37
+midi BF 6E 6C
+wait 50
+expect rxbad 2
+expect tune7 500
+# E flat diatonic with its G a quarter tone flat, G m7 over it: the chord's root is the bent G, and the
+# accompaniment's chords sound it bent (part 2); its bass keeps to the scale and the chord
+midi BF 14 40
+midi BF 15 00
+midi BF 16 40
+midi BF 17 00
+midi BF 18 40
+midi BF 19 00
+midi BF 1A 40
+midi BF 1B 00
+midi BF 1C 40
+midi BF 1D 00
+midi BF 1E 40
+midi BF 1F 00
+midi BF 20 40
+midi BF 21 00
+midi BF 22 3C
+midi BF 23 0C
+midi BF 24 40
+midi BF 25 00
+midi BF 26 40
+midi BF 27 00
+midi BF 28 40
+midi BF 29 00
+midi BF 2A 40
+midi BF 2B 00
+midi BF 2C 64
+midi BF 2C 69
+midi BF 2C 61
+midi BF 2C 74
+midi BF 2C 6F
+midi BF 2C 6E
+midi BF 2C 69
+midi BF 2C 63
+midi BF 2C 20
+midi BF 2C 28
+midi BF 2C 47
+midi BF 2C 3C
+midi BF 2C 29
+midi BF 2D 39
+midi BF 66 2D
+midi BF 67 0B
+midi BF 68 03
+midi BF 69 24
+midi BF 6A 09
+midi BF 6B 07
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6F 6D
+midi BF 6F 37
+midi BF 6E 6C
+wait 50
+expect rxbad 2
+expect tune7 -500
+expect croot 7
+tap PLAY
+wait 2100
+expect bentpart2 -500
+tap PLAY
+wait 300
+# a state in the old form (no tuning sent) puts every key back
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 19
+wait 50
+expect rxbad 2
+expect scale 2741
+expect bent 0
+expect tune7 0
