@@ -98,6 +98,9 @@ class Ble:
     (status, d1, d2) messages; pending() gives the control changes the FM-1s sent."""
     SERVICE = "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
     CHAR = "7772e5db-3868-4112-a1a9-f2669d106bf3"
+    GAP = 0.03                                  # seconds between a state's packets: writes without response are not
+                                                # flow-controlled, and a state with tunings is five packets back to
+                                                # back at the FM-1's 61-byte payload; one lost and the commit fails
 
     def __init__(self, name):
         import asyncio, threading
@@ -142,11 +145,12 @@ class Ble:
     async def write(self, msgs):
         for c, _ in list(self.links.values()):
             room = max(20, c.mtu_size - 3)
-            pkt = bytearray([0x80])
+            pkt, first = bytearray([0x80]), True
             for m in msgs:
                 if len(pkt) + 4 > room:
                     await c.write_gatt_char(self.CHAR, bytes(pkt), response=False)
-                    pkt = bytearray([0x80])
+                    pkt, first = bytearray([0x80]), False
+                    await self.asyncio.sleep(self.GAP)
                 pkt += bytes([0x80, *m])
             if len(pkt) > 1:
                 await c.write_gatt_char(self.CHAR, bytes(pkt), response=False)
