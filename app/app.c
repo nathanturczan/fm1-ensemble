@@ -349,7 +349,8 @@ typedef struct {
 #define METER_LO 2u
 #define METER_HI 9u
 #define TRANSPOSE_MAX 12
-enum { ARP_UP, ARP_DOWN, ARP_UPDOWN, ARP_UPDOWN_ENDS, ARP_RANDOM, ARP_PLAYED, ARP_NMODE };
+enum { ARP_UP, ARP_DOWN, ARP_UPDOWN, ARP_UPDOWN_ENDS, ARP_RANDOM, ARP_PLAYED, ARP_TWICE, ARP_IDX0, ARP_IDX1, ARP_IDX2,
+       ARP_NMODE };                      /* (new ones go at the end: the number is kept with the settings) */
 /* When the accompaniment takes a new harmony (issue #51), soonest first. NOW: in the block of audio it arrives in.
  * 32ND: half a step of the style's grid on (a thirty-second where the steps are sixteenths), or on the step if that
  * comes first. STEP, BEAT, BAR: on the grid's next. The keys and the arp always take it at once. */
@@ -1269,7 +1270,18 @@ static uint8_t arp_list[2][ARP_MAX], arp_len[2];
 static volatile uint8_t arp_cur, arp_on;
 static uint32_t arp_idx, arp_steps, arp_rng = 0x2545F491u, arp_last;
 static int32_t arp_note = -1;
-static const char *const ARP_MODE_NAME[ARP_NMODE] = {"UP", "DOWN", "UP DOWN", "UP DOWN ENDS", "RANDOM", "AS PLAYED"};
+static const char *const ARP_MODE_NAME[ARP_NMODE] = {"UP", "DOWN", "UP DOWN", "UP DOWN ENDS", "RANDOM", "AS PLAYED",
+                                                     "EACH TWICE", "0 2 1 3", "0 1 0 2", "0 3 1 2"};
+/* The index patterns (issue #4): places in the list, lowest first, as the pattern's name spells them; a place past
+ * the list's end wraps round it. */
+#define ARP_IDX_LEN 4u
+static const uint8_t ARP_IDX[3][ARP_IDX_LEN] = {{0, 2, 1, 3}, {0, 1, 0, 2}, {0, 3, 1, 2}};
+
+static uint32_t arp_period(uint32_t mode, uint32_t total)   /* the steps after which the pattern comes round */
+{
+    return total < 2u ? 1u : mode == ARP_UPDOWN ? 2u * total - 2u
+        : mode == ARP_UPDOWN_ENDS || mode == ARP_TWICE ? 2u * total : mode >= ARP_IDX0 ? ARP_IDX_LEN : total;
+}
 
 /* the place of the arp's step idx in a list of `total` places, by the pattern (arp_idx counts the steps) */
 static uint32_t arp_place(uint32_t mode, uint32_t idx, uint32_t total)
@@ -1293,6 +1305,12 @@ static uint32_t arp_place(uint32_t mode, uint32_t idx, uint32_t total)
         arp_rng ^= arp_rng << 5;
         q = arp_rng % (total - 1u);      /* one of the others */
         return q >= arp_last % total ? q + 1u : q;
+    case ARP_TWICE:                      /* upward, each note twice (the stock FM-1's seventh pattern) */
+        return idx % (2u * total) / 2u;
+    case ARP_IDX0:
+    case ARP_IDX1:
+    case ARP_IDX2:
+        return ARP_IDX[mode - ARP_IDX0][idx % ARP_IDX_LEN] % total;
     default:
         return idx % total;
     }
@@ -1354,8 +1372,7 @@ static void arp_strike(uint32_t step_fr)
     if (!len)
         return;
     {
-        uint32_t mode = set.arp_mode, at,
-                 per = total < 2u ? 1u : mode == ARP_UPDOWN ? 2u * total - 2u : mode == ARP_UPDOWN_ENDS ? 2u * total : total;
+        uint32_t mode = set.arp_mode, at, per = arp_period(mode, total);
         arp_idx %= per;                  /* (the list may have grown or shrunk: it goes on from where it is) */
         at = arp_place(mode, arp_idx, total);
         arp_idx = (arp_idx + 1u) % per;

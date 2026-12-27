@@ -4086,6 +4086,69 @@ wait 500
 expect arpat 2
 wait 500
 expect arpat 1
+# EACH TWICE: upward, each place twice
+press ARP
+wait 20
+turn K3 1
+turn K3 1
+wait 20
+release ARP
+expect arpmode 6
+said ARP PATTERN EACH TWICE
+wait 460
+expect arpat 0
+wait 500
+expect arpat 0
+wait 500
+expect arpat 1
+wait 500
+expect arpat 1
+wait 500
+expect arpat 2
+wait 500
+expect arpat 2
+wait 500
+expect arpat 0
+# the index patterns (issue #4): "0 2 1 3" over three notes, the 3 wrapping to the lowest
+press ARP
+wait 20
+turn K3 1
+wait 20
+release ARP
+expect arpmode 7
+said ARP PATTERN 0 2 1 3
+wait 460
+expect arpat 1
+wait 500
+expect arpat 0
+wait 500
+expect arpat 0
+wait 500
+expect arpat 2
+wait 500
+expect arpat 1
+wait 500
+expect arpat 0
+wait 500
+expect arpat 0
+press ARP
+wait 20
+turn K3 1
+turn K3 1
+turn K3 1
+wait 20
+release ARP
+expect arpmode 9
+press ARP
+wait 20
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+turn K3 -1
+wait 20
+release ARP
+expect arpmode 4
 # the pattern is a row of the settings too, and is kept; as it was
 key 18 up
 key 14 up
