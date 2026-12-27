@@ -11,7 +11,7 @@ static int fails;
 
 #define UNIT 8388608
 static int32_t in[FX_BLOCK], wet[FX_BLOCK];
-static int32_t out[44100 * 12];
+static int32_t out[44100 * 12 + FX_BLOCK];   /* (a run ends on a whole block) */
 
 /* an impulse (or noise for `noise` frames) through the effects for `frames`: what they add, in out[] */
 static void run(const fx_par_t *p, uint32_t frames, uint32_t noise, uint32_t bpm10)
