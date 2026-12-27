@@ -73,8 +73,11 @@ switch-on (it then plays in C diatonic). The message itself is MIDI on channel 1
   bass line, which may be the style's own, a walking bass worked out every bar, one of a bank, or one of twenty
   four-bar lines kept only as a rhythm and a shape. The lowest twelve keys choose the chord's bottom note. REC is a
   fill-in.
-- **Polyrhythm and bar length.** With PLAY held, K3 puts the bar on another grid (1/2 to 2/1) and SELECT changes its
-  length in beats, over everything or over the drums, the drums and chords, or the bass alone.
+- **Polyrhythm and bar length.** With PLAY held, K3 puts the bar on another grid (1/2 to 2/1): the bar keeps its length,
+  its beats become more or fewer and stay even, and each plays the nearest beat of the pattern. PRESET with PLAY held
+  chooses the older way instead, SNAPPED, which moves every hit to the nearest step and swings unevenly. SELECT
+  changes the bar's length in beats. Each is over everything or over the drums, the drums and chords, or the bass
+  alone.
 - **Everything else.** HOME, from the harmony view, lists every place: the sounds by name, the drums (eleven, each
   with its tune, decay, tone, and snap), and the settings.
 - **Quarter tones.** A host's scale with pitches between the keys sits on its twelve keys with those keys bent, for

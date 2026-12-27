@@ -1254,6 +1254,168 @@ int main(void)
         CHECK("fill: in a short bar on a coarser grid, over at the bar line", (acc_step(&a), a.lfill[0] == 0 && a.lfill[1] == 0), 1);
     }
 
+    /* a polyrhythm, EVEN: the bar re-gridded by beats (acc_poly_beat, acc_poly_step) */
+    {
+        static const uint8_t RATIO[13][2] = {{1, 2}, {2, 3}, {3, 4}, {4, 5}, {7, 8}, {1, 1}, {8, 7}, {5, 4}, {4, 3},
+                                             {3, 2}, {5, 3}, {7, 4}, {2, 1}};
+        /* which beat of a bar of four each new beat plays */
+        static const char *const FOUR[13] = {"01", "013", "013", "0123", "0123", "0123", "01233", "01223", "011233",
+                                             "011233", "0112233", "0112233", "01234567"};
+        unsigned q, si, j;
+        for (q = 0; q < 13u; q++) {
+            unsigned n = RATIO[q][0], m = RATIO[q][1], nb = (4u * n + m - 1u) / m, bad2 = 0;
+            CHECK("poly beat: the new beats of a bar of four", (int)strlen(FOUR[q]), (int)nb);
+            for (j = 0; j < nb && FOUR[q][j]; j++)
+                bad2 += acc_poly_beat(j, n, m, 4) != (unsigned)(FOUR[q][j] - '0');
+            CHECK("poly beat: each new beat's beat of the pattern", (int)bad2, 0);
+            CHECK("poly beat: beat 0 is beat 0", (int)acc_poly_beat(0, n, m, 3), 0);
+        }
+        /* every style at every ratio, the clock fed a frame at a time: each step of the new grid falls on the frame
+         * its place gives it (bar b, step s: the first frame F with F * tempo * 24 * n at or past
+         * (b * the bar's ticks * n + s * a step's ticks * m) * CLK_FULL), so the bar keeps its length, a beat's
+         * steps are even to the frame, and nothing drifts from bar to bar; the bar has its steps (a last one of
+         * which less than half is left is not sounded); and each new beat's drums are its beat of the pattern's */
+        for (si = 0; si < ACC_NSTYLES; si++)
+            for (q = 0; q < 13u; q++) {
+                const acc_style_t *sty = &ACC_STYLES[si];
+                const uint32_t n = RATIO[q][0], m = RATIO[q][1], bpm = si & 1u ? 1337u : 1200u;
+                const uint32_t spb = sty->steps_per_beat, per = CLK_PPQ / spb, bar = sty->steps, bart = bar * per;
+                static uint32_t ref[8 * ACC_MAX_STEPS], refn[8 * ACC_MAX_STEPS][2];
+                uint32_t F = 0, t, tp, b = 0, off = 0, count = 0, wrong = 0, wrongn = 0, lastF = 0,
+                         cnt0 = 0, first = 1, gmin = 0xFFFFFFFFu, gmax = 0;
+                clk_t c;
+                clk_rate_t r;
+                acc_init(&a, sty, emit, 0);           /* the pattern as written, bar after bar */
+                acc_set_harmony(&a, &C_MAJ, 0);
+                for (k = 0; k < 8u * bar; k++) {
+                    nlog = 0;
+                    acc_step(&a);
+                    ref[k] = refn[k][0] = refn[k][1] = 0;
+                    for (i = 0; i < nlog; i++)
+                        if (log_[i].on && log_[i].part == ACC_PART_DRUM)
+                            ref[k] = ref[k] * 131u + log_[i].note * 2u + (log_[i].vel > 100);
+                        else if (log_[i].on)
+                            refn[k][log_[i].part == ACC_PART_CHORD] = 1;
+                }
+                acc_init(&a, sty, emit, 0);
+                acc_set_harmony(&a, &C_MAJ, 0);
+                clk_start(&c);
+                clk_rate_start(&r, n, m);
+                while (b < 5u) {
+                    uint32_t fb = first ? 0u : 1u, fp = fb;
+                    F += fb;
+                    first = 0;
+                    while (clk_advance(&c, fb, bpm, &t)) {
+                        fb = 0;
+                        if (t % bart == 0) {
+                            if (t) {
+                                if (b == 0)
+                                    cnt0 = count;
+                                b++;
+                                clk_rate_sync(&r, &c, n, m);
+                                fp = 0;
+                            }
+                        }
+                    }
+                    while (b < 5u && clk_rate_advance(&r, fp, bpm, &tp)) {
+                        uint32_t sx = tp / per, h = 0, o;
+                        unsigned long long want;
+                        fp = 0;
+                        if (tp % per || (2u * sx + 1u) * m > 2u * bar * n)
+                            continue;
+                        want = ((unsigned long long)b * bart * n + (unsigned long long)sx * per * m) * CLK_FULL;
+                        off += (unsigned long long)F * bpm * CLK_PPQ * n < want
+                               || (F && (unsigned long long)(F - 1u) * bpm * CLK_PPQ * n >= want);
+                        if (sx) {            /* the steps: all of one length, to the frame */
+                            uint32_t g = F - lastF;
+                            gmin = g < gmin ? g : gmin;
+                            gmax = g > gmax ? g : gmax;
+                        }
+                        lastF = F;
+                        nlog = 0;
+                        acc_poly_step(&a, ACC_L_ALL, sx, n, m, bar);
+                        count++;
+                        if (b)
+                            continue;
+                        o = acc_poly_beat(sx / spb, n, m, bar / spb) * spb + sx % spb;
+                        for (i = 0; i < nlog; i++)
+                            if (log_[i].on && log_[i].part == ACC_PART_DRUM)
+                                h = h * 131u + log_[i].note * 2u + (log_[i].vel > 100);
+                            else if (log_[i].on && !(log_[i].part == ACC_PART_BASS && sty->bass && sty->bass->walk))
+                                wrongn += !refn[o][log_[i].part == ACC_PART_CHORD];
+                        wrong += h != ref[o];
+                    }
+                }
+                CHECK("poly even: every step on its frame, bar after bar", (int)off, 0);
+                CHECK("poly even: the steps evenly spaced, to a frame", gmax >= gmin && gmax - gmin <= 1u, 1);
+                CHECK("poly even: the bar's steps", (int)cnt0, (int)((2u * bar * n + m) / (2u * m)));
+                CHECK("poly even: five bars of them", (int)count, (int)(5u * cnt0));
+                CHECK("poly even: each new beat's drums are its beat's", (int)wrong, 0);
+                CHECK("poly even: a bass note or a chord only where its beat has one", (int)wrongn, 0);
+            }
+        /* a bass's roles go with their hits: BASIC's four (root, fifth, third, approach), a beat each, at 3/2 are
+         * root, fifth, fifth, third */
+        acc_init(&a, &BASIC, emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        nlog = 0;
+        for (k = 0; k < 8u; k++)
+            acc_poly_step(&a, ACC_L_ALL, k, 3, 2, 8);
+        CHECK("poly even: role of beat 0", mod12i(bass_on_at(0)), 0);
+        CHECK("poly even: role of beat 1", mod12i(bass_on_at(1)), 7);
+        CHECK("poly even: beat 1 again, its role again", mod12i(bass_on_at(2)), 7);
+        CHECK("poly even: role of beat 2", mod12i(bass_on_at(3)), 4);
+        /* with a bar of another length: seven beats at 5/4 are nine new beats (8.75), 35 steps of four */
+        acc_init(&a, &ACC_STYLES[0], emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        acc_set_bar(&a, ACC_L_ALL, 28);
+        for (k = 0; k < 35u; k++) {
+            acc_poly_step(&a, ACC_L_ALL, k, 5, 4, 28);
+            bad = k == 34u ? a.pos[2] : 0;
+        }
+        CHECK("poly even with a bar length: the last step sounded is the third of the bar's last beat", bad, 27);
+        CHECK("poly even with a bar length: its new beats' last is the pattern's seventh", (int)acc_poly_beat(8, 5, 4, 7), 6);
+        /* a polymetre under it: the drums in seven against a bar of four, at 3/2 over everything, begin their bar
+         * with the rest again after seven bars and not before */
+        acc_init(&a, &ACC_STYLES[0], emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        acc_set_bar(&a, ACC_L_DRUM, 28);
+        bad = 0;
+        for (i = 0; i < 8; i++)
+            for (k = 0; k < 24u; k++) {
+                acc_poly_step(&a, ACC_L_ALL, k, 3, 2, 16);
+                if (k == 0u && i > 0 && i < 7)
+                    bad += a.pbase[2] == 0;
+                if (k == 0u && i == 7)
+                    CHECK("polymetre with a polyrhythm, even: they meet after seven bars", a.pbase[2], 0);
+            }
+        CHECK("polymetre with a polyrhythm, even: and not before", bad, 0);
+        CHECK("polymetre with a polyrhythm, even: the bass kept its own bar", a.pbase[0] == 0 && a.bar[0] == 0, 1);
+        /* a walking bass walks the new beats: five notes in a bar of four at 5/4, and its bar is put back */
+        acc_init(&a, &BASIC, emit, 0);
+        a.bass = &WALK;
+        acc_set_harmony(&a, &C_MAJ, &G_MAJ);
+        for (i = 0; i < 2; i++) {
+            nlog = 0;
+            for (k = 0; k < 10u; k++)
+                acc_poly_step(&a, ACC_L_ALL, k, 5, 4, 8);
+        }
+        for (n = 0, i = 0; i < nlog; i++)
+            n += log_[i].on && log_[i].part == ACC_PART_BASS;
+        CHECK("poly even: the walk has a note for each new beat", n, 5);
+        CHECK("poly even: the walk leaves the bar's length alone", a.bar[0], 0);
+        /* a fill-in asked for in the bar's last new beat takes the next bar: at 1/2 a bar of four has two */
+        acc_init(&a, &BASIC, emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        acc_poly_step(&a, ACC_L_ALL, 0, 1, 2, 8);
+        acc_fill(&a);
+        CHECK("poly even: a fill asked in the first beat plays now", a.fill, 1);
+        acc_stop(&a);
+        for (k = 0; k < 2u; k++)
+            acc_poly_step(&a, ACC_L_ALL, k, 1, 2, 8);
+        acc_fill(&a);
+        CHECK("poly even: asked in the last new beat, it waits for the bar", a.fill, 2);
+    }
+
     printf(fails ? "accomp: %d check(s) failed\n" : "accomp: all checks passed\n", fails);
     return fails != 0;
 }

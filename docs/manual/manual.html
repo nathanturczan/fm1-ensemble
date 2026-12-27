@@ -379,6 +379,7 @@ does not stop it; only a tap does.</p>
 <tr><th><b class="k k2">K2</b></th><td>The bass's octave: low, middle, high, or highest.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td>A polyrhythm (the next chapter).</td></tr>
 <tr><th><b class="k k4">K4</b></th><td>What the polyrhythm is over.</td></tr>
+<tr><th>PRESET</th><td>How the polyrhythm is made: EVEN or SNAPPED.</td></tr>
 <tr><th>SELECT</th><td>The bar's length in beats.</td></tr>
 <tr><th>ALGO</th><td>What has that length.</td></tr>
 </table>
@@ -400,13 +401,21 @@ fill-in will move.</p>
 <div class="with-screen">
 <div>
 <h3>Polyrhythm: PLAY held, K3</h3>
-<p>A polyrhythm puts the bar on another grid. The bar keeps its length and its downbeat, the number of beats in it
-changes by the ratio, and every hit of the drums, the chords, and the bass moves to the nearest step of the new
-grid. Hits that meet on one step sound once. The ratios run from slower to faster:</p>
+<p>A polyrhythm puts the bar on another grid. The bar keeps its length and its downbeat, and the number of beats in
+it changes by the ratio: at 5/4 a bar of four beats holds five, all of one length. Each new beat plays one whole beat
+of the pattern, with its sixteenths or triplets evenly spaced, and the beat it plays is the one nearest to it in the
+bar. The ratios run from slower to faster:</p>
 <p class="ratios">1/2 &nbsp; 2/3 &nbsp; 3/4 &nbsp; 4/5 &nbsp; 7/8 &nbsp; <b>1/1</b> &nbsp; 8/7 &nbsp; 5/4 &nbsp;
 4/3 &nbsp; 3/2 &nbsp; 5/3 &nbsp; 7/4 &nbsp; 2/1</p>
-<p>1/1 is the pattern as written. A change waits for the next bar, where everything starts its pattern again
-together.</p>
+<p>1/1 is the pattern as written. At 2/1 the whole pattern plays twice in the bar at double speed, and at 1/2 its
+first half fills the bar at half speed. Where the ratio leaves a part of a beat at the end of the bar (7/8 of four
+beats is three and a half), that beat plays its first part and stops at the bar line. The drums, the fill-in, the
+chords, and the bass all follow, and a walking bass walks the new beats. A change waits for the next bar, where
+everything starts its pattern again together.</p>
+<p><b class="k">PLAY</b> held with <b class="k">PRESET</b> chooses how the polyrhythm is made. EVEN is the way
+described here. SNAPPED keeps the pattern's own number of steps and moves every hit to the nearest step of the new
+grid, so that even notes come out uneven, with a lurching swing; the accompaniment's page then reads SNAP where it
+reads POLY.</p>
 <p><b class="k">PLAY</b> held with <b class="k k4">K4</b> chooses what the polyrhythm is over. ALL+ARP is
 everything, with the arpeggiator and PLAY's light on the new beat too. DRUMS, DRUMS+CHORDS, and BASS move only those
 layers and leave the rest, the arpeggiator, and the light on the plain beat.</p>
@@ -417,11 +426,12 @@ the tempo: a polyrhythm of 5/4 and a bar of seven beats.</figcaption></figure>
 <div class="example">
 <h4>An example: POPS at 5/4</h4>
 <p>POPS has four beats of four steps, sixteen steps to the bar, and at 120 beats a minute the bar lasts two seconds.
-At 5/4 the same two seconds hold five beats, twenty steps. The snare on beats 2 and 4 was a quarter and three
-quarters of the way through the bar, and those places are steps of the new grid as well, so the backbeat stays
-exactly where it was. A hit on the "and" of 1 was an eighth of the way through, which falls midway between two of
-the new steps, and it moves to the earlier of them: it now sounds 0.20 seconds into the bar, where it used to sound
-at 0.25. The pattern is the one you know, leaning on a grid of five.</p>
+At 5/4 the same two seconds hold five beats of 0.4 seconds, twenty steps of 0.1. The five beats play the pattern's
+beats 1, 2, 3, 3, and 4: the third comes twice because it is the nearest to both the third and the fourth of the new
+beats. The hi-hat's eighths stay even at 0.2 seconds all the way through, the snare of beat 2 sounds at 0.4 seconds
+and the snare of beat 4 at 1.6, and the kick of beat 3 sounds at 0.8 and again at 1.2. With SNAPPED the same bar
+keeps its sixteen steps on the grid of twenty, and the hi-hat's eighths fall 0.2, 0.3, 0.2, and 0.3 seconds
+apart.</p>
 </div>
 
 <h3>Bar length: PLAY held, SELECT</h3>
@@ -438,7 +448,7 @@ keeps it, and the arpeggiator is left alone.</p>
 of the next bar starts the pattern over: a bar of seven. Turn ALGO to DRUMS and only the drums go round in seven
 while the bass and chords stay in four; the two meet again on a downbeat every 28 beats.</p>
 </div>
-<p>The two go together: each layer's bar, whatever its length, is snapped to the polyrhythm's grid. The harmony view
+<p>The two go together: a bar of seven beats at 5/4 holds eight and three quarters of the new beats. The harmony view
 shows both beside the tempo whenever they are not plain, whether or not the accompaniment is playing, and the
 accompaniment's page shows them on its last lines. Both are kept with the settings.</p>
 </section>
@@ -577,6 +587,7 @@ view.</figcaption></figure>
 <tr><th>K2</th><td>Bass octave</td></tr>
 <tr><th>K3</th><td>Polyrhythm, 1/2 to 2/1</td></tr>
 <tr><th>K4</th><td>What the polyrhythm is over</td></tr>
+<tr><th>PRESET</th><td>Polyrhythm EVEN or SNAPPED</td></tr>
 <tr><th>SELECT</th><td>Bar length: own, 2 to 9 beats</td></tr>
 <tr><th>ALGO</th><td>What has that length</td></tr>
 </table>

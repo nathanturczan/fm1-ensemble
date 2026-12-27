@@ -270,6 +270,7 @@ typedef struct {
     dr_par_t drum[DR_N];                 /* the drums as shaped on their page (ENS6 ends before it) */
     uint8_t acc_meter;                   /* the bar's length in beats, 2..9 (PLAY held, SELECT); 0: the style's own */
     uint8_t acc_mtgt;                    /* .. and what has it: PT_* (PLAY held, ALGO) */
+    uint8_t acc_pfeel;                   /* how a polyrhythm is made: PF_* (PLAY held, PRESET) */
 } settings_t;
 #define METER_LO 2u
 #define METER_HI 9u
@@ -682,7 +683,9 @@ static clk_t clk;
 static volatile uint32_t clk_beat_at;    /* plat_ms() at the last beat: PLAY's light */
 /* A polyrhythm: the bar on another grid. The bar keeps its length and the patterns keep theirs; at n over m the
  * bar's beats become n for every m (4/4 at 3/2: six beats in the bar's time), each with the style's own steps, and
- * every hit moves to the step of the new grid nearest where it was (accomp.h, acc_regrid; hits that meet become
+ * the patterns are put on them in one of two ways (PF_*). EVEN: by beats, each new beat playing the whole of one beat
+ * of the pattern, its steps evenly spaced (accomp.h, acc_poly_step). SNAPPED: by steps, every hit moved to the step
+ * of the new grid nearest where it was, which leaves even notes uneven (accomp.h, acc_regrid; hits that meet become
  * one). The new grid is counted by a second count of the clock (clock.h, clk_rate_t) set again at every bar line, so
  * the downbeat is exact and nothing drifts; where the bar does not hold a whole number of the new steps (4/4 at
  * 4/5) the last is cut short by the bar line. Slower to faster. What goes on the new grid: everything (the whole
@@ -693,9 +696,13 @@ static const uint8_t POLY[][2] = {{1, 2}, {2, 3}, {3, 4}, {4, 5}, {7, 8}, {1, 1}
 #define NPOLY (sizeof POLY / sizeof POLY[0])
 #define POLY_ONE 5u                      /* 1/1 */
 enum { PT_ALL, PT_DRUMS, PT_DRUMS_CHORDS, PT_BASS, PT_N };
+enum { PF_EVEN, PF_SNAPPED, PF_N };
 static clk_rate_t poly;
 static volatile uint8_t poly_want = POLY_ONE, ptgt_want;   /* main loop: set.acc_ratio, set.acc_ptgt */
 static uint8_t poly_now = POLY_ONE, ptgt_now;              /* in effect */
+static volatile uint8_t pfeel_want;      /* main loop: set.acc_pfeel */
+static uint8_t pfeel_now;
+static uint32_t rg_off, rg_even, rg_r, rg_bpm, rg_blk, rg_cnt, rg_barcnt;   /* (the tests: EVEN's steps out of their block, and counted) */
 static uint8_t rg_next;                  /* the bar's steps already sounded by the layers on the new grid */
 static uint32_t rg_late, rg_short, rg_down, rg_steps, rg_bars;   /* (the tests, below) */
 static uint32_t rg_frames, rg_bar_frames;
@@ -711,7 +718,8 @@ static uint32_t poly_layers(void)        /* the accompaniment's layers that go o
  * of the two (a polymetre); the clock's bar, where changes take effect and a polyrhythm's grid is set again, is then
  * the style's. A shorter bar leaves off the pattern's end, a longer one goes on from the bar's start (accomp.h,
  * acc_set_bar). A change waits for the next bar line, and every layer starts there together. With a polyrhythm as
- * well, the layers on the new grid are snapped to it step by step as before, their own bar lines among the rest. */
+ * well, the layers on the new grid are put on it as the polyrhythm is made (EVEN or SNAPPED), their own bar lines
+ * among the rest. */
 static volatile uint8_t meter_want, mtgt_want;   /* main loop: set.acc_meter, set.acc_mtgt */
 static uint8_t meter_now, mtgt_now;              /* in effect */
 static volatile uint32_t clk_bar_at;     /* plat_ms() at the last bar line: PLAY's light stays on longer for beat 1 */
@@ -1012,6 +1020,35 @@ static void acc_regrid_step(uint32_t j)  /* audio interrupt */
     acc_lsteps[2] += layers & ACC_L_DRUM ? c : 0u;
 }
 
+/* Step s of the bar's new grid, EVEN: the layers that go on it are placed by beats. A last step of which less than
+ * half is left before the bar line is not sounded (it would be a grace note to the downbeat). */
+static void acc_even_step(uint32_t s)    /* audio interrupt */
+{
+    uint32_t bar = bar_steps(), n = POLY[poly_now][0], m = POLY[poly_now][1], layers = poly_layers();
+    if (!acc_running || !layers || (2u * s + 1u) * m > 2u * bar * n)
+        return;
+#ifdef PLAT_HOST
+    {   /* due in this block and not the one before: frames since the bar line, times the tempo, against the step's
+         * place (clock.h), with what the clock was past the bar line carried */
+        unsigned long long due = (unsigned long long)CLK_FULL * m * s * (CLK_PPQ / acc.style->steps_per_beat),
+                           at = ((unsigned long long)rg_frames * rg_bpm * CLK_PPQ + rg_r) * n,
+                           blk = (unsigned long long)rg_blk * rg_bpm * CLK_PPQ * n;
+        if (rg_bpm == (hs_bpm10 ? hs_bpm10 : 1200u)) {
+            rg_off += at < due || (s && at - blk >= due);
+            rg_even++;
+        }
+    }
+#endif
+    acc_poly_step(&acc, layers, s, n, m, bar);
+    rg_steps++;
+    rg_cnt++;
+    if (layers & ACC_L_BASS)
+        acc_steps++;
+    acc_lsteps[0] += layers & ACC_L_BASS ? 1u : 0u;
+    acc_lsteps[1] += layers & ACC_L_CHORD ? 1u : 0u;
+    acc_lsteps[2] += layers & ACC_L_DRUM ? 1u : 0u;
+}
+
 /* The beat: the clock is advanced by a block of audio, and what steps from it is stepped. Tick 0 is a bar's first:
  * PLAY (or another style) starts the clock, and so does the arp when it starts with no accompaniment running. With
  * a polyrhythm the count of the new grid is fed the same frames and set again at each bar line; what goes on the new
@@ -1024,6 +1061,9 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         clk_start(&clk);
         poly_now = (uint8_t)(poly_want % NPOLY);
         ptgt_now = (uint8_t)(ptgt_want % PT_N);
+        pfeel_now = (uint8_t)(pfeel_want % PF_N);
+        rg_r = 0;
+        rg_bpm = bpm;
         clk_rate_start(&poly, POLY[poly_now][0], POLY[poly_now][1]);
         meter_take();
         rg_next = 0;
@@ -1032,22 +1072,28 @@ static void beat_run(uint32_t n)         /* audio interrupt */
     bar = CLK_PPQ * bar_steps() / acc.style->steps_per_beat;
     per = CLK_PPQ / acc.style->steps_per_beat;
     rg_frames += n;
+    rg_blk = n;
     while (clk_advance(&clk, fb, bpm, &t)) {
         fb = 0;
         if (t % CLK_PPQ == 0 && poly_layers() != ACC_L_ALL)
             clk_beat_at = plat_ms();
         if (t % bar == 0) {
             int change = poly_now != poly_want % NPOLY || ptgt_now != ptgt_want % PT_N || meter_now != meter_want
-                         || mtgt_now != mtgt_want % PT_N;
+                         || mtgt_now != mtgt_want % PT_N || pfeel_now != pfeel_want % PF_N;
             if (acc_running)
                 clk_bar_at = plat_ms();
             rg_bar_frames = rg_frames;       /* (the tests: the bar's length, to a block) */
             rg_frames = 0;
+            rg_r = clk.acc;
+            rg_barcnt = rg_cnt;
+            rg_cnt = 0;
+            rg_bpm = bpm;
             rg_bars++;
             if (change) {
                 /* another ratio, or over something else: from this bar line, every layer from its first step */
                 poly_now = (uint8_t)(poly_want % NPOLY);
                 ptgt_now = (uint8_t)(ptgt_want % PT_N);
+                pfeel_now = (uint8_t)(pfeel_want % PF_N);
                 if (acc_running)
                     acc_stop(&acc);
                 meter_take();
@@ -1055,7 +1101,8 @@ static void beat_run(uint32_t n)         /* audio interrupt */
                 t = 0;
                 bar = CLK_PPQ * bar_steps() / acc.style->steps_per_beat;
                 rg_next = 0;
-            } else if (poly_layers() && acc_running && t) {   /* the bar's steps are all sounded by now */
+            } else if (poly_layers() && acc_running && t && pfeel_now == PF_SNAPPED) {   /* the bar's steps are all
+                                                                                         * sounded by now */
                 rg_short += rg_next != bar_steps();
                 acc_regrid_step(0xFFFFu);
             }
@@ -1075,8 +1122,12 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         fp = 0;
         if (!poly_layers())
             continue;
-        if (t % per == 0)
-            acc_regrid_step(t / per);
+        if (t % per == 0) {
+            if (pfeel_now == PF_SNAPPED)
+                acc_regrid_step(t / per);
+            else
+                acc_even_step(t / per);
+        }
         if (poly_layers() != ACC_L_ALL)      /* (narrower: the arp and PLAY's light stay on the plain beat) */
             continue;
         if (t % CLK_PPQ == 0)
@@ -1230,6 +1281,7 @@ static void settings_defaults(void)
     for (i = 0; i < DR_N; i++)
         set.drum[i] = *dr_made(i);
     set.acc_meter = 0;
+    set.acc_pfeel = PF_EVEN;
     set.acc_mtgt = 0;
 }
 
@@ -1255,6 +1307,7 @@ static void settings_apply(void)         /* main loop: the settings as they are,
     poly_want = set.acc_ratio;
     ptgt_want = set.acc_ptgt;
     meter_want = set.acc_meter;
+    pfeel_want = set.acc_pfeel;
     mtgt_want = set.acc_mtgt;
     acc_sounds();
     acc_levels();
@@ -1286,10 +1339,20 @@ void app_init(void)
     if (n >= (int)__builtin_offsetof(settings_t, acc_meter) && n < (int)sizeof set && set.magic == SET_MAGIC) {
         n = (int)sizeof set;
         set.acc_meter = set.acc_mtgt = 0;
+        set.acc_pfeel = PF_EVEN;
         set_dirty = 1;
     }
     if ((set.acc_meter && (set.acc_meter < METER_LO || set.acc_meter > METER_HI)) || set.acc_mtgt >= 4u)
         set.acc_meter = set.acc_mtgt = 0;    /* (where the record was as long with nothing there) */
+    /* .. and as kept before a polyrhythm had two ways: a record that ends before the choice, or has nothing that is
+     * one there, is EVEN */
+    if (n >= (int)__builtin_offsetof(settings_t, acc_pfeel) && n < (int)sizeof set && set.magic == SET_MAGIC) {
+        n = (int)sizeof set;
+        set.acc_pfeel = PF_EVEN;
+        set_dirty = 1;
+    }
+    if (set.acc_pfeel >= PF_N)
+        set.acc_pfeel = PF_EVEN;
     for (i = 0; i < DR_N; i++)
         if (set.drum[i].tune < DRUM_TUNE_LO || set.drum[i].tune > DRUM_TUNE_HI || set.drum[i].decay < DRUM_DECAY_LO
             || set.drum[i].decay > DRUM_DECAY_HI || set.drum[i].tone > 127u || set.drum[i].snap > 127u || set.drum[i].level > 127u)
@@ -2448,6 +2511,12 @@ static void input(void)
             changed();
             meter_text(t);
             app_say("BAR", t);
+        } else if (ui.play_held && k == EN_PRESET) {   /* PLAY held, PRESET: how a polyrhythm is made */
+            ui.play_used = 1;
+            set.acc_pfeel = (uint8_t)(e > 0 ? PF_SNAPPED : PF_EVEN);
+            pfeel_want = set.acc_pfeel;
+            changed();
+            app_say("POLYRHYTHM", set.acc_pfeel == PF_SNAPPED ? "SNAPPED" : "EVEN");
         } else if (ui.play_held && k == EN_ALGO) {   /* PLAY held, ALGO: what has that length */
             ui.play_used = 1;
             set.acc_mtgt = (uint8_t)((set.acc_mtgt + (e > 0 ? 1u : PT_N - 1u)) % PT_N);
@@ -2885,7 +2954,7 @@ static void draw(void)
         cv_text(190, 96, &FONT_XS, BOCT_NAME[set.acc_boct % ACC_NBOCT], C_WHITE);
         cv_text(10, 108, &FONT_XS, "PLAY+", C_DIM);   /* .. K3 the polyrhythm, K4 what it is over */
         cv_text(48, 108, &FONT_XS, "K3", C_DIM);
-        cv_text(66, 108, &FONT_XS, "POLY", C_GRAY);
+        cv_text(66, 108, &FONT_XS, set.acc_pfeel == PF_SNAPPED ? "SNAP" : "POLY", C_GRAY);   /* (PLAY held, PRESET) */
         cv_text(106, 108, &FONT_XS, POLY_NAME[set.acc_ratio % NPOLY], set.acc_ratio == POLY_ONE ? C_GRAY : C_WHITE);
         cv_text(138, 108, &FONT_XS, "K4", C_DIM);
         cv_text(156, 108, &FONT_XS, PT_NAME[set.acc_ptgt % PT_N], set.acc_ratio == POLY_ONE ? C_GRAY : C_WHITE);
@@ -3622,6 +3691,17 @@ int app_expect(const char *what, int *got)
         *got = poly_now;                 /* the ratio in effect */
     else if (!strcmp(what, "polytarget"))
         *got = set.acc_ptgt;
+    else if (!strcmp(what, "polyfeel"))
+        *got = set.acc_pfeel;
+    else if (!strcmp(what, "polyfeelnow"))
+        *got = pfeel_now;
+    else if (!strcmp(what, "rgoff"))     /* EVEN: steps that sounded in another block of audio than the one their place
+                                          * in the bar falls in */
+        *got = (int)rg_off;
+    else if (!strcmp(what, "rgeven"))    /* EVEN: steps sounded and checked so, since asked last */
+        *got = rg_even > 0, rg_even = 0;
+    else if (!strcmp(what, "rgbar"))     /* EVEN: the steps sounded in the last whole bar */
+        *got = (int)rg_barcnt;
     else if (!strcmp(what, "rglate"))    /* steps sounded on a later step of the new grid than their nearest */
         *got = (int)rg_late;
     else if (!strcmp(what, "rgshort"))   /* bars that ended with steps of theirs unsounded */

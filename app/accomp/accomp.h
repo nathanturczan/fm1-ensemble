@@ -19,7 +19,8 @@
 #define ACC_MAX_CHORD 6                  /* the most chord voices sounded at once */
 #define ACC_DRUMS 6                      /* drum rows in a style */
 #define ACC_FILLS 2                      /* fill-ins a style may have */
-#define ACC_MAX_STEPS 36                 /* the longest bar: nine beats of four steps */
+#define ACC_MAX_STEPS 64                 /* the longest bar: nine beats of four steps (36), and that bar's steps on
+                                          * the grid of a polyrhythm that is not a whole multiple (at 7/4: 63) */
 
 typedef struct {
     uint16_t scale;                      /* pitch classes of the scale */
@@ -181,6 +182,10 @@ typedef struct {
     uint8_t grp;                             /* acc_step_group: its steps sound as one */
     uint8_t g_bass, g_chord;                 /* .. the bass (the chord) begun in it, as its velocity; 0 none */
     uint8_t g_drum[ACC_DRUMS];               /* .. and each drum row's */
+    uint8_t pgo, pon, plast, placed;         /* acc_poly_step: the layers it has begun a bar of; those it places by
+                                              * beats; the next step is in the bar's last beat; it is stepping now */
+    uint8_t pbase[3];                        /* .. each layer's step at the start of the bar it is given */
+    uint32_t pbarno[3];                      /* .. and its bar there */
 } acc_t;
 
 void acc_init(acc_t *a, const acc_style_t *style, acc_emit_fn emit, void *user);
@@ -221,6 +226,21 @@ void acc_step_layers(acc_t *a, unsigned layers);
  * begun in the group does not end in it. count 1 is acc_step_layers. */
 unsigned acc_regrid(unsigned i, unsigned n, unsigned m);
 void acc_step_group(acc_t *a, unsigned layers, unsigned count);
+/* The same bar on another grid, evenly: re-gridded by beats. At n over m a bar of B beats has B * n / m beats, all
+ * of one length, each with the style's own steps, evenly spaced. New beat j plays the whole of one beat of the
+ * pattern, acc_poly_beat(j, n, m, B):
+ *   n / m a whole number k: beat j itself, going on past the bar, so the pattern is played k times in the bar (each
+ *     time a bar of it: a row written over two bars goes through both, and a fill lasts one of them);
+ *   m / n a whole number k: beat j, so the first 1 / k of the pattern fills the bar;
+ *   otherwise the beat nearest in position: j * m / n to the nearest, a half down, the bar's last beat at most.
+ * Beat 0 is always beat 0. Where B * n / m is not whole the last beat is a part of one, and plays the first part of
+ * its beat. The caller counts the steps: acc_poly_step sounds step s (0 .. , steps_per_beat to a new beat) of a bar
+ * of `bar` steps of the style's grid, for those layers. s 0 begins a bar. A layer whose own bar is another length
+ * (acc_set_bar) is carried on by the bar's length each time, so a polymetre meets where it would. A bass's roles go
+ * by the hit's place in its rhythm, as a contour does. A walking bass is not mapped: it walks the new beats one by
+ * one to the bar's end and aims its approach there (except k times as fast, where it walks the bar k times). */
+unsigned acc_poly_beat(unsigned j, unsigned n, unsigned m, unsigned beats);
+void acc_poly_step(acc_t *a, unsigned layers, unsigned s, unsigned n, unsigned m, unsigned bar);
 /* A fill-in: the style's fill takes the drums' place for the rest of this bar, and the drums' own rows come back on
  * the next bar's first step. Asked for in a bar's last beat (or before its first step), it takes the whole of the
  * next bar. A style with two fills gives them in turn. The bass and the chords play on. */

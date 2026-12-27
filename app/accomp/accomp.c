@@ -328,6 +328,7 @@ void acc_stop(acc_t *a)
     a->contour_i = 0;
     a->last_bass = a->walk_next = -1;
     a->walk_dirty = 1;
+    a->pgo = a->pon = a->plast = a->placed = 0;
 }
 
 void acc_set_style(acc_t *a, const acc_style_t *style)
@@ -577,7 +578,10 @@ void acc_fill(acc_t *a)
     const acc_style_t *s = a->style;
     if (!s->fill[0][0].rhythm)
         return;
-    a->fill = (uint8_t)(a->pos[2] == 0 || a->pos[2] + s->steps_per_beat >= bar_of(a, 2) ? 2 : 1);
+    if (a->pon & ACC_L_DRUM)             /* placed by beats (acc_poly_step): the bar's last beat is the new grid's */
+        a->fill = (uint8_t)(a->plast ? 2 : 1);
+    else
+        a->fill = (uint8_t)(a->pos[2] == 0 || a->pos[2] + s->steps_per_beat >= bar_of(a, 2) ? 2 : 1);
     a->lfill_i = (uint8_t)(s->fill[a->fill_i % ACC_FILLS][0].rhythm ? a->fill_i % ACC_FILLS : 0);
     a->lfill[0] = a->lfill[1] = a->fill; /* the bass and the chords with the drums; a layer at its bar's start waits */
     if (a->fill == 1 && a->pos[0] == 0)  /* (for its first step to begin it) */
@@ -699,7 +703,16 @@ void acc_step_layers(acc_t *a, unsigned layers)
                                     step % s->steps_per_beat == 0);
             a->contour_i = (uint16_t)(k + 1u);
         } else if (h && b->nroles) {
-            const acc_role_t *r = &b->roles[a->bass_hits++ % b->nroles];
+            const acc_role_t *r;
+            if (a->placed) {             /* placed by beats: the role is the hit's own, by its place in the rhythm */
+                unsigned n = pat_len(b->rhythm), at = (unsigned)(tick / (uint32_t)f % n), k = 0, per = 0, q;
+                for (q = 0; q < n; q++) {
+                    per += hit(b->rhythm, q) != 0;
+                    k += q < at && hit(b->rhythm, q) != 0;
+                }
+                a->bass_hits = (uint32_t)(tick / (uint32_t)f / n) * per + k;
+            }
+            r = &b->roles[a->bass_hits++ % b->nroles];
             int base = bass_base(a, &now);
             note = role_note(&now, r->role, r->deg, a->chroma, base, near(anchor_pc(target ? target : &now), base),
                              a->last_bass);
@@ -790,6 +803,70 @@ drums:
             }
     }
     advance(a, 2u);
+}
+
+unsigned acc_poly_beat(unsigned j, unsigned n, unsigned m, unsigned beats)
+{
+    unsigned o;
+    if (!n || !m || !beats || n % m == 0u)
+        return j;                        /* k times as fast (or as it is): the pattern goes on */
+    o = m % n == 0u ? j : (2u * j * m + n - 1u) / (2u * n);
+    return o < beats ? o : beats - 1u;
+}
+
+void acc_poly_step(acc_t *a, unsigned layers, unsigned s, unsigned n, unsigned m, unsigned bar)
+{
+    const acc_style_t *st = a->style;
+    const acc_bass_t *b = a->bass && (a->bass->walk || acc_fit(st, a->bass->steps_per_beat)) ? a->bass : st->bass;
+    const unsigned spb = st->steps_per_beat;
+    unsigned l, whole, total;
+    layers &= ACC_L_ALL;
+    if (!layers || !n || !m || !bar)
+        return;
+    whole = n % m == 0u;
+    total = (bar * n + m - 1u) / m;      /* the bar's steps on the new grid, a part of one counted */
+    for (l = 0; l < 3u; l++) {
+        const unsigned own = bar_of(a, l);
+        unsigned p;
+        if (!(layers >> l & 1u))
+            continue;
+        if (!(a->pgo >> l & 1u)) {       /* its first: from where it stands */
+            a->pgo |= (uint8_t)(1u << l);
+            a->pbase[l] = a->pos[l];
+            a->pbarno[l] = a->barno[l];
+        } else if (s == 0u) {            /* a bar begins: on by the bar before */
+            p = a->pbase[l] + (whole ? bar * (n / m) : bar);
+            a->pbarno[l] += p / own;
+            a->pbase[l] = (uint8_t)(p % own);
+        }
+        /* a walking bass with no fill figure on now: the new grid's steps as they come, a bar of them */
+        if (l == 0u && b && b->walk && !whole && total <= ACC_MAX_STEPS
+            && !(s == 0u ? a->lfill[0] == 2 : a->lfill[0] == 1)) {
+            const uint8_t keep = a->bar[0];
+            a->bar[0] = (uint8_t)total;
+            a->pos[0] = (uint8_t)(s % total);
+            a->barno[0] = a->pbarno[0];
+            a->cnt[0] = a->barno[0] * st->steps + a->pos[0] % st->steps;
+            a->placed = 1;
+            acc_step_layers(a, ACC_L_BASS);
+            a->placed = 0;
+            a->bar[0] = keep;
+            continue;
+        }
+        p = a->pbase[l] + acc_poly_beat(s / spb, n, m, bar / spb) * spb + s % spb;
+        a->pos[l] = (uint8_t)(p % own);
+        a->barno[l] = a->pbarno[l] + p / own;
+        a->cnt[l] = a->barno[l] * st->steps + a->pos[l] % st->steps;
+        a->placed = 1;
+        acc_step_layers(a, 1u << l);
+        a->placed = 0;
+    }
+    if (whole) {
+        a->pon &= (uint8_t)~layers;
+    } else {
+        a->pon |= (uint8_t)layers;
+        a->plast = (uint8_t)(s + 1u + spb >= total);
+    }
 }
 
 unsigned acc_regrid(unsigned i, unsigned n, unsigned m)
