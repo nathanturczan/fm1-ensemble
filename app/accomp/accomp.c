@@ -338,6 +338,48 @@ void acc_set_style(acc_t *a, const acc_style_t *style)
     a->chroma = style->chroma;
 }
 
+static unsigned bar_of(const acc_t *a, unsigned layer);
+
+unsigned acc_step_in(unsigned step, unsigned from_spb, unsigned to_spb)
+{
+    if (!from_spb || !to_spb)
+        return step;
+    return step / from_spb * to_spb + (step % from_spb * to_spb + from_spb - 1u) / from_spb;
+}
+
+void acc_change_style(acc_t *a, const acc_style_t *style)
+{
+    const acc_style_t *o = a->style;
+    unsigned l, i, os, ns;
+    if (!style || !o || style == o)
+        return;
+    os = o->steps_per_beat;
+    ns = style->steps_per_beat;
+    bass_off(a);
+    chord_off(a);
+    drums_off(a);
+    a->bass_left = a->chord_left = 0;
+    a->g_bass = a->g_chord = 0;          /* (in a group: what its earlier steps began is the old style's) */
+    for (i = 0; i < ACC_DRUMS; i++)
+        a->g_drum[i] = 0;
+    for (l = 0; l < 3u; l++)             /* a bar given in whole beats stays that many beats */
+        if (a->bar[l] && a->bar[l] % os == 0u) {
+            unsigned nb = a->bar[l] / os * ns;
+            a->bar[l] = (uint8_t)(nb > ACC_MAX_STEPS ? ACC_MAX_STEPS : nb);
+        }
+    a->style = style;
+    for (l = 0; l < 3u; l++) {
+        const unsigned own = bar_of(a, l);
+        a->pos[l] = (uint8_t)(acc_step_in(a->pos[l], os, ns) % own);
+        a->pbase[l] = (uint8_t)(acc_step_in(a->pbase[l], os, ns) % own);
+        a->cnt[l] = a->barno[l] * style->steps + a->pos[l] % style->steps;
+    }
+    a->chroma = style->chroma;
+    a->walk_dirty = 1;
+    a->walk_next = -1;
+    a->bass_was = 0;                     /* (the roles' list is found again by the hit's place) */
+}
+
 static void harmony_took(acc_t *a)       /* a->now is new: what no longer belongs is let go */
 {
     uint8_t i;
@@ -704,7 +746,8 @@ void acc_step_layers(acc_t *a, unsigned layers)
             a->contour_i = (uint16_t)(k + 1u);
         } else if (h && b->nroles) {
             const acc_role_t *r;
-            if (a->placed) {             /* placed by beats: the role is the hit's own, by its place in the rhythm */
+            if (a->placed || b != a->bass_was) {   /* placed by beats, or another line (or style) since the last
+                                                    * hit: the role is the hit's own, by its place in the rhythm */
                 unsigned n = pat_len(b->rhythm), at = (unsigned)(tick / (uint32_t)f % n), k = 0, per = 0, q;
                 for (q = 0; q < n; q++) {
                     per += hit(b->rhythm, q) != 0;
@@ -712,6 +755,7 @@ void acc_step_layers(acc_t *a, unsigned layers)
                 }
                 a->bass_hits = (uint32_t)(tick / (uint32_t)f / n) * per + k;
             }
+            a->bass_was = b;
             r = &b->roles[a->bass_hits++ % b->nroles];
             int base = bass_base(a, &now);
             note = role_note(&now, r->role, r->deg, a->chroma, base, near(anchor_pc(target ? target : &now), base),

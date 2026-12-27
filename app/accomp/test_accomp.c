@@ -1416,6 +1416,178 @@ int main(void)
         CHECK("poly even: asked in the last new beat, it waits for the bar", a.fill, 2);
     }
 
+    /* another style while it plays, the beat kept (acc_change_style): for pairs of the real styles and every beat of
+     * the bar. Each layer is on the same beat of the new bar (gone round where that is shorter), nothing is left
+     * sounding, and the next step is what the new style has there: the same drums as it gives when played from its
+     * start to that place. ROCK 16 steps in 4s, BOSSA NOVA 16 in 2s (eight beats), WALTZ 6 in 2s (three beats),
+     * SWING and SLOW ROCK 12 in 3s. */
+    {
+        static const uint8_t PAIR[][2] = {{0, 3}, {3, 0}, {0, 2}, {2, 0}, {0, 1}, {1, 0}, {8, 2}, {2, 8}, {3, 8},
+                                          {1, 2}, {0, 4}, {5, 9}};
+        unsigned q, k, l, i, j;
+        acc_t a, r;
+        CHECK("step in: a beat's first step is a beat's first step", (int)acc_step_in(8, 4, 3), 6);
+        CHECK("step in: half a beat of four, in threes: the step after", (int)acc_step_in(10, 4, 3), 8);
+        CHECK("step in: and in twos, the half", (int)acc_step_in(10, 4, 2), 5);
+        CHECK("step in: a third of a beat, in fours: the step after", (int)acc_step_in(4, 3, 4), 6);
+        CHECK("step in: the last step of a beat of four, in twos: the next beat", (int)acc_step_in(3, 4, 2), 2);
+        for (q = 0; q < sizeof PAIR / sizeof PAIR[0]; q++) {
+            const acc_style_t *o = &ACC_STYLES[PAIR[q][0]], *n = &ACC_STYLES[PAIR[q][1]];
+            const unsigned ob = o->steps / o->steps_per_beat, nb = n->steps / n->steps_per_beat;
+            for (k = 0; k <= 2u * ob; k++) {             /* k beats played: into the second bar and its end */
+                const unsigned beat = k % ob % nb;
+                int got[ACC_DRUMS + 1], want[ACC_DRUMS + 1], ng = 0, nw = 0;
+                acc_init(&a, o, emit, 0);
+                acc_set_harmony(&a, &C_MAJ, 0);
+                for (i = 0; i < k * o->steps_per_beat; i++)
+                    acc_step(&a);
+                acc_change_style(&a, n);
+                CHECK("change style: the style is the new one", a.style == n, 1);
+                CHECK("change style: nothing is left sounding", held(-1, -1), 0);
+                CHECK("change style: no bass note is held", a.bass_note, -1);
+                for (l = 0; l < 3u; l++) {
+                    CHECK("change style: the layer is on the same beat", a.pos[l], (int)(beat * n->steps_per_beat));
+                    CHECK("change style: the bars counted are kept", (int)a.barno[l], (int)(k / ob));
+                }
+                nlog = 0;
+                acc_step(&a);
+                for (j = 0; j < (unsigned)nlog; j++)
+                    if (log_[j].on && log_[j].part == ACC_PART_DRUM && ng < ACC_DRUMS)
+                        got[ng++] = log_[j].note << 8 | log_[j].vel;
+                /* the same place of the new style played from its start (as many bars on, for a row over several) */
+                acc_init(&r, n, emit, 0);
+                acc_set_harmony(&r, &C_MAJ, 0);
+                for (i = 0; i < (k / ob) * n->steps + beat * n->steps_per_beat; i++)
+                    acc_step(&r);
+                nlog = 0;
+                acc_step(&r);
+                for (j = 0; j < (unsigned)nlog; j++)
+                    if (log_[j].on && log_[j].part == ACC_PART_DRUM && nw < ACC_DRUMS)
+                        want[nw++] = log_[j].note << 8 | log_[j].vel;
+                CHECK("change style: the new style's drums of that beat, as many", ng, nw);
+                for (j = 0; j < (unsigned)(ng < nw ? ng : nw); j++)
+                    CHECK("change style: the new style's drums of that beat", got[j], want[j]);
+                /* and it goes on in step: a bar later the layers are together at the same place */
+                for (i = 0; i < n->steps; i++)
+                    acc_step(&a);
+                CHECK("change style: a bar on, the same place", a.pos[2], (int)((beat * n->steps_per_beat + 1u) % n->steps));
+                CHECK("change style: .. every layer", a.pos[0] == a.pos[1] && a.pos[1] == a.pos[2], 1);
+            }
+        }
+        /* a bar length given in beats stays that many beats: five beats of ROCK (20 steps) are five of SWING (15),
+         * and the beat reached is kept; a polymetre's layers each keep their own */
+        acc_init(&a, &ACC_STYLES[0], emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        acc_set_bar(&a, ACC_L_ALL, 20);
+        for (i = 0; i < 16; i++)
+            acc_step(&a);
+        acc_change_style(&a, &ACC_STYLES[3]);
+        CHECK("change style: a bar of five beats stays five", a.bar[0], 15);
+        CHECK("change style: .. and its fifth beat is its fifth", a.pos[0], 12);
+        for (i = 0; i < 3; i++)
+            acc_step(&a);
+        CHECK("change style: .. and the bar line is where it was", a.pos[2], 0);
+        acc_init(&a, &ACC_STYLES[0], emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        acc_set_bar(&a, ACC_L_DRUM, 12);                 /* the drums in three against the rest in four */
+        for (i = 0; i < 20; i++)
+            acc_step(&a);
+        CHECK("polymetre: the drums are on their third beat", a.pos[2], 8);
+        CHECK("polymetre: the bass on its second", a.pos[0], 4);
+        acc_change_style(&a, &ACC_STYLES[8]);
+        CHECK("change style: the drums' bar of three beats, in threes", a.bar[2], 9);
+        CHECK("change style: the drums on their third beat still", a.pos[2], 6);
+        CHECK("change style: the bass on its second", a.pos[0], 3);
+        /* a fill-in waiting is kept, and is the new style's */
+        acc_init(&a, &ACC_STYLES[0], emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        for (i = 0; i < 12; i++)
+            acc_step(&a);
+        acc_fill(&a);
+        CHECK("fill: asked in the last beat, it waits", a.fill, 2);
+        acc_change_style(&a, &ACC_STYLES[3]);
+        CHECK("change style: the fill still waits", a.fill, 2);
+        for (i = 0; i < 4; i++)
+            acc_step(&a);
+        CHECK("change style: and plays in the new style's bar", a.fill, 1);
+        /* EVEN (acc_poly_step) at 5/4 and 3/2: taken on a beat of the new grid, the layers are where the new style
+         * played from the bar's start on that grid would be */
+        {
+            static const uint8_t RAT[][2] = {{5, 4}, {3, 2}, {7, 8}, {1, 2}, {2, 1}};
+            unsigned x, sb;
+            for (x = 0; x < sizeof RAT / sizeof RAT[0]; x++)
+                for (sb = 1; sb < 4; sb++) {             /* on new beat sb: ROCK into SWING and back */
+                    for (q = 0; q < 2; q++) {
+                        const acc_style_t *o = &ACC_STYLES[q ? 3 : 0], *n = &ACC_STYLES[q ? 0 : 3];
+                        const unsigned so = sb * o->steps_per_beat, sn = sb * n->steps_per_beat;
+                        if ((2u * so + 1u) * RAT[x][1] > 2u * o->steps * RAT[x][0])
+                            continue;                    /* (the bar has no such beat on this grid) */
+                        acc_init(&a, o, emit, 0);
+                        acc_set_harmony(&a, &C_MAJ, 0);
+                        for (i = 0; i < so; i++)
+                            acc_poly_step(&a, ACC_L_ALL, i, RAT[x][0], RAT[x][1], o->steps);
+                        acc_change_style(&a, n);
+                        CHECK("change style, even: nothing is left sounding", held(-1, -1), 0);
+                        acc_poly_step(&a, ACC_L_ALL, sn, RAT[x][0], RAT[x][1], n->steps);
+                        acc_init(&r, n, emit, 0);
+                        acc_set_harmony(&r, &C_MAJ, 0);
+                        for (i = 0; i <= sn; i++)
+                            acc_poly_step(&r, ACC_L_ALL, i, RAT[x][0], RAT[x][1], n->steps);
+                        for (l = 0; l < 3u; l++)
+                            CHECK("change style, even: the layer is where the new style would be", a.pos[l], r.pos[l]);
+                        /* and the next bar begins as the new style's does */
+                        acc_poly_step(&a, ACC_L_ALL, 0, RAT[x][0], RAT[x][1], n->steps);
+                        acc_poly_step(&r, ACC_L_ALL, 0, RAT[x][0], RAT[x][1], n->steps);
+                        for (l = 0; l < 3u; l++)
+                            CHECK("change style, even: the next bar line", a.pos[l], r.pos[l]);
+                    }
+                }
+        }
+        /* SNAPPED (acc_step_group): the steps go one after another, so a style taken after some steps of a beat goes
+         * on from the step at or after the same place in it, and a group stepped then is the new style's alone */
+        acc_init(&a, &ACC_STYLES[0], emit, 0);
+        acc_set_harmony(&a, &C_MAJ, 0);
+        acc_step_group(&a, ACC_L_ALL, 2);
+        acc_step_group(&a, ACC_L_ALL, 3);
+        acc_change_style(&a, &ACC_STYLES[3]);            /* five of ROCK's steps: a beat and a quarter of one */
+        CHECK("change style, snapped: the step at or after the same place", a.pos[0], 4);
+        CHECK("change style, snapped: nothing is left sounding", held(-1, -1), 0);
+        nlog = 0;
+        acc_step_group(&a, ACC_L_ALL, 2);
+        CHECK("change style, snapped: the group goes on", a.pos[2], 6);
+        /* a bass line with a list of roles: taken up at the hit's own place in its rhythm, so the root is on beat 1
+         * whatever the line before had counted. ROOT FIFTH ("2010": the root, the fifth) after three hits of ROOTS */
+        {
+            const acc_bass_t *rf = 0;
+            for (i = 0; i < ACC_NBASSES; i++)
+                if (ACC_BASSES[i].name && !strcmp(ACC_BASSES[i].name, "ROOT FIFTH"))
+                    rf = &ACC_BASSES[i];
+            CHECK("the bass bank has ROOT FIFTH", rf != 0, 1);
+            if (rf) {
+                acc_init(&a, &SIXTEEN, emit, 0);
+                acc_set_harmony(&a, &C_MAJ, 0);
+                a.bass = &FIVE_BASS;
+                for (i = 0; i < 12; i++)                 /* three beats: three of FIVE's roles */
+                    acc_step(&a);
+                a.bass = rf;
+                nlog = 0;
+                for (i = 0; i < 4 + 16; i++)
+                    acc_step(&a);
+                CHECK("another line: its first hit is the next bar's first, the root", mod12i(on_at(ACC_PART_BASS, 0)), 0);
+                CHECK("another line: the fifth on beat 3", mod12i(on_at(ACC_PART_BASS, 1)), 7);
+                /* and over a change of style the same */
+                a.bass = 0;
+                acc_change_style(&a, &BASIC);
+                a.bass = rf;
+                nlog = 0;
+                for (i = 0; i < 8 - 2 + 8; i++)
+                    acc_step(&a);
+                CHECK("another style: the line's root on beat 1 again", mod12i(on_at(ACC_PART_BASS, nlog ? 1 : 0)) == 0
+                      || mod12i(on_at(ACC_PART_BASS, 0)) == 0, 1);
+            }
+        }
+    }
+
     printf(fails ? "accomp: %d check(s) failed\n" : "accomp: all checks passed\n", fails);
     return fails != 0;
 }

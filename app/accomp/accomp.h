@@ -168,6 +168,7 @@ typedef struct {
                                               * by its own bar line */
     uint8_t lfill_i;                         /* .. and which fill's */
     uint32_t bass_hits;                      /* bass notes since the start: the roles' list counts from it */
+    const acc_bass_t *bass_was;              /* .. and the line it was counting for (another: counted again by place) */
     uint32_t rng;                            /* acc_seed */
     uint8_t walk[ACC_MAX_STEPS];             /* the walking line planned for this bar, a note a step; 0xFF none */
     uint8_t walk_dirty;                      /* the plan is to be made again from this step on */
@@ -190,6 +191,18 @@ typedef struct {
 
 void acc_init(acc_t *a, const acc_style_t *style, acc_emit_fn emit, void *user);
 void acc_set_style(acc_t *a, const acc_style_t *style);   /* silences, returns to the first step, keeps the harmony */
+/* Another style while it plays, with the beat kept: call it between steps, on a beat. The notes sounding are let go
+ * and the next step is the new style's. Each layer stays on the beat of its bar that it had reached, counted in
+ * beats: beat 3 of the old bar is beat 3 of the new, and where the new bar has fewer beats the count goes round in
+ * it (beat 4 of four into a bar of three: its beat 1). A step inside a beat goes to the new style's step at or
+ * after the same place in the beat (acc_step_in), so what has sounded in the beat is not sounded again. The bars
+ * counted since the start, a fill-in under way or waiting, the harmony, and the bottom note are kept; a bar length
+ * given in whole beats (acc_set_bar) stays that many beats. A bass line's list of roles is taken up at the hit's
+ * own place in its rhythm. The chromatic setting becomes the new style's. */
+void acc_change_style(acc_t *a, const acc_style_t *style);
+/* A step of a bar on a grid of from_spb steps a beat, on a grid of to_spb: the same beat, and in it the step at or
+ * after the same place (a half of a beat of four is step 2; of a beat of three, step 2, the next after it). */
+unsigned acc_step_in(unsigned step, unsigned from_spb, unsigned to_spb);
 /* The harmony to play, and the one after it if known (null if not). Takes effect as a->change says. When it does,
  * a sounding chord note that the new chord does not have is let go, and so is a bass note in neither the new chord
  * nor the new scale; the rest ring on, and the chord is struck again at the pattern's next hit. */
@@ -206,7 +219,8 @@ void acc_set_bottom(acc_t *a, int note);
  * bar's own start (4/4 at five beats: the bar and its first beat again), and so do the fill and each bar of a row
  * written over several. Beat 1 always starts the pattern. Layers with bars of different lengths go round against
  * each other (a polymetre) and meet again after the least common multiple of the lengths. Takes effect at once:
- * call acc_stop first for every layer to start its bar together. A style change keeps the lengths (in steps). */
+ * call acc_stop first for every layer to start its bar together. acc_set_style keeps the lengths in steps;
+ * acc_change_style keeps them in beats. */
 void acc_set_bar(acc_t *a, unsigned layers, unsigned steps);
 void acc_seed(acc_t *a, uint32_t seed);  /* the walking bass's choices follow from it */
 int acc_bottom_pc(const acc_t *a, const acc_harmony_t *h);   /* the bottom note in h, 0..11 */

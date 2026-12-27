@@ -838,6 +838,19 @@ static volatile uint8_t dr_aud, dr_aud_seq;   /* main loop: a drum to be heard (
 static uint8_t dr_aud_done;
 static uint32_t acc_lsteps[3];           /* each layer's steps (the tests) */
 static uint32_t acc_hs_seq, acc_steps;
+/* (the tests) styles taken while it played, and the beat of the bar the last was taken on; whether the first step
+ * after it sounded in the same block of audio; the clock's starts, its beats since the last, and those that did not
+ * fall due in the block of audio their place from the start falls in (beat_at: the clock's place past its beat 0,
+ * in its own units, clock.h) */
+static uint32_t style_n, clk_starts, beat_n, beat_off, beat_blk;
+static uint8_t style_beat, style_first, style_same;
+static uint64_t beat_at, style_units;
+static void style_stepped(void)
+{
+    if (style_first)
+        style_same = beat_at == style_units;
+    style_first = 0;
+}
 
 #ifdef PLAT_HOST
 static uint32_t fill_bass_n, fill_chord_n;   /* the simulator's count of notes begun in a fill's figures */
@@ -921,13 +934,15 @@ static void acc_harmony(void)            /* audio interrupt: the ensemble's harm
     acc_hs_seq = hs_seq;
 }
 
-/* Before the clock is advanced: what the main loop asked for is taken up. 1 when a bar starts now (PLAY, or
- * another style while it runs): the clock then starts with it. */
+/* Before the clock is advanced: what the main loop asked for is taken up. 1 when a bar starts now (PLAY): the clock
+ * then starts with it. */
 static int acc_ready(void)               /* audio interrupt */
 {
     uint32_t want = acc_want, style = acc_style_want % ACC_NSTYLES, boct = acc_boct_want % ACC_NBOCT, start = 0;
     const acc_bass_t *bass = acc_bass_want % ACC_NBASSES ? &ACC_BASSES[acc_bass_want % ACC_NBASSES] : 0;
-    if (acc_style_now != style) {            /* a style: from its first step */
+    if (acc_style_now != style && (acc_style_now == 0xFF || !acc_running)) {   /* a style while it is stopped: from
+                                                                                 * its first step. (While it plays:
+                                                                                 * style_switch, on a beat) */
         if (acc_style_now == 0xFF)
             acc_init(&acc, &ACC_STYLES[style], acc_emit, 0);
         else
@@ -937,7 +952,6 @@ static int acc_ready(void)               /* audio interrupt */
         acc.change = ACC_CHANGE_BEAT;
         acc_style_now = (uint8_t)style;
         acc_harmony();
-        start = acc_running;
     }
     acc.chord_pat = &ACC_CHORD_PATS[acc_pat_want % ACC_NCHORD_PATS];
     if (acc.bass != bass) {
@@ -987,6 +1001,7 @@ static int acc_tick(uint32_t t, uint32_t layers)   /* audio interrupt */
     if (!acc_running || !layers || t % (CLK_PPQ / acc.style->steps_per_beat))
         return 0;
     acc_step_layers(&acc, layers);
+    style_stepped();
     if (layers & ACC_L_BASS)
         acc_steps++;
     acc_lsteps[0] += layers & ACC_L_BASS ? 1u : 0u;
@@ -1011,6 +1026,7 @@ static void acc_regrid_step(uint32_t j)  /* audio interrupt */
     if (rg_next == 0u)
         rg_down += j != 0u;              /* the bar's first step is the new grid's first */
     acc_step_group(&acc, layers, c);
+    style_stepped();
     rg_next = (uint8_t)(rg_next + c);
     rg_steps++;
     if (layers & ACC_L_BASS)
@@ -1040,6 +1056,7 @@ static void acc_even_step(uint32_t s)    /* audio interrupt */
     }
 #endif
     acc_poly_step(&acc, layers, s, n, m, bar);
+    style_stepped();
     rg_steps++;
     rg_cnt++;
     if (layers & ACC_L_BASS)
@@ -1049,8 +1066,44 @@ static void acc_even_step(uint32_t s)    /* audio interrupt */
     acc_lsteps[2] += layers & ACC_L_DRUM ? 1u : 0u;
 }
 
+/* Another style while the accompaniment plays (issue #50): the beat is kept. The clock is never started again for
+ * it. The style is taken on the next beat, and each layer goes on from the beat of the bar it had reached
+ * (accomp.h, acc_change_style). Which beat that is:
+ *   no polyrhythm: the clock's next beat. Where the new style's bar is another length (into WALTZ, three beats; into
+ *     BOSSA NOVA, eight) the clock's place in the bar is carried the same way, the count going round in a shorter
+ *     bar, so the bar line stays with the patterns;
+ *   a polyrhythm made EVEN over everything: the new grid's next beat, which is the beat heard;
+ *   a polyrhythm SNAPPED, or over some layers only: the clock's next beat (SNAPPED keeps the pattern's beats near
+ *     the clock's; the layers on the new grid go on from the same place in the bar);
+ *   a polyrhythm and a bar of another length together: the next bar line, where the new grid is set again anyway. */
+static uint32_t style_bar(uint32_t style)   /* the clock's bar with that style, in ticks */
+{
+    const acc_style_t *s = &ACC_STYLES[style % ACC_NSTYLES];
+    return meter_now && mtgt_now == PT_ALL ? (uint32_t)meter_now * CLK_PPQ : CLK_PPQ * s->steps / s->steps_per_beat;
+}
+
+static int style_waits(void)             /* audio interrupt: a style asked for while it plays */
+{
+    return acc_running && acc_style_now != 0xFF && acc_style_now != acc_style_want % ACC_NSTYLES;
+}
+
+static void style_switch(void)           /* audio interrupt, on a beat, before its step */
+{
+    uint32_t style = acc_style_want % ACC_NSTYLES, from = acc.style->steps_per_beat;
+    acc_change_style(&acc, &ACC_STYLES[style]);
+    acc_style_now = (uint8_t)style;
+    acc.chroma = acc_chroma_want ? (uint8_t)((acc_chroma_want - 1u) % 3u) : acc.style->chroma;
+    if (hs_bent)
+        acc.chroma = ACC_CHROMA_OFF;
+    rg_next = (uint8_t)acc_step_in(rg_next, from, acc.style->steps_per_beat);   /* (SNAPPED: as the layers went) */
+    style_n++;
+    style_first = 1;
+    style_same = 0;
+    style_units = beat_at;
+}
+
 /* The beat: the clock is advanced by a block of audio, and what steps from it is stepped. Tick 0 is a bar's first:
- * PLAY (or another style) starts the clock, and so does the arp when it starts with no accompaniment running. With
+ * PLAY starts the clock, and so does the arp when it starts with no accompaniment running. With
  * a polyrhythm the count of the new grid is fed the same frames and set again at each bar line; what goes on the new
  * grid is stepped from its ticks. */
 static void beat_run(uint32_t n)         /* audio interrupt */
@@ -1059,6 +1112,10 @@ static void beat_run(uint32_t n)         /* audio interrupt */
     int start = acc_ready(), arp = arp_ready();
     if (start || (arp && !acc_running)) {
         clk_start(&clk);
+        clk_starts++;
+        beat_n = 0;
+        beat_at = 0;
+        beat_off = 0;
         poly_now = (uint8_t)(poly_want % NPOLY);
         ptgt_now = (uint8_t)(ptgt_want % PT_N);
         pfeel_now = (uint8_t)(pfeel_want % PF_N);
@@ -1073,8 +1130,32 @@ static void beat_run(uint32_t n)         /* audio interrupt */
     per = CLK_PPQ / acc.style->steps_per_beat;
     rg_frames += n;
     rg_blk = n;
+    beat_blk = n * bpm * CLK_PPQ;
+    beat_at += beat_blk;
     while (clk_advance(&clk, fb, bpm, &t)) {
         fb = 0;
+        if (t % CLK_PPQ == 0) {              /* (the tests: the beat is where the start put it) */
+            uint64_t due = (uint64_t)beat_n * CLK_PPQ * CLK_FULL;
+            if (beat_at < due || (beat_n && beat_at - beat_blk >= due))
+                beat_off++;
+            beat_n++;
+        }
+        if (style_waits() && t % CLK_PPQ == 0) {
+            uint32_t nbar = style_bar(acc_style_want), pl = poly_layers();
+            if (nbar != bar ? !pl || t % bar == 0 : !(pl == ACC_L_ALL && pfeel_now == PF_EVEN)) {
+                uint32_t beat = t % bar / CLK_PPQ % (nbar / CLK_PPQ);
+                style_switch();
+                if (nbar != bar) {           /* the clock's place in the new bar: the same beat, gone round */
+                    t = beat * CLK_PPQ;
+                    clk_phase(&clk, t + 1u, clk.acc);
+                    if (pl)
+                        rg_next = (uint8_t)bar_steps();   /* (a bar line: the old bar is over) */
+                }
+                bar = nbar;
+                per = CLK_PPQ / acc.style->steps_per_beat;
+                style_beat = (uint8_t)(t % bar / CLK_PPQ);
+            }
+        }
         if (t % CLK_PPQ == 0 && poly_layers() != ACC_L_ALL)
             clk_beat_at = plat_ms();
         if (t % bar == 0) {
@@ -1122,6 +1203,12 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         fp = 0;
         if (!poly_layers())
             continue;
+        if (style_waits() && t % CLK_PPQ == 0 && poly_layers() == ACC_L_ALL && pfeel_now == PF_EVEN
+            && style_bar(acc_style_want) == bar) {
+            style_switch();
+            per = CLK_PPQ / acc.style->steps_per_beat;
+            style_beat = (uint8_t)(t / CLK_PPQ);
+        }
         if (t % per == 0) {
             if (pfeel_now == PF_SNAPPED)
                 acc_regrid_step(t / per);
@@ -1366,6 +1453,8 @@ void app_init(void)
         settings_defaults();
     bank_have = plat_store_load(OBJ_BANK_A, bank, 2048) == 2048 && plat_store_load(OBJ_BANK_B, bank + 2048, 2048) == 2048;
     clk_start(&clk);
+    beat_n = 0;
+    beat_at = 0;
     clk_rate_start(&poly, 1, 1);
     settings_apply();
 }
@@ -3649,6 +3738,20 @@ int app_expect(const char *what, int *got)
         *got = meter_now;
     else if (!strcmp(what, "metertarget"))
         *got = set.acc_mtgt;
+    else if (!strcmp(what, "stylenow"))  /* the style playing */
+        *got = acc_style_now;
+    else if (!strcmp(what, "styletaken")) /* styles taken while it played, since asked last */
+        *got = (int)style_n, style_n = 0;
+    else if (!strcmp(what, "stylebeat")) /* the beat of the bar the last was taken on, from 0 */
+        *got = style_beat;
+    else if (!strcmp(what, "stylesame")) /* the new style's first step sounded in the block of audio it was taken in */
+        *got = style_same;
+    else if (!strcmp(what, "clkstarts")) /* the clock started (PLAY, or the arp alone), since asked last */
+        *got = (int)clk_starts, clk_starts = 0;
+    else if (!strcmp(what, "beatoff"))   /* beats that did not fall due in the block of audio their place falls in */
+        *got = (int)beat_off;
+    else if (!strcmp(what, "beats"))     /* the clock's beats since it started */
+        *got = (int)beat_n;
     else if (!strcmp(what, "barsteps"))  /* the clock's bar, in steps */
         *got = (int)bar_steps();
     else if (!strcmp(what, "bassbar") || !strcmp(what, "chordbar") || !strcmp(what, "drumbar")) {

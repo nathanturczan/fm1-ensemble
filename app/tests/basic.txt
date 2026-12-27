@@ -771,7 +771,7 @@ wait 30
 key 11 up
 wait 30
 expect accbottom -1
-wait 1650
+wait 2150
 expect accbass 65
 # PLAY again: everything is let go and rings out, and the lowest octave plays again
 tap PLAY
@@ -1772,10 +1772,10 @@ expect page 8
 expect drum 0
 expect drummade 1
 expect drumtune 52
-expect hits0 349
+expect hits0 346
 turn K1 1
 wait 60
-expect hits0 350
+expect hits0 347
 expect drumtune 54
 expect drummade 0
 expect dirty 1
@@ -3677,3 +3677,267 @@ tap PLAY
 wait 100
 expect accrun 0
 expect rgoff 0
+# ----------------------------------------------------- another style while it plays: the beat is kept (issue #50)
+# The clock is not started again, every beat falls due in the block of audio its place from PLAY falls in (beatoff),
+# and the style is taken on the next beat, at the beat of the bar the old one had reached. ROCK into SWING in the
+# bar's third beat: taken on beat 4 (stylebeat counts from 0), its first step in that same block (stylesame)
+expect bpm10 1200
+expect style 0
+expect ratio 5
+expect meter 0
+tap SEQ
+wait 60
+expect clkstarts 10
+expect styletaken 6
+expect bars 299
+tap PLAY
+wait 100
+expect accrun 1
+expect clkstarts 1
+expect styletaken 0
+wait 1140
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+wait 60
+expect style 3
+wait 300
+expect stylenow 3
+expect styletaken 1
+expect stylebeat 3
+expect stylesame 1
+expect clkstarts 0
+expect beatoff 0
+# and it goes on from there: 1.2 s after the beat it was taken on is two beats and two fifths on, SWING's beat 2 of
+# the next bar and its second triplet sounded
+wait 1100
+expect beats 6
+expect drumpos 6
+expect basspos 6
+expect chordpos 6
+expect accheld 1
+# into a shorter bar: WALTZ has three beats. Taken on SWING's beat 4 (the beat after its third), that is the waltz's
+# beat 1, and the clock's bar line goes there with it
+wait 370
+turn SELECT -1
+wait 60
+expect style 2
+wait 300
+expect stylenow 2
+expect styletaken 1
+expect stylebeat 0
+expect stylesame 1
+expect barsteps 6
+wait 1500
+expect barsame 1
+expect beatoff 0
+expect clkstarts 0
+# into a longer bar: BOSSA NOVA's is eight beats (sixteen steps in eighths). The waltz's beat reached is kept
+turn SELECT -1
+wait 560
+expect stylenow 1
+expect styletaken 1
+expect barsteps 16
+expect stylesame 1
+expect stylebeat 1
+expect drumpos 4
+# and back to ROCK from a beat past the fourth: its beat goes round in the bar of four
+wait 2000
+expect drumpos 12
+turn SELECT -1
+wait 560
+expect stylenow 0
+expect stylebeat 2
+expect drumpos 13
+expect beatoff 0
+expect clkstarts 0
+# the arpeggiator shares the clock: with keys held through changes of style (quarters, which every style has a step
+# for) its notes stay on the accompaniment's steps, and the clock is not started again
+tap SEQ
+wait 60
+expect page 0
+press ARP
+wait 30
+turn K1 -1
+turn K1 -1
+wait 30
+release ARP
+wait 30
+expect arprate 0
+tap SEQ
+wait 60
+expect page 5
+key 14 down
+key 16 down
+wait 77
+tap ARP
+wait 1000
+expect arp 1
+expect arpstep0 0
+expect styletaken 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+wait 1500
+expect stylenow 3
+turn SELECT -1
+turn SELECT -1
+turn SELECT -1
+wait 1500
+expect stylenow 0
+expect arplocked 1
+expect clkstarts 0
+expect beatoff 0
+key 14 up
+key 16 up
+wait 30
+tap ARP
+wait 30
+tap ARP
+wait 60
+expect arp 0
+tap SEQ
+wait 60
+press ARP
+wait 30
+turn K1 1
+turn K1 1
+wait 30
+release ARP
+wait 30
+expect arprate 2
+expect arp 0
+tap SEQ
+wait 60
+expect page 5
+expect styletaken 2
+# a bar of five beats over everything: ROCK into SWING keeps the five beats and the beat reached
+press PLAY
+wait 30
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+wait 30
+release PLAY
+wait 30
+expect meter 5
+wait 2600
+expect meternow 5
+expect barsteps 20
+wait 1500
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+wait 560
+expect stylenow 3
+expect styletaken 1
+expect barsteps 15
+expect bassbar 15
+expect stylebeat 4
+expect stylesame 1
+wait 2500
+expect barsame 1
+expect beatoff 0
+expect clkstarts 0
+press PLAY
+wait 30
+turn SELECT -1
+turn SELECT -1
+turn SELECT -1
+turn SELECT -1
+wait 30
+release PLAY
+wait 30
+expect meter 0
+wait 2600
+expect meternow 0
+# a polyrhythm made EVEN over everything, 5/4: the beat heard is the new grid's, and SWING into ROCK is taken on it;
+# every step still sounds in the block its place in the bar falls in (rgoff)
+press PLAY
+wait 30
+turn K3 1
+turn K3 1
+wait 30
+release PLAY
+wait 30
+expect ratio 7
+wait 2100
+expect rationow 7
+wait 700
+turn SELECT -1
+turn SELECT -1
+turn SELECT -1
+wait 460
+expect stylenow 0
+expect styletaken 1
+expect stylesame 1
+expect stylebeat 2
+wait 4100
+expect rgoff 0
+expect rgbar 20
+expect barsame 1
+expect beatoff 0
+expect clkstarts 0
+# .. and into a bar of another length (WALTZ) it waits for the bar line, where the new grid is set again
+turn SELECT 1
+turn SELECT 1
+wait 2100
+expect stylenow 2
+expect stylebeat 0
+expect styletaken 1
+wait 3100
+expect rgoff 0
+expect barsame 1
+expect beatoff 0
+turn SELECT -1
+turn SELECT -1
+wait 2100
+expect stylenow 0
+# SNAPPED: taken on the clock's beat; no bar loses a step and none comes late
+press PLAY
+wait 30
+turn PRESET 1
+wait 30
+release PLAY
+wait 2100
+expect polyfeelnow 1
+expect rgshort 0
+expect rglate 0
+wait 700
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+wait 560
+expect stylenow 3
+expect styletaken 2
+wait 4100
+expect rgshort 0
+expect rglate 0
+expect barsame 1
+turn SELECT -1
+turn SELECT -1
+turn SELECT -1
+wait 2600
+expect stylenow 0
+expect rgshort 0
+expect rglate 0
+expect beatoff 0
+expect clkstarts 0
+# as it was
+press PLAY
+wait 30
+turn PRESET -1
+turn K3 -1
+turn K3 -1
+wait 30
+release PLAY
+wait 30
+expect ratio 5
+expect polyfeel 0
+tap PLAY
+wait 100
+expect accrun 0
+tap SEQ
+wait 60
+expect page 0
