@@ -194,14 +194,30 @@ keys. Each such pitch takes a key the scale leaves free, and that key is bent to
 the arpeggiator, and the accompaniment alike. Nothing changes in how you play: the four modes work on the keys as
 before, and a key that is bent simply sounds where the scale puts it. If the harmony changes while you hold a note
 and only the tuning of its key moves, the note slides to the new pitch.</p>
-<p>A bent key is named from the note above its pitch with the quarter-flat sign, a flat turned round, as the
-Dashboard names it: the pitch between G and A flat is A flat, quarter flat. The scale's badge shows the host's own
-name for the scale. Chords arrive from the host in twelve-key terms, so each chord note that lies within a quarter
-tone of a bent scale pitch takes that pitch. While keys are bent the accompaniment's bass leaves out its chromatic
-approach notes. Notes passed on to MIDI out are plain note numbers and do not carry the tuning.</p>
+<p>A key bent a quarter tone keeps the letter the scale spells it with and takes one of the four standard
+quarter-tone signs, which counts that letter's own flat or sharp and the bend together. The scale's badge shows the
+host's own name for the scale, drawn with the same signs. Chords arrive from the host in twelve-key terms, so each
+chord note that lies within a quarter tone of a bent scale pitch takes that pitch. While keys are bent the
+accompaniment's bass leaves out its chromatic approach notes. Notes passed on to MIDI out are plain note numbers and
+do not carry the tuning.</p>
 </div>
 <figure><img src="../img/harmony_bent.png" alt="D flat diatonic with its A flat a quarter tone flat"><figcaption>D<span class="acc">♭</span> diatonic
-with its A<span class="acc">♭</span> a quarter tone flat, the bent key held.</figcaption></figure>
+with its A<span class="acc">♭</span> a quarter tone lower: A three quarters flat, the bent key held.</figcaption></figure>
+</div>
+<figure class="signs"><img src="../img/quarter_signs.png" alt="The four quarter-tone signs"><figcaption>The four signs, left to
+right as in the table.</figcaption></figure>
+<table>
+<tr><th>Sign</th><th>Means</th><th>Drawn for</th></tr>
+<tr><td>A flat turned round</td><td>a quarter tone flat</td><td>a natural bent down, or a flat bent up (the Dashboard's G ½<span class="acc">♭</span>, E<span class="acc">♭</span> ½<span class="acc">♯</span>)</td></tr>
+<tr><td>A flat turned round and a flat, back to back</td><td>three quarter tones flat</td><td>a flat bent down (A<span class="acc">♭</span> ½<span class="acc">♭</span>)</td></tr>
+<tr><td>A sharp with one upright</td><td>a quarter tone sharp</td><td>a natural bent up, or a sharp bent down (G ½<span class="acc">♯</span>, C<span class="acc">♯</span> ½<span class="acc">♭</span>)</td></tr>
+<tr><td>A sharp with three uprights</td><td>three quarter tones sharp</td><td>a sharp bent up (F<span class="acc">♯</span> ½<span class="acc">♯</span>)</td></tr>
+</table>
+<div class="pair">
+<figure><img src="../img/harmony_bent_natural.png" alt="E flat diatonic with its G a quarter tone flat"><figcaption>A natural bent down:
+G a quarter tone flat.</figcaption></figure>
+<figure><img src="../img/harmony_bent_sharp.png" alt="D diatonic with its C sharp bent down and its F sharp bent up"><figcaption>Sharps bent:
+C a quarter tone sharp, F three quarters sharp.</figcaption></figure>
 </div>
 <h3>The octave, and MIDI</h3>
 <p><b class="k">OCT−</b> and <b class="k">OCT+</b> move the keys two octaves either way. Notes arriving over MIDI go

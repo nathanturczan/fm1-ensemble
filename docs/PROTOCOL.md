@@ -66,10 +66,19 @@ the new pitch over a few milliseconds. While any key is bent the accompaniment's
 notes, since one would be a plain twelve-tone note among bent ones. Notes sent on to MIDI out are plain note
 numbers: the tuning does not travel with them.
 
-In a name a quarter tone flat is written `<` and a quarter tone sharp `>` (`snstate.ascii_name` turns the
-Dashboard's "A♭ ½♭" into `Ab<`), and the FM-1 draws them as the signs: the quarter flat as a flat turned round.
-A bent key is named as the Dashboard names its pitch, from the note above it: 6.5 is G and a quarter flat, 7.5 is
-A flat and a quarter flat.
+In a name a quarter tone flat is written `<` and a quarter tone sharp `>`, after the note's letter and its flat or
+sharp (`snstate.ascii_name` turns the Dashboard's "A♭ ½♭" into `Ab<`, and "B♭ 1½♭" into `Bb 1<`). The FM-1 joins
+the mark with the accidental before it into one of the four standard signs (Stein's sharps and Zimmermann's flats):
+
+| Accidental, in quarter tones | Sign | Written in a name |
+|---|---|---|
+| −1 | a flat turned round | `G<`, `Eb>` |
+| −3 | a flat turned round and a flat, back to back | `Ab<` |
+| +1 | a sharp with one upright | `G>`, `C#<` |
+| +3 | a sharp with three uprights | `F#>` |
+
+A bent key keeps the letter the scale spells it with, and its sign is that letter's own accidental with the bend
+added: key A flat 50 cents flat is A three quarters flat, key G 50 cents sharp is G a quarter sharp.
 
 ## Not carried yet
 

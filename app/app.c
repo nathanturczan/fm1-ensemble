@@ -27,8 +27,8 @@
 #define HS_CC_TUNE 20u                   /* 20..43: key k's tuning, 8192 + tenths of a cent: CC 20+2k high, 21+2k low */
 #define HS_CC_SNAME 44u                  /* a character of the scale's name, in order */
 #define HS_CC_EXT 45u                    /* XOR of every one of those values */
-#define HS_HALF_FLAT '<'                 /* a quarter tone flat and sharp as a name writes them in ASCII */
-#define HS_HALF_SHARP '>'
+#define HS_HALF_FLAT NM_QT_FLAT                 /* a quarter tone flat and sharp as a name writes them in ASCII */
+#define HS_HALF_SHARP NM_QT_SHARP
 /* the ensembles a host can follow, so the player picks one on the FM-1 (docs/PROTOCOL.md "Choosing an ensemble") */
 #define HS_CC_PICK 113u                  /* to the host: 0 = send the list; n = follow its entry n */
 #define HS_CC_LIST 114u                  /* from the host: a list begins, of this many names */
@@ -1673,22 +1673,67 @@ static int32_t sign_draw(int32_t x, int32_t y, uint32_t big, int32_t acc, uint16
     return x;
 }
 
-/* The quarter-tone signs: a quarter tone flat is the flat turned round (as engravers draw it), a quarter tone sharp
- * a sharp with one upright. Scale Navigator names a quarter tone from the note above it, lowered: G and a quarter
- * tone flat for 6.5, A flat and a quarter tone flat for 7.5 (the Dashboard's pitchClassName). */
-static const char *const HSHARP_S[10] = {".....", "..#..", "..#..", ".###.", "..#..", "..#..", ".###.", "..#..", "..#..", "....."};
-static const char *const HSHARP_B[13] = {".......", "..##...", "..##...", "######.", "######.", "..##...", "..##...",
+/* The quarter-tone signs, the standard ones (Stein's sharps and Zimmermann's flats, SMuFL U+E280 to U+E283):
+ *   a quarter tone flat          the flat turned round
+ *   three quarter tones flat     the flat turned round and a flat, back to back as one sign
+ *   a quarter tone sharp         a sharp with one upright
+ *   three quarter tones sharp    a sharp with three uprights
+ * An accidental is counted in quarter tones (-2 a flat, +2 a sharp), so a note has one sign: the bent key keeps the
+ * letter the scale spells it with, and the bend is added to that letter's own accidental. A flat lowered a quarter
+ * tone is three quarters flat on its letter (never a flat and then a quarter flat); a flat raised a quarter tone is
+ * a quarter flat; a natural raised is a quarter sharp; a sharp lowered is a quarter sharp; a sharp raised is three
+ * quarters sharp. That is the pitch the Dashboard's names say ("A flat, 1/2 flat"; "G, 1/2 sharp"; "E flat, 1/2
+ * sharp"), written as an engraver writes it. */
+static const char *const QSHARP_S[10] = {".....", "..#..", "..#..", "#####", "..#..", "..#..", "#####", "..#..", "..#..", "....."};
+static const char *const QSHARP_B[13] = {".......", "..##...", "..##...", "######.", "######.", "..##...", "..##...",
                                          "######.", "######.", "..##...", "..##...", ".......", "......."};
+static const char *const TSHARP_S[10] = {".......", ".#.#.#.", ".#.#.#.", "#######", ".#.#.#.", ".#.#.#.", "#######",
+                                         ".#.#.#.", ".#.#.#.", "......."};
+static const char *const TSHARP_B[13] = {"..........", ".##.##.##.", ".##.##.##.", "##########", "##########", ".##.##.##.",
+                                         ".##.##.##.", "##########", "##########", ".##.##.##.", ".##.##.##.",
+                                         "..........", ".........."};
 
-static int32_t qsign_draw(int32_t x, int32_t y, uint32_t big, int32_t up, uint16_t c, uint32_t draw)
+static void art_put(int32_t x, int32_t y, const char *const *art, int32_t rows, int32_t w, uint32_t mirror, uint16_t c)
 {
-    const char *const *art = up ? (big ? HSHARP_B : HSHARP_S) : (big ? FLAT_B : FLAT_S);
-    int32_t rows = big ? 13 : 10, w = big ? 7 : 5, r, q;
-    for (r = 0; r < rows && draw; r++)
+    int32_t r, q;
+    for (r = 0; r < rows; r++)
         for (q = 0; q < w; q++)
-            if (art[r][up ? q : w - 1 - q] == '#')
-                cv_pset(x + q, y + (big ? (up ? 2 : 0) : 1) + r, c);
-    return x + w + 1;
+            if (art[r][mirror ? w - 1 - q : q] == '#')
+                cv_pset(x + q, y + r, c);
+}
+
+/* An accidental of `quarters` quarter tones at x: the whole flats or sharps beyond three quarters first (five
+ * quarters flat is a flat and three quarters flat), then the one sign. Returns the x after it. */
+static int32_t quarters_draw(int32_t x, int32_t y, uint32_t big, int32_t quarters, uint16_t c, uint32_t draw)
+{
+    int32_t rows = big ? 13 : 10, fw = big ? 7 : 5, fy = y + (big ? 0 : 1), sy = y + (big ? 2 : 1);
+    if (!(quarters & 1))
+        return quarters ? sign_draw(x, y, big, quarters / 2, c, draw) : x;
+    for (; quarters < -3; quarters += 2)
+        x = sign_draw(x, y, big, -1, c, draw);
+    for (; quarters > 3; quarters -= 2)
+        x = sign_draw(x, y, big, 1, c, draw);
+    if (quarters == -1) {
+        if (draw)
+            art_put(x, fy, big ? FLAT_B : FLAT_S, rows, fw, 1, c);
+        return x + fw + 1;
+    }
+    if (quarters == -3) {                /* the two stems touch (small) or share a column (large) */
+        int32_t at = big ? fw - 1 : fw;
+        if (draw) {
+            art_put(x, fy, big ? FLAT_B : FLAT_S, rows, fw, 1, c);
+            art_put(x + at, fy, big ? FLAT_B : FLAT_S, rows, fw, 0, c);
+        }
+        return x + at + fw + 1;
+    }
+    if (quarters == 1) {
+        if (draw)
+            art_put(x, sy, big ? QSHARP_B : QSHARP_S, rows, big ? 7 : 5, 0, c);
+        return x + (big ? 6 : 5) + 1;
+    }
+    if (draw)
+        art_put(x, sy, big ? TSHARP_B : TSHARP_S, rows, big ? 10 : 7, 0, c);
+    return x + (big ? 10 : 7) + 1;
 }
 
 static int32_t note_draw_as(int32_t x, int32_t y, uint32_t big, int32_t letter, int32_t acc, uint16_t c, uint32_t draw)
@@ -1696,20 +1741,17 @@ static int32_t note_draw_as(int32_t x, int32_t y, uint32_t big, int32_t letter, 
     char t[2] = {"CDEFGAB"[letter % 7], 0};
     const felucca_font_t *f = big ? &FONT_B : &FONT_XS;
     x = draw ? cv_text(x, y, f, t, c) : x + text_w(f, t);
-    return acc ? sign_draw(x + 1, y, big, acc, c, draw) : x;
+    return acc ? quarters_draw(x + 1, y, big, acc, c, draw) : x;   /* (acc in quarter tones) */
 }
 
-/* A key's name as it sounds: a key bent a quarter tone is named from the note above the pitch with the quarter-tone
- * flat (key G bent up: A flat, quarter flat; key G bent down: G, quarter flat); bent by anything else, its own name
- * and a + or a -. */
+/* A key's name as it sounds: its letter as the scale spells the key, and one sign for that letter's accidental with
+ * the key's bend of a quarter tone added (above); bent by anything else, its own name and a + or a -. */
 static int32_t note_put(int32_t x, int32_t y, uint32_t big, uint32_t pc, uint16_t c, uint32_t draw)
 {
     int32_t l, a, t = hs_tune[pc % 12u], q = t >= 400 && t <= 600 ? 1 : t <= -400 && t >= -600 ? -1 : 0;
-    spell(q > 0 ? pc + 1u : pc, &l, &a);
-    x = note_draw_as(x, y, big, l, a, c, draw);
-    if (q)
-        return qsign_draw(x + 1, y, big, 0, c, draw);
-    if (t) {
+    spell(pc, &l, &a);
+    x = note_draw_as(x, y, big, l, 2 * a + q, c, draw);
+    if (t && !q) {
         const felucca_font_t *f = big ? &FONT_B : &FONT_XS;
         const char *m = t > 0 ? "+" : "-";
         return draw ? cv_text(x, y, f, m, c) : x + text_w(f, m);
@@ -1727,49 +1769,47 @@ static int32_t note_w(uint32_t big, uint32_t pc)
     return note_put(0, 0, big, pc, 0, 0);
 }
 
-static int32_t name_w(const char *s)     /* a small name's width, a quarter-tone sign counted as a sign */
-{
-    char one[2] = {0, 0};
-    int32_t w = 0;
-    for (; *s; s++) {
-        one[0] = *s;
-        w += *s == HS_HALF_FLAT || *s == HS_HALF_SHARP ? 6 : text_w(&FONT_XS, one);
-    }
-    return w;
-}
-
 /* A name with its signs drawn: each b and # of it that names.h reads as a flat or a sharp (a chord's name as the
- * host wrote it, NM_CHORD; an ensemble's name or a message, NM_WORD), the rest as it came. Returns the x after it. */
-static int32_t name_draw(int32_t x, int32_t y, uint32_t big, const char *s, uint32_t mode, uint16_t c)
+ * host wrote it, NM_CHORD; an ensemble's name or a message, NM_WORD), a quarter-tone mark joined with the flat or
+ * sharp before it into the one sign (quarters_draw), the rest as it came. Returns the x after it. */
+static int32_t name_put(int32_t x, int32_t y, uint32_t big, const char *s, uint32_t mode, uint16_t c, uint32_t draw)
 {
     const felucca_font_t *f = big ? &FONT_B : &FONT_XS;
     char run[HS_NAME_MAX + 8u];
     uint32_t i, n = 0;
     int last = 0;
     for (i = 0;; i++) {
-        int a = s[i] ? nm_sign(s, i, mode) : 0;
-        int qt = s[i] == HS_HALF_FLAT || s[i] == HS_HALF_SHARP;   /* a quarter-tone sign (docs/PROTOCOL.md) */
-        if (s[i] && !a && !qt && n < sizeof run - 1u) {
+        unsigned len = 0;
+        int q = s[i] ? nm_quarters(s, i, mode, &len) : 0;
+        if (s[i] && !len && n < sizeof run - 1u) {
             run[n++] = s[i];
             last = 0;
             continue;
         }
         if (n) {
             run[n] = 0;
-            x = cv_text(x, y, f, run, c);
+            x = draw ? cv_text(x, y, f, run, c) : x + text_w(f, run);
             n = 0;
         }
         if (!s[i])
             break;
-        if (qt) {
-            x = qsign_draw(x + (last ? 0 : 1), y, big, s[i] == HS_HALF_SHARP, c, 1);
-            last = 1;
-        } else if (a) {                      /* (signs side by side, a double flat, stand a pixel apart) */
-            x = sign_draw(x + (last ? 0 : 1), y, big, a, c, 1);
+        if (len) {                           /* (signs side by side stand a pixel apart) */
+            x = quarters_draw(x + (last ? 0 : 1), y, big, q, c, draw);
+            i += len - 1u;
             last = 1;
         }
     }
     return x;
+}
+
+static int32_t name_draw(int32_t x, int32_t y, uint32_t big, const char *s, uint32_t mode, uint16_t c)
+{
+    return name_put(x, y, big, s, mode, c, 1);
+}
+
+static int32_t name_w(const char *s)     /* a small name's width as name_draw draws it (a word's rule) */
+{
+    return name_put(0, 0, 0, s, NM_WORD, 0, 0);
 }
 
 /* The scale's colour: its root's, and for the modes of limited transposition (which have none) a grey by which

@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 fm1-ensemble contributors */
 /* names.h by itself: which letters of a name are drawn as a flat or a sharp. Each case is a name and the same
- * name with every sign marked: '_' where a flat is drawn, '^' where a sharp is, the other characters as they are. */
+ * name with every sign marked: '_' where a flat is drawn, '^' where a sharp is, the other characters as they are.
+ * Then the quarter tones: a name and what is drawn of it, each accidental as its count of quarter tones in braces
+ * ("{-3}" three quarters flat: one sign), the other characters as they are. */
 #include <stdio.h>
 #include <string.h>
 #include "../names.h"
@@ -19,6 +21,27 @@ static void check(unsigned mode, const char *name, const char *want)
     got[i] = 0;
     if (strcmp(got, want)) {
         printf("FAIL %s \"%s\": got \"%s\", want \"%s\"\n", mode == NM_CHORD ? "chord" : "word", name, got, want);
+        fails++;
+    }
+}
+
+static void check_q(const char *name, const char *want)
+{
+    char got[96];
+    unsigned i, n = 0;
+    for (i = 0; name[i]; i++) {
+        unsigned len = 0;
+        int q = nm_quarters(name, i, NM_WORD, &len);
+        if (len) {
+            n += (unsigned)sprintf(got + n, "{%d}", q);
+            i += len - 1u;
+        } else {
+            got[n++] = name[i];
+        }
+    }
+    got[n] = 0;
+    if (strcmp(got, want)) {
+        printf("FAIL quarters \"%s\": got \"%s\", want \"%s\"\n", name, got, want);
         fails++;
     }
 }
@@ -57,7 +80,26 @@ int main(void)
         {"Bbbb", "Bbbb"}, {"A#1", "A#1"}, {"JOIN Db", "JOIN D_"}, {"#1 Band", "#1 Band"},
         {"", ""},
     };
+    /* the scale names of a piece with quarter tones, as tools/snstate.py's ascii_name writes the Dashboard's */
+    static const char *const QUART[][2] = {
+        {"diatonic (Ab<)", "diatonic (A{-3})"},        /* A flat, a quarter lower: three quarters flat */
+        {"diatonic (G>)", "diatonic (G{1})"},          /* G, a quarter higher: a quarter sharp */
+        {"diatonic (G<)", "diatonic (G{-1})"},
+        {"diatonic (Bb>)", "diatonic (B{-1})"},        /* B flat, a quarter higher: a quarter flat */
+        {"diatonic (Eb>)", "diatonic (E{-1})"},
+        {"diatonic (D<, A<)", "diatonic (D{-1}, A{-1})"},
+        {"diatonic (G<, Bb<)", "diatonic (G{-1}, B{-3})"},
+        {"diatonic (Db>, Bb 1<)", "diatonic (D{-1}, B{-5})"},
+        {"acoustic (F<)", "acoustic (F{-1})"},
+        {"(F#<)", "(F{1})"},                           /* a sharp, a quarter lower: a quarter sharp */
+        {"(F#>)", "(F{3})"},                           /* a sharp, a quarter higher: three quarters sharp */
+        {"(C 1>)", "(C{3})"},
+        {"Bb Blues Band", "B{-2} Blues Band"}, {"Abba", "Abba"}, {"G m7", "G m7"}, {"B 13", "B 13"},
+        {"Room #2", "Room #2"}, {"LA Laptop Orchestra", "LA Laptop Orchestra"}, {"A < B", "A < B"},
+    };
     unsigned i;
+    for (i = 0; i < sizeof QUART / sizeof QUART[0]; i++)
+        check_q(QUART[i][0], QUART[i][1]);
     for (i = 0; i < sizeof CHORD / sizeof CHORD[0]; i++)
         check(NM_CHORD, CHORD[i][0], CHORD[i][1]);
     for (i = 0; i < sizeof WORD / sizeof WORD[0]; i++)
@@ -66,6 +108,6 @@ int main(void)
         printf("names: %d failed\n", fails);
         return 1;
     }
-    printf("names: %u cases passed\n", (unsigned)(sizeof CHORD / sizeof CHORD[0] + sizeof WORD / sizeof WORD[0]));
+    printf("names: %u cases passed\n", (unsigned)(sizeof CHORD / sizeof CHORD[0] + sizeof WORD / sizeof WORD[0] + sizeof QUART / sizeof QUART[0]));
     return 0;
 }

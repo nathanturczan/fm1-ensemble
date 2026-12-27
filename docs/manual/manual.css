@@ -125,3 +125,5 @@ table { border-collapse: collapse; width: 100%; margin: 0.35em 0 0.9em; }
 
 /* flat and sharp signs: from a font that has them, set close to the letter they belong to */
 .acc { font-family: "Arial Unicode MS", "Apple Symbols", "Noto Music", serif; font-style: normal; margin: 0 -0.08em 0 -0.14em; }
+
+#harmony figure.signs img, figure.signs img { width: 2.6in; height: auto; }

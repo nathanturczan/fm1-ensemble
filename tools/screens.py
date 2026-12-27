@@ -22,6 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 HOST = ROOT / "app/build/host/ensemble_host"
 OUT = ROOT / "docs/img"
 SCALE = 3
+CUT = {"quarter_signs.png": (92, 53, 204, 73)}   # a picture that is a part of the screen: its box
 
 AB_DIATONIC = snstate.mask_of([8, 10, 0, 1, 3, 5, 7])
 FM7 = snstate.mask_of([5, 8, 0, 3])
@@ -73,7 +74,21 @@ def script():
     add(midi(snstate.encode(snstate.mask_of([0, 1, 3, 5, 6, 8, 10]), 1, snstate.mask_of([1, 5, 6, 8, 10]), 6, 120, "M9",
                             "LA Laptop Orchestra", tuning=[0] * 8 + [-500] + [0] * 3,
                             scale_name="diatonic (A\u266d \u00bd\u266d)")),
-        "wait 100", "key 15 down", "wait 200", "shot harmony_bent.png", "key 15 up", "wait 60", state())
+        "wait 100", "key 15 down", "wait 200", "shot harmony_bent.png", "key 15 up", "wait 60")
+    # a natural bent: E flat diatonic with its G a quarter tone flat, G m7 over it (a quarter flat on G)
+    add(midi(snstate.encode(snstate.mask_of([0, 2, 3, 5, 7, 8, 10]), 3, snstate.mask_of([2, 5, 7, 10]), 7, 120, "m7",
+                            "LA Laptop Orchestra", tuning=[0] * 7 + [-500] + [0] * 4,
+                            scale_name="diatonic (G \u00bd\u266d)")),
+        "wait 300", "shot harmony_bent_natural.png")
+    # sharps bent: D diatonic with its C sharp a quarter tone flat (a quarter sharp on C) and its F sharp a quarter
+    # tone sharp (three quarters sharp on F), D M7 over it
+    add(midi(snstate.encode(snstate.mask_of([1, 2, 4, 6, 7, 9, 11]), 2, snstate.mask_of([1, 2, 6, 9]), 2, 120, "M7",
+                            "LA Laptop Orchestra", tuning=[0, -500, 0, 0, 0, 0, 500, 0, 0, 0, 0, 0],
+                            scale_name="diatonic (C\u266f \u00bd\u266d, F\u266f \u00bd\u266f)")),
+        "wait 300", "shot harmony_bent_sharp.png")
+    # the four quarter-tone signs at the large size, in a chord's name (cut out of the screen below: CUT)
+    add(midi(snstate.encode(snstate.mask_of([0, 2, 3, 5, 7, 8, 10]), 3, snstate.mask_of([2, 5, 7, 10]), 7, 120,
+                            "G< Ab< F> C#>", "LA Laptop Orchestra")), "wait 300", "shot quarter_signs.png", state())
     # the home screen, on its second entry
     add("tap HOME", "wait 200", spin("SELECT", 1), "wait 1800", "shot home.png", spin("SELECT", -1), "tap HOME", "wait 200")
     # the ensembles a bridge offers (it answers when SEL asks)
@@ -121,6 +136,8 @@ def main():
             sys.exit(r.stdout[-2000:] + r.stderr[-2000:])
         for png in sorted(tmp.glob("*.png")):
             im = Image.open(png).convert("RGB")
+            if png.name in CUT:
+                im = im.crop(CUT[png.name])
             im = im.resize((im.width * SCALE, im.height * SCALE), Image.NEAREST)
             im.save(OUT / png.name, optimize=True)
             print(OUT / png.name)

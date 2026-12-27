@@ -82,4 +82,71 @@ static int nm_sign(const char *s, unsigned i, unsigned mode)
     return 0;
 }
 
+/* Quarter tones in a name (docs/PROTOCOL.md "Bent keys"): '<' a quarter tone flat, '>' a quarter tone sharp, after
+ * the note's letter and its flat or sharp if it has one ("G<", "Ab<", "Eb>"); the Dashboard's "1 1/2 flat" arrives
+ * as " 1<" ("Bb 1<"). The screen joins the mark with the accidental before it into one sign. */
+#define NM_QT_FLAT '<'
+#define NM_QT_SHARP '>'
+
+static int nm_qt(char ch)                /* -1 a quarter flat, +1 a quarter sharp, 0 neither */
+{
+    return ch == NM_QT_FLAT ? -1 : ch == NM_QT_SHARP ? 1 : 0;
+}
+
+/* The quarter-tone mark that starts at s[i], if one does, in quarter tones, and *len the characters it takes:
+ * "<" and ">" one quarter, " 1<" and "1<" three. */
+static int nm_qt_at(const char *s, unsigned i, unsigned *len)
+{
+    unsigned k = i;
+    *len = 0;
+    if (nm_qt(s[k])) {
+        *len = 1;
+        return nm_qt(s[k]);
+    }
+    if (s[k] == ' ')
+        k++;
+    if (s[k] == '1' && nm_qt(s[k + 1u])) {
+        *len = k + 2u - i;
+        return 3 * nm_qt(s[k + 1u]);
+    }
+    return 0;
+}
+
+/* nm_sign, and also a b or # that stands between a note's capital and a quarter-tone mark ("(Ab<)", "Bb 1<"),
+ * which can only be an accidental whatever follows the mark. */
+static int nm_sign_q(const char *s, unsigned i, unsigned mode)
+{
+    unsigned j = i, k = i, len;
+    int a = nm_sign(s, i, mode);
+    if (a || (s[i] != 'b' && s[i] != '#'))
+        return a;
+    while (j > 0u && s[j - 1u] == s[i])
+        j--;
+    while (s[k] == s[i])
+        k++;
+    if (j > 0u && s[j - 1u] >= 'A' && s[j - 1u] <= 'G' && k - j <= 2u && nm_qt_at(s, k, &len))
+        return s[i] == '#' ? 1 : -1;
+    return 0;
+}
+
+/* The accidental that starts at s[i], in quarter tones (-2 a flat, -3 three quarters flat, +1 a quarter sharp), and
+ * *len the characters it takes; 0 if s[i] starts none. A mark alone counts after a note's capital ("G<", "B 1>"). */
+static int nm_quarters(const char *s, unsigned i, unsigned mode, unsigned *len)
+{
+    unsigned k = i, l2 = 0;
+    int q = 0;
+    *len = 0;
+    while (s[k] && nm_sign_q(s, k, mode)) {
+        q += 2 * nm_sign_q(s, k, mode);
+        k++;
+    }
+    if (k == i && !(i > 0u && s[i - 1u] >= 'A' && s[i - 1u] <= 'G'))
+        return 0;
+    q += nm_qt_at(s, k, &l2);
+    if (k == i && !l2)
+        return 0;
+    *len = k + l2 - i;
+    return q;
+}
+
 #endif
