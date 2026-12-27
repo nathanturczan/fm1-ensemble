@@ -197,14 +197,12 @@ listen
 wait 100
 said ENSEMBLE. SCALE [0,1] OCTATONIC. CHORD G Bb D F. SCALE CORRECTIVE
 shot named.png
-# K4: the chord's name large, its notes small
-turn K4 1
-wait 30
+# the chord's name large, its notes small under it, always; K4 does nothing here
 expect chordname 1
 shot chordname.png
 turn K4 1
 wait 30
-expect chordname 0
+expect chordname 1
 midi BF 66 5A
 midi BF 67 15
 midi BF 68 09

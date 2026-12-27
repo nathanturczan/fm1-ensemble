@@ -11,6 +11,7 @@
 #include "clock.h"
 #include "drums.h"
 #include "filter.h"
+#include "names.h"
 
 /* ------------------------------------------------------- harmonic state --- */
 /* Control changes on MIDI channel 16 (docs/PROTOCOL.md): eight values, then a commit carrying their checksum.
@@ -201,7 +202,8 @@ typedef struct {
     uint8_t interrupt;                   /* held notes are corrected when the harmony changes */
     uint8_t sound;                       /* the built-in voice (sound_load) */
     uint8_t ble_off;
-    uint8_t chord_name;                  /* the chord's name large and its notes small, when the host sent a name */
+    uint8_t chord_name;                  /* (not used: once K4's choice of the chord as its name or its notes; kept so
+                                          * the record's layout stays) */
     uint8_t arp_rate;                    /* ARP_RATE[]: quarters .. thirty-seconds */
     uint8_t arp_oct;                     /* the arp's range, 1..3 octaves */
     uint8_t mono;                        /* one voice, the last key (EDIT with the keys MONO and POLY) */
@@ -1323,6 +1325,7 @@ static struct {
     uint8_t menu, drum, setrow;          /* the cursors of the home screen, the drums' page, and the settings' */
     uint8_t design, frow;                /* .. of the sound design's list, and the filter's row of knobs */
     uint8_t hot;                         /* a page of the voice: the knob turned last (1..4), while its message shows */
+    uint8_t msg_name;                    /* the message's second part is a note's or an ensemble's name (name_draw) */
     uint8_t title, title_st;             /* the title is showing; how much of it is drawn */
     uint32_t title_at;
     uint32_t pick_seq, pick_at;          /* rl_seq when the list was asked for, and when */
@@ -1407,6 +1410,7 @@ void app_say(const char *a, const char *b)
     uint32_t i;
     char t[48];
     ui.hot = 0;                          /* (a knob of a voice's page marks itself after this) */
+    ui.msg_name = 0;                     /* (and so does a message that ends in a name) */
     for (i = 0; i < 23u && a && a[i]; i++)
         ui.msg[0][i] = a[i];
     ui.msg[0][i] = 0;
@@ -1532,7 +1536,8 @@ static int32_t sign_draw(int32_t x, int32_t y, uint32_t big, int32_t acc, uint16
         for (r = 0; r < rows && draw; r++)
             for (q = 0; q < w; q++)
                 if (art[r][q] == '#')
-                    cv_pset(x + q, y + (big ? 2 : 1) + r, c);
+                    cv_pset(x + q, y + (big ? (acc < 0 ? 0 : 2) : 1) + r, c);   /* (a large flat's stem rises above
+                                                                                 * the capitals; its bowl sits on the line) */
         x += w + 1;
     }
     return x;
@@ -1558,6 +1563,36 @@ static int32_t note_w(uint32_t big, uint32_t pc)
     int32_t l, a;
     spell(pc, &l, &a);
     return note_draw_as(0, 0, big, l, a, 0, 0);
+}
+
+/* A name with its signs drawn: each b and # of it that names.h reads as a flat or a sharp (a chord's name as the
+ * host wrote it, NM_CHORD; an ensemble's name or a message, NM_WORD), the rest as it came. Returns the x after it. */
+static int32_t name_draw(int32_t x, int32_t y, uint32_t big, const char *s, uint32_t mode, uint16_t c)
+{
+    const felucca_font_t *f = big ? &FONT_B : &FONT_XS;
+    char run[HS_NAME_MAX + 8u];
+    uint32_t i, n = 0;
+    int last = 0;
+    for (i = 0;; i++) {
+        int a = s[i] ? nm_sign(s, i, mode) : 0;
+        if (s[i] && !a && n < sizeof run - 1u) {
+            run[n++] = s[i];
+            last = 0;
+            continue;
+        }
+        if (n) {
+            run[n] = 0;
+            x = cv_text(x, y, f, run, c);
+            n = 0;
+        }
+        if (!s[i])
+            break;
+        if (a) {                             /* (signs side by side, a double flat, stand a pixel apart) */
+            x = sign_draw(x + (last ? 0 : 1), y, big, a, c, 1);
+            last = 1;
+        }
+    }
+    return x;
 }
 
 /* The scale's colour: its root's, and for the modes of limited transposition (which have none) a grey by which
@@ -1874,6 +1909,7 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
 enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_RESET, ST_N };
 static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "ARP RATE", "ARP OCTAVES",
                                          "RESET EVERYTHING"};
+static const char *const BOCT_NAME[ACC_NBOCT] = {"LOW", "MIDDLE", "HIGH", "HIGHEST"};   /* the bass's octave, as drawn and said */
 static const char *const ARP_RATE_NAME[4] = {"1/4", "1/8", "1/16", "1/32"};
 
 static void rooms_open(void)             /* the list of ensembles, asked of the host */
@@ -2108,6 +2144,7 @@ static void input(void)
                 ui.bottom_key = (int8_t)k;
                 acc_bottom_want = (uint8_t)(m + 1);
                 app_say("BOTTOM", PC_NAME[(uint32_t)m % 12u]);
+                ui.msg_name = 1;
             }
             acc_bottom_seq++;
             ui.redraw = 1;
@@ -2208,6 +2245,7 @@ static void input(void)
                         name[i] = rl_name[ui.pick][i];
                     plat_midi_send(0x0Bu | HS_STATUS << 8 | HS_CC_PICK << 16 | (ui.pick + 1u) << 24, TO_USB | TO_BLE);
                     app_say("JOIN", name);
+                    ui.msg_name = 1;
                 }
                 ui.page = 0;
             }
@@ -2282,12 +2320,11 @@ static void input(void)
             int_text(set.acc_level, t);
             app_say("BACKING LEVEL", t);
         } else if (ui.play_held && k == EN_K2) {   /* PLAY held, K2: the bass's octave */
-            static const char *const OCT[ACC_NBOCT] = {"LOW", "MIDDLE", "HIGH", "HIGHEST"};
             ui.play_used = 1;
             set.acc_boct = (uint8_t)clamp((int32_t)set.acc_boct + (e > 0 ? 1 : -1), 0, (int32_t)ACC_NBOCT - 1);
             acc_boct_want = set.acc_boct;
             changed();
-            app_say("BASS OCTAVE", OCT[set.acc_boct]);
+            app_say("BASS OCTAVE", BOCT_NAME[set.acc_boct]);
         } else if (ui.play_held && k == EN_K3) {   /* PLAY held, K3: the polyrhythm, slower to faster */
             ui.play_used = 1;
             set.acc_ratio = (uint8_t)clamp((int32_t)set.acc_ratio + (e > 0 ? 1 : -1), 0, (int32_t)NPOLY - 1);
@@ -2431,9 +2468,8 @@ static void input(void)
             map_seq++;
         } else if (k == EN_K3) {             /* K3: held notes move with the harmony, or stay */
             step_setting(&set.interrupt, e, 2, "INTERRUPT", ONOFF);
-        } else if (k == EN_K4) {             /* K4: the chord as its notes, or as its name */
-            static const char *const HOW[2] = {"NOTES", "NAME"};
-            step_setting(&set.chord_name, e, 2, "CHORD", HOW);
+        } else if (k == EN_K4) {             /* K4: nothing on the harmony view (it chose between the chord's name
+                                              * and its notes; both are always shown now) */
         } else if (k == EN_PRESET || (k == EN_SELECT && ui.page == PG_SOUNDS)) {   /* PRESET: the sound (and SELECT
                                                                                     * in the list of them) */
             char name[11];
@@ -2645,7 +2681,10 @@ static void draw(void)
     cv_begin(240, 32, C_BLACK);
     if (plat_ms() < ui.msg_until) {
         int32_t x = cv_text(10, 6, &FONT_B, ui.msg[0], C_WHITE);
-        cv_text(x + 8, 6, &FONT_B, ui.msg[1], C_HI);
+        if (ui.msg_name)                     /* a note's or an ensemble's name: its signs drawn */
+            name_draw(x + 8, 6, 1, ui.msg[1], NM_WORD, C_HI);
+        else
+            cv_text(x + 8, 6, &FONT_B, ui.msg[1], C_HI);
     } else {                             /* the ensemble's name once a host has sent it; then where the harmony comes from */
         char room[HS_NAME_MAX + 1u];
         uint32_t n;
@@ -2660,11 +2699,14 @@ static void draw(void)
                 logo_draw(2, 1, 30, LOGO_N);
                 x = 38;
             }
+            if (ui.page == PG_HOME && n)     /* the ensemble's name, a note's name in it with its sign */
+                x = name_draw(x, 6, 1, room, NM_WORD, C_WHITE);
+            else
             x = cv_text(x, 6, &FONT_B, ui.page == PG_ROOMS ? "ENSEMBLES" : ui.page == PG_ENV ? "ENVELOPE"
                     : ui.page == PG_LFO ? "LFO" : ui.page == PG_EDIT ? "EDIT" : ui.page == PG_STYLES ? "ACCOMPANIMENT"
                     : ui.page == PG_MENU ? "HOME" : ui.page == PG_SOUNDS ? "SOUNDS" : ui.page == PG_DRUMS ? "DRUMS"
                     : ui.page == PG_SETUP ? "SETTINGS" : ui.page == PG_FILTER ? "FILTER"
-                    : ui.page == PG_DESIGN ? "SOUND DESIGN" : n ? room : APP_NAME, C_WHITE);
+                    : ui.page == PG_DESIGN ? "SOUND DESIGN" : APP_NAME, C_WHITE);
             if (acc_want && ui.page != PG_STYLES && x <= 124) {   /* PLAY running: the style, where the title leaves room, */
                 x = cv_text(x + 8, 9, &FONT_XS, ACC_STYLES[set.acc_style].name, C_GRAY);   /* and a polyrhythm */
                 if (set.acc_ratio != POLY_ONE && x <= 160)
@@ -2686,7 +2728,6 @@ static void draw(void)
         /* the style in a bar across the top, with its place in the list; then a line for each control, named by
          * the knob that sets it: K1 to K3 and ALGO, K4 (what PRESET sets) over the three things it chooses among,
          * and what the knobs do with PLAY held */
-        static const char *const OCT[ACC_NBOCT] = {"LOW", "MID", "HIGH", "TOP"};
         char name[11], t[24];
         int fits = acc_bass_fits(ui.pick), pfits = acc_pat_fits(ui.pick);
         uint8_t ch = set.acc_chroma ? (uint8_t)(set.acc_chroma - 1u) : ACC_STYLES[ui.pick % ACC_NSTYLES].chroma;
@@ -2740,7 +2781,7 @@ static void draw(void)
         cv_text(106, 96, &FONT_XS, t, C_WHITE);
         cv_text(138, 96, &FONT_XS, "K2", C_DIM);
         cv_text(156, 96, &FONT_XS, "BASS", C_GRAY);
-        cv_text(190, 96, &FONT_XS, OCT[set.acc_boct % ACC_NBOCT], C_WHITE);
+        cv_text(190, 96, &FONT_XS, BOCT_NAME[set.acc_boct % ACC_NBOCT], C_WHITE);
         cv_text(10, 108, &FONT_XS, "PLAY+", C_DIM);   /* .. K3 the polyrhythm, K4 what it is over */
         cv_text(48, 108, &FONT_XS, "K3", C_DIM);
         cv_text(66, 108, &FONT_XS, "POLY", C_GRAY);
@@ -2870,7 +2911,7 @@ static void draw(void)
             /* (a value at 0 where 0 is the sound as made is grey: nothing is changed there) */
             cv_text(x, 95, &FONT_B, t, p->lo - p->bias < 0 && !v ? C_GRAY : C_WHITE);
         }
-        cv_text(10, 118, &FONT_XS, ui.page == PG_ENV ? "0: the sound as made (the thin line)   HOME back"
+        cv_text(10, 118, &FONT_XS, ui.page == PG_ENV ? "0: as made (the thin line)   HOME back"
                 : ui.page == PG_LFO ? "vibrato (K3) and tremolo (K4)   HOME back"
                 : ui.frow & 1u ? "SELECT: cutoff and drive   HOME back" : "SELECT: key and envelope   HOME back", C_GRAY);
     } else if (PG_VOICE(ui.page)) {      /* EDIT: K1 to K4 over their four values */
@@ -2878,14 +2919,17 @@ static void draw(void)
         char name[11];
         sound_name(set.sound, name);
         cv_text(10, 2, &FONT_XS, name, C_GRAY);
-        cv_text(180, 2, &FONT_XS, set.mono ? "MONO" : "POLY 8", C_GRAY);
+        {                                    /* (at the right edge, clear of the section's line) */
+            const char *v = set.mono ? "MONO" : "POLY 8";
+            cv_text(232 - text_w(&FONT_XS, v), 2, &FONT_XS, v, C_GRAY);
+        }
         if (ui.page == PG_EDIT) {            /* the section, as the black key that chose it is labelled */
             static const char *const SECT[SC_N] = {"OP1", "OP2", "OP3", "OP4", "OP5", "OP6", "PIT", "GLO"};
             int32_t x = cv_text(84, 2, &FONT_XS, SECT[ui.sect], C_WHITE);
             if (ui.sect < SC_PIT) {
                 static const char *const ROW[3] = {"1/3", "2/3", "3/3"};
                 x = cv_text(x + 6, 2, &FONT_XS, sa_synth_carriers(snd_alg) >> (5u - ui.sect) & 1u ? "carrier" : "modulator", C_GRAY);
-                cv_text(x + 6, 2, &FONT_XS, ROW[ui.row % 3u], C_DIM);
+                cv_text(x + 5, 2, &FONT_XS, ROW[ui.row % 3u], C_DIM);
             }
         }
         for (j = 0; j < 4u; j++) {
@@ -2906,7 +2950,7 @@ static void draw(void)
             else
                 cv_rect(x + at, 72, zero - at + 2, 7, C_WHITE);
         }
-        cv_text(10, 96, &FONT_XS, ui.sect < SC_PIT ? "black keys choose   SELECT: more of this operator"
+        cv_text(10, 96, &FONT_XS, ui.sect < SC_PIT ? "black keys choose   SELECT: more rows"
                 : "black keys choose, as printed above them", C_GRAY);
         cv_text(10, 118, &FONT_XS, "PRESET starts afresh   HOME back", C_GRAY);
     } else if (ui.page == PG_ROOMS) {    /* the ensembles the bridge can follow: SELECT moves, SEL follows, HOME leaves */
@@ -2929,7 +2973,7 @@ static void draw(void)
                     name[j] = rl_name[k][j];
                 if (k == ui.pick)
                     cv_rect(4, y - 2, 232, 20, C_WHITE);
-                cv_text(10, y, &FONT_B, name, k == ui.pick ? C_BLACK : C_WHITE);
+                name_draw(10, y, 1, name, NM_WORD, k == ui.pick ? C_BLACK : C_WHITE);
                 if (k == rl_cur)
                     cv_text(206, y + 2, &FONT_XS, "NOW", k == ui.pick ? C_BLACK : C_GRAY);
             }
@@ -2964,17 +3008,15 @@ static void draw(void)
         if (two)
             cv_text(cx - text_w(&FONT_XS, CLS[sh][1]) / 2, ty + 31, &FONT_XS, CLS[sh][1], C_BLACK);
     }
-    cv_text(94, 4, &FONT_XS, "CHORD", C_GRAY);   /* large: its notes, or its name (K4); the other small under it */
+    cv_text(94, 4, &FONT_XS, "CHORD", C_GRAY);   /* large: its name, the notes small under it */
     chord_name_text(t);
     if (!hs_chord) {
         cv_text(94, 18, &FONT_B, "-", C_GRAY);
     } else {
-        uint32_t named = set.chord_name && t[0];
+        uint32_t named = t[0] != 0;      /* the host's name large, the notes small under it; no name: the notes large */
         int32_t x = 94;
-        if (named)
-            cv_text(94, 18, &FONT_B, t, PC_COLOR[hs_croot % 12u]);
-        else
-            cv_text(94, 44, &FONT_XS, t, C_DIM);
+        if (named)                       /* (the host's name in ASCII, its flats and sharps drawn as the signs) */
+            name_draw(94, 18, 1, t, NM_CHORD, PC_COLOR[hs_croot % 12u]);
         for (i = 0; i < 12u; i++) {      /* each note in its own colour, from the root */
             uint32_t pc = (hs_croot + i) % 12u;
             if (hs_chord >> pc & 1u)
@@ -3500,7 +3542,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "sounding"))
         *got = (int)sa_synth_voices();
     else if (!strcmp(what, "chordname"))
-        *got = set.chord_name;
+        *got = hs_chord && hs_cname[0];  /* the chord's name is on the screen (large, its notes under it) */
     else if (!strcmp(what, "dirty"))
         *got = set_dirty;
     else if (!strcmp(what, "octave"))

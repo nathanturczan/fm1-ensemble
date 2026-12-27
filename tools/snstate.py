@@ -27,6 +27,50 @@ def ascii_name(text):
     return "".join(c for c in text if 32 <= ord(c) < 127)[:NAME_MAX]
 
 
+def shown(text, chord=True):
+    """A name as a person reads it: the b and # that stand for a flat and a sharp written as the signs. The rule is
+    the firmware's (app/names.h): in a chord's name every # is a sharp, and a b is a flat after a note letter that
+    starts a word or before a degree ("Bb m7b5", "bVII"); in other text (chord=False) only a word that is nothing
+    but a note's name ("Bb", "F#"). What goes over the wire stays ASCII (docs/PROTOCOL.md)."""
+    def start(i):
+        return i == 0 or text[i - 1] in " /([,-|"
+
+    def note(i):
+        return start(i) and (text[i] in "ABCDEFG" or (chord and text[i] in "abcdefg"))
+
+    def at(i):
+        return text[i] if i < len(text) else ""
+
+    out = []
+    for i, c in enumerate(text):
+        sign = {"b": "\u266d", "#": "\u266f"}.get(c)
+        if not sign:
+            out.append(c)
+            continue
+        j = i
+        while j > 0 and text[j - 1] == c and not start(j - 1):
+            j -= 1
+        after = j > 0 and note(j - 1) and i - j < 2
+        k = i + 1
+        if not chord:
+            while at(k) == c:
+                k += 1
+            ok = after and k - j <= 2 and (at(k) == "" or at(k) in " ,.:;)]!?/-")
+        elif c == "#" or after:
+            ok = True
+        else:
+            if at(k) == "b" and not start(i):
+                k += 1
+            n = at(k)
+            ok = n != "" and (n in "123456789" or n in "IV")
+            if not ok and n != "" and n in "iv" and start(i):
+                while at(k) != "" and at(k) in "iv":
+                    k += 1
+                ok = at(k) == "" or at(k) in " /)123456789"
+        out.append(sign if ok else c)
+    return "".join(out)
+
+
 def chord_name(chord_id):
     """ "gs_m7-42" -> "Ab m7": the root spelled as Scale Navigator spells it, the voicing's number dropped."""
     head = chord_id.rsplit("-", 1)[0] if "-" in chord_id else chord_id

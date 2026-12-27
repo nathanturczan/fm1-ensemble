@@ -198,7 +198,8 @@ def state_of(data, tables):
         cm, cr = snstate.mask_of(chords[cid]["original_voicing"]), chords[cid]["root"]
         name = snstate.chord_name(cid)
     bpm = data.get("bpm") if isinstance(data.get("bpm"), (int, float)) else None
-    return snstate.mask_of(pcs), root % 12, cm, cr % 12, bpm, name, "%s | %s | %s bpm" % (sid, name or cid, bpm)
+    return (snstate.mask_of(pcs), root % 12, cm, cr % 12, bpm, name,
+            "%s | %s | %s bpm" % (sid, snstate.shown(name) if name else cid, bpm))   # (said with the signs; sent in ASCII)
 
 
 def main():
