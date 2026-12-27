@@ -426,8 +426,16 @@ levels, where 0 is no bend.</td></tr>
 voice. <b class="k">SELECT</b>: the voice's own algorithm, feedback level, and oscillator sync.</td></tr>
 <tr><th>MONO</th><td>One voice: the last key pressed sounds, and overlapping notes are joined. With glide on PIT,
 this is the lead sound.</td></tr>
-<tr><th>POLY</th><td>Eight voices.</td></tr>
+<tr><th>POLY</th><td>Twelve voices.</td></tr>
 </table>
+<p><b>Twelve notes, shared.</b> The twelve voices are your playing's, the bass's, and the chords' together. While
+the accompaniment plays it has up to five of them, and when all twelve are sounding its notes come in at the
+expense of your oldest held note, never your lowest, until you hold seven; your own new notes then replace your
+own oldest. A note that has been let go and is still ringing is always the first to give way.</p>
+<p><b>When the FM-1 runs short of time.</b> Twelve voices with the accompaniment and all three effects can ask for
+more than the processor has. Before the sound can break up, one voice is given up, a ringing one first, and the
+number of voices allowed comes down to what was sounding, six at the least. It comes back a voice at a time, two
+seconds apart, once the load has eased. You hear one note end early where you would otherwise hear a click.</p>
 <p><b>The glissando.</b> With GLISS on, hold one key and press another: the notes of the harmony that lie between
 the two are run through, one after the other, and the key you pressed sounds at the end of the run and stays. The
 run uses the scale's notes or the chord's, whichever <b class="k k1">K1</b> on the harmony view is set to, so it is
@@ -651,7 +659,7 @@ accompaniment's page shows them on its last lines. Both are kept with the settin
 <h2><span class="n">11</span>The drums</h2>
 <div class="with-screen">
 <div>
-<p>The drums are a small synthesizer of their own beside the FM voices, and take none of the eight. There are
+<p>The drums are a small synthesizer of their own beside the FM voices, and take none of the twelve. There are
 eleven: KICK, SNARE, HAT, OPEN HAT, CLAP, LOW TOM, MID TOM, HIGH TOM, RIM, CLAVE, and COWBELL. The kick and toms are
 a sine with a falling pitch and a click; the snare is two tones and filtered noise; the hats are six square waves and
 noise, and the closed hat stops the open one; the clap is bursts of noise.</p>
@@ -695,6 +703,9 @@ to 15.</td></tr>
 <tr><th>BEND UP, BEND DOWN</th><td>How far pitch bend from a MIDI keyboard goes each way: 0 to 12 semitones.</td></tr>
 <tr><th>PRESSURE</th><td>OFF, or VIBRATO: leaning on a held key makes it waver.</td></tr>
 <tr><th>FOLLOW HOST</th><td>How far a host's beat is followed: OFF, BEAT, BAR, or PLAY. See below.</td></tr>
+<tr><th>DIM SCREEN</th><td>NEVER, or after 1, 5, or 15 minutes with nothing touched: the screen drops to a quarter
+of its light, and any key, button, knob, or MASTER brings it back. It starts at NEVER, so a screen on stage does
+not go dark by surprise.</td></tr>
 <tr><th>FACTORY SOUNDS</th><td>The place of the loaded sound, or all 128, as made: K1, then SEL. See chapter 6.</td></tr>
 <tr><th>RESET EVERYTHING</th><td>Turn K1 to YES, then press SEL. See below.</td></tr>
 <tr><th>FIRMWARE</th><td>The version installed.</td></tr>
@@ -755,11 +766,26 @@ that goes straight to each. <b class="k">SELECT</b> moves, <b class="k">SEL</b> 
 <tr><th>DRUMS</th><td>The drum synthesizer's eleven drums.</td></tr>
 <tr><th>SETTINGS</th><td>Bluetooth, levels, voices, the arp. <span class="via">GLO</span></td></tr>
 <tr><th>SEQUENCER</th><td>The step sequencer's patterns. <span class="via">SEQ twice</span></td></tr>
+<tr><th>OSCILLOSCOPE</th><td>The sound as a line, as M-VAVE's own firmware shows on its home screen.</td></tr>
 <tr><th>MELODY MAKER</th><td>Listed, and does not open: it is not built.</td></tr>
 </table>
 </div>
 <figure><img src="../img/home.png" alt="The home screen"><figcaption>HOME, from the harmony
 view.</figcaption></figure>
+</div>
+<div class="with-screen">
+<div>
+<h3>The oscilloscope</h3>
+<p>The sum of everything the FM-1 is sounding, before MASTER, drawn as a yellow line. The picture begins where the
+wave rises through the middle, so a held note stands still, and about two and a half turns of the lowest note you
+hold fill the width, so a low note and a high one are both a wave. The height fits the loudest point of each
+picture. The keys play as on the harmony view, the keyboard under the line still shows the harmony, and K1 to K3
+are the harmony view's. <b class="k">HOME</b> goes back.</p>
+<p><b>The volume.</b> Wherever you are, turning <b class="k">MASTER</b> shows its place for a moment, from 0 to
+100.</p>
+</div>
+<figure><img src="../img/scope.png" alt="The oscilloscope"><figcaption>The oscilloscope, with a chord
+held.</figcaption></figure>
 </div>
 </section>
 
@@ -876,6 +902,7 @@ algorithm, K2 feedback level, K3 oscillator sync</td></tr>
 <tr><th>BEND UP, DOWN</th><td>0 to 12 semitones</td></tr>
 <tr><th>PRESSURE</th><td>OFF, VIBRATO</td></tr>
 <tr><th>FOLLOW HOST</th><td>OFF, BEAT, BAR, PLAY</td></tr>
+<tr><th>DIM SCREEN</th><td>NEVER, 1, 5, 15 minutes</td></tr>
 <tr><th>FACTORY SOUNDS</th><td>NO, THIS SOUND, ALL SOUNDS; then SEL</td></tr>
 <tr><th>Last row</th><td>RESET EVERYTHING: K1 to YES, then SEL. Or HOME held at switch-on</td></tr>
 </table>
@@ -886,7 +913,7 @@ algorithm, K2 feedback level, K3 oscillator sync</td></tr>
 <!-- ------------------------------------------------------------------ -->
 <section class="chapter" id="notyet">
 <h2><span class="n">15</span>Not there yet</h2>
-<p>The home screen lists two places that do not open, and a few of the printed buttons are waiting for the thing
+<p>The home screen lists one place that does not open, and a few of the printed buttons are waiting for the thing
 they are printed for. This is what is missing, with the issue on GitHub where each is followed.</p>
 <table class="def">
 <tr><th>A beat from the ensemble</th><td>The FM-1 follows a host's beat and bar line, and today only the bridge can
@@ -936,6 +963,11 @@ the cable and that the FM-1 is switched on.</td></tr>
 <tr><th>A key makes no sound</th><td>In FILTER, keys outside the harmony are silent, and in STACK WHITE the black keys
 are. While the accompaniment plays, the lowest twelve keys choose the bottom note. In EDIT the labelled black keys
 choose sections, and on the drums page the keys play drums.</td></tr>
+<tr><th>A held note stops by itself</th><td>All twelve voices were sounding and another note came in, or the FM-1
+ran short of time and gave a voice up. Fewer effects, or fewer notes held under the accompaniment, leave more
+room.</td></tr>
+<tr><th>The screen has gone dim</th><td>DIM SCREEN in the settings is on. Touch anything to bring it back, or set it
+to NEVER.</td></tr>
 <tr><th>Only one note at a time</th><td>MONO is on: EDIT and the black key POLY, or VOICES in the settings.</td></tr>
 <tr><th>The rhythm sounds strange</th><td>Look beside the tempo on the harmony view. A polyrhythm or a bar length
 left on shows there; set them back with PLAY held and K3 (to 1/1) or SELECT (to STYLE'S OWN).</td></tr>

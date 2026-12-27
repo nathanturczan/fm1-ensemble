@@ -136,8 +136,8 @@ text in `docs/manual/manual.html`: the manual is the one place the controls are 
 
 ## The sound
 
-A DX7-compatible six-operator FM voice, eight notes at once (shared by your playing, the bass, and the chords when
-the accompaniment runs): saadet's FM6 (Kerem Kilic, Ellic Studio; MSFA's synthesis by Google, Pascal Gauthier, and
+A DX7-compatible six-operator FM voice, twelve notes at once (shared by your playing, the bass, and the chords when
+the accompaniment runs; a voice is given up before the processor runs out of time): saadet's FM6 (Kerem Kilic, Ellic Studio; MSFA's synthesis by Google, Pascal Gauthier, and
 Jean Pierre Cimalando), as RemoteFM1 packaged it for fm1-base. Sources, licences, and changes:
 `app/third_party/saadet-fm6/PROVENANCE.md`. The drums are a small synth of their own beside it
 (`app/drums.c`; docs/RESEARCH.md, "Drum synthesis"), and the filter over your part and the effects are the firmware's
