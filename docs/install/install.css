@@ -1,0 +1,53 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* The installer page's look: the manual's (docs/manual/manual.css) black, white, and greys, its condensed headings
+ * and its text face, on a screen. make.py puts this in place of the styles of fm1-base's web/installer.html. */
+:root {
+  --ink: #111; --mid: #6b6b6b; --rule: #cfcfcb; --wash: #f2f2ef; --bad: #9c1c10; --focus: #1f5fd1;
+  --cond: "Avenir Next Condensed", "DIN Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --text: Charter, "Iowan Old Style", Georgia, serif;
+  --mono: Menlo, "SF Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #fff; color: var(--ink); font: 17px/1.5 var(--text); }
+main { max-width: 560px; margin: 0 auto; padding: 56px 20px 0; }
+footer { max-width: 560px; margin: 0 auto; padding: 28px 20px 56px; }
+h1 { font: 600 34px/1.05 var(--cond); letter-spacing: 0.05em; text-transform: uppercase; margin: 0 0 22px;
+     padding-bottom: 12px; border-bottom: 3px solid var(--ink); }
+h2 { font: 600 19px/1.2 var(--cond); letter-spacing: 0.07em; text-transform: uppercase; margin: 44px 0 12px;
+     padding-top: 12px; border-top: 1px solid var(--rule); }
+p { margin: 0 0 14px; }
+a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+code { font: 0.84em var(--mono); }
+pre.cmd { font: 13px/1.55 var(--mono); color: var(--ink); background: var(--wash); margin: 0 0 14px; padding: 10px 12px;
+          white-space: pre-wrap; }
+button { font: 600 15px/1 var(--cond); letter-spacing: 0.09em; text-transform: uppercase; background: var(--ink);
+         color: #fff; border: 2px solid var(--ink); border-radius: 0; padding: 11px 20px; cursor: pointer; }
+button:disabled { background: #fff; color: var(--mid); border-color: var(--rule); cursor: default; }
+button.plain { background: #fff; color: var(--ink); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+#alert { color: var(--bad); font-weight: 600; margin: 0; }
+#alert:empty { display: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#status { margin-top: 14px; min-height: 1.5em; }
+.small { color: var(--mid); font-size: 14.5px; }
+progress { width: 100%; height: 6px; margin-top: 14px; accent-color: var(--ink); }
+pre { color: var(--mid); font: 12px/1.45 var(--mono); white-space: pre-wrap; margin-top: 14px; }
+#log { max-height: 15em; overflow-y: auto; overscroll-behavior: contain; padding: 8px 10px; border: 1px solid var(--rule); }
+#log:empty { display: none; }
+#portlist { list-style: none; padding: 0; }
+#portlist li { display: flex; gap: 10px; align-items: center; margin: 0 0 6px; }
+ol { margin: 0 0 14px; padding-left: 22px; }
+textarea { width: 100%; font: 12px/1.4 var(--mono); color: var(--ink); background: #fff; border: 1px solid var(--mid);
+           border-radius: 0; padding: 8px; }
+input[type=file] { font: 14px var(--text); color: var(--ink); max-width: 100%; }
+.opt { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 8px; }
+.opt input { margin-top: 6px; accent-color: var(--ink); }
+.backup { border-left: 3px solid var(--ink); padding: 2px 0 2px 12px; margin: 0 0 14px; }
+dialog { max-width: 470px; border: 2px solid var(--ink); border-radius: 0; padding: 24px; background: #fff; color: var(--ink); }
+dialog::backdrop { background: rgba(0, 0, 0, .5); }
+dialog h2 { margin: 0 0 12px; padding: 0; border: 0; }
+dialog .row { display: flex; gap: 12px; justify-content: flex-end; margin: 22px 0 0; }
+dl.facts { margin: 0 0 14px; display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; }
+dl.facts dt { font: 600 13px/1.7 var(--cond); letter-spacing: 0.08em; text-transform: uppercase; color: var(--mid); }
+dl.facts dd { margin: 0; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
