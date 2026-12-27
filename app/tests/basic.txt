@@ -1040,6 +1040,11 @@ expect accmove 1
 turn ALGO 1
 wait 100
 expect accmove 2
+# .. and WALK, the fourth: the walking bass's notes on the chosen line's rhythm (issue #49)
+turn ALGO 1
+wait 100
+expect accmove 3
+shot seq_walk.png
 turn ALGO 1
 wait 100
 expect accmove 0
@@ -1846,7 +1851,7 @@ wait 60
 expect mono 0
 turn SELECT 8
 wait 30
-expect setrow 8
+expect setrow 9
 shot settings.png
 tap GLO
 wait 60
@@ -2328,7 +2333,9 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
-expect setrow 8
+spin SELECT 1
+wait 40
+expect setrow 9
 expect resetarm 0
 spin K1 1
 wait 40
@@ -2379,7 +2386,9 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
-expect setrow 8
+spin SELECT 1
+wait 40
+expect setrow 9
 # SEL without YES: nothing
 tap SEL
 wait 100
@@ -2405,7 +2414,7 @@ expect page 0
 tap GLO
 wait 60
 expect resetarm 0
-expect setrow 8
+expect setrow 9
 expect octave 1
 expect ratio 6
 # YES and back to NO, then SEL: nothing
@@ -3689,7 +3698,7 @@ tap SEQ
 wait 60
 expect clkstarts 10
 expect styletaken 6
-expect bars 299
+expect bars 298
 tap PLAY
 wait 100
 expect accrun 1

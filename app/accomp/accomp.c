@@ -508,6 +508,16 @@ static int walk_hit(const acc_t *a, unsigned step)   /* the walk's rhythm on the
     return hit(r, step % s->steps % n);  /* (a bar longer than the style's goes on from the rhythm's start) */
 }
 
+/* The rhythm the walk's notes go on, on the bar's step: its own (walk_hit), or with ACC_MOVE_WALK the rhythm of the
+ * line chosen (a->walk_for), which then says when and how long while the walk says what. */
+static int walk_on(const acc_t *a, unsigned step)
+{
+    const acc_style_t *s = a->style;
+    if (!a->walk_for)
+        return walk_hit(a, step);
+    return row_hit(a->walk_for->rhythm, a->barno[0] * s->steps + step % s->steps, a->walk_f);
+}
+
 static int fold(int n, int lo, int hi)
 {
     while (n > hi)
@@ -559,7 +569,7 @@ static void walk_plan(acc_t *a, unsigned from, const acc_harmony_t *now, const a
     for (st = 0; st < bar; st++) {
         if (st >= from)
             a->walk[st] = 0xFF;
-        if (walk_hit(a, st))
+        if (walk_on(a, st))
             hs[n++] = (uint8_t)st;
     }
     for (i0 = 0; i0 < n && hs[i0] < from; i0++)
@@ -778,13 +788,21 @@ void acc_step_layers(acc_t *a, unsigned layers)
         if (h)
             note = fill_bass(a, fp, step, h, &now, target, &blen);
         a->walk_dirty = 1;               /* (a walk takes up again from where the figure leaves it) */
-    } else if (b && b->walk) {
+    } else if (b && (b->walk || a->move == ACC_MOVE_WALK)) {
+        /* the walk, on its own rhythm or (ACC_MOVE_WALK) on the rhythm of the line chosen */
+        const acc_bass_t *on = b->walk ? 0 : b;
+        f = !on || b == s->bass ? 1 : acc_fit(s, b->steps_per_beat);
+        if (on != a->walk_for || (on && f != a->walk_f) || a->move != a->move_was) {
+            a->walk_for = on;
+            a->walk_f = (uint8_t)f;
+            a->move_was = a->move;
+            a->walk_dirty = 1;
+        }
         if (step == 0 || a->walk_dirty) {
             walk_plan(a, step, &now, target);
             a->walk_dirty = 0;
         }
-        h = walk_hit(a, step);
-        f = 1;
+        h = walk_on(a, step);
         if (h && a->walk[step] != 0xFF)
             note = a->walk[step];
         else

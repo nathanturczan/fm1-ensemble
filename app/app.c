@@ -59,6 +59,7 @@ static char hs_room_rx[HS_NAME_MAX + 1u];
 static uint32_t hs_room_n;
 static volatile char hs_room[HS_NAME_MAX + 1u];    /* the ensemble's name; empty: none sent */
 static uint8_t hs_rx_from;                         /* where the message being read came in (plat_midi_in_from) */
+static uint32_t hs_deaf;                           /* harmony messages not listened to (the tests) */
 static volatile uint8_t hs_from;                   /* where the last good state came in: TO_USB, TO_BLE's, 0 TRS */
 static char rl_rx[RL_MAX][HS_NAME_MAX + 1u];
 static uint8_t rl_rx_n, rl_rx_c, rl_rx_count, rl_rx_sum, rl_rx_cur, rl_rx_open;
@@ -231,6 +232,7 @@ static const char *scale_class_name(uint32_t mask, uint32_t root)
 
 static void text_cat(char *d, const char *s);
 static void int_text(int32_t v, char *b);
+static void colours_make(void);
 
 /* ------------------------------------------------------------- settings --- */
 /* Tonalign's three choices: where the notes come from, what is done with a note, and whether held notes move */
@@ -263,7 +265,7 @@ typedef struct {
     uint8_t acc_bsound, acc_csound;      /* the bass's and the chords' sound, of all the sounds: a style change leaves
                                           * them (PRESET on the accompaniment's page) */
     uint8_t acc_boct;                    /* the bass's octave, 0..3 (PLAY held, K2): ACC_BASS_LO */
-    uint8_t acc_move;                    /* a contour bass's steps: ACC_MOVE_* (SEQ's page, ALGO) */
+    uint8_t acc_move;                    /* a contour bass's steps, or WALK for any line: ACC_MOVE_* (SEQ's page, ALGO) */
     uint8_t acc_dlevel;                  /* the drums' level beside the rest of the accompaniment, 0..125, 100 as made */
     uint8_t acc_ratio;                   /* the polyrhythm: POLY[] (PLAY held, K3); POLY_ONE: none */
     uint8_t acc_ptgt;                    /* .. and what it is over: PT_* (PLAY held, K4) */
@@ -275,6 +277,11 @@ typedef struct {
     uint8_t arp_mode;                    /* the arp's pattern: ARP_* (ARP held, K3) */
     uint8_t acc_change;                  /* when the accompaniment takes a new harmony: 0 on the next step (as it was
                                           * before this was a setting), else CH_* + 1 (the settings' CHANGE ON) */
+    uint8_t colour;                      /* how deep the note colours are drawn: 0 VIVID (also for what an earlier
+                                          * build kept), else CV_* + 1 (the harmony view's K4) */
+    uint8_t arp_gate;                    /* the arp's note, % of its step: 20..100 (ARP held, K4) */
+    uint8_t arp_swing;                   /* where a pair of the arp's steps has its second, %: 50..75 (ARP held, SELECT) */
+    uint8_t listen;                      /* which input the harmony is taken from: LS_* (the settings' LISTEN TO) */
 } settings_t;
 #define METER_LO 2u
 #define METER_HI 9u
@@ -286,6 +293,12 @@ enum { ARP_UP, ARP_DOWN, ARP_UPDOWN, ARP_UPDOWN_ENDS, ARP_RANDOM, ARP_PLAYED, AR
 enum { CH_NOW, CH_32ND, CH_STEP, CH_BEAT, CH_BAR, CH_N };
 #define CH_GUARD 1024u                   /* frames (23 ms): NOW and 32ND strike nothing this near a step either side */
 static settings_t set;
+enum { CV_NORMAL, CV_VIVID, CV_MORE, CV_MOST, CV_N };
+static uint32_t col_mode(void)           /* CV_*: VIVID until it is set */
+{
+    return set.colour >= 1u && set.colour <= CV_N ? set.colour - 1u : CV_VIVID;
+}
+enum { LS_ANY, LS_USB, LS_BLE, LS_TRS, LS_NONE, LS_N };
 static uint32_t chg_mode(void) { return set.acc_change ? (uint32_t)(set.acc_change - 1u) % CH_N : CH_STEP; }
 static uint8_t set_dirty;
 static uint32_t set_dirty_at;
@@ -809,8 +822,12 @@ static void arp_set(const uint8_t *notes, uint32_t n)   /* main loop: ascending 
     arp_cur = (uint8_t)w;
 }
 
+static uint32_t arp_off_in, arp_late_in; /* frames of audio until the note ends (0: at the next), and until a step
+                                          * the swing holds back is played (0: none waiting) */
+static uint32_t arp_gate_fr, arp_late_fr;   /* (the tests: the last note's length and the last hold, in frames) */
 static void arp_stop(void)
 {
+    arp_off_in = 0;
     if (arp_note >= 0) {
         if (!act_shared(arp_note, 0))
             voice_off(arp_note);
@@ -838,40 +855,82 @@ static int arp_ready(void)
 /* A tick of the beat clock. A step is a quarter (24 ticks) to a thirty-second (3), on the clock's own grid: with the
  * accompaniment running an arp begun in the middle of a bar waits for the next step of its rate. The rates are
  * straight ones whatever the style: against a style in triplets (SWING, twelve steps a bar) the arp's eighths and
- * sixteenths meet the accompaniment on the beats and run straight between them. The note lasts half its step. */
-static void arp_tick(uint32_t t, int acc_stepped)
+ * sixteenths meet the accompaniment on the beats and run straight between them.
+ * The gate (ARP held, K4) is how much of its step a note lasts: 20 to 100 %, 50 as made; at 100 it lasts until the
+ * next note. The swing (ARP held, SELECT) is where the second of each two steps falls between the first and the
+ * next first: 50 % straight, 67 a triplet, to 75. Both are counted in frames of audio from the step (arp_frames),
+ * a tick being too coarse for a thirty-second's. */
+static void arp_strike(uint32_t step_fr)
 {
-    uint32_t step = CLK_PPQ >> set.arp_rate, cur = arp_cur, len = arp_len[cur], total = len * set.arp_oct;
-    if (!arp_going || !len)
+    uint32_t cur = arp_cur, len = arp_len[cur], total = len * set.arp_oct;
+    arp_stop();
+    if (!len)
         return;
-    if (arp_note >= 0 && t % step == step / 2u)
-        arp_stop();
+    {
+        uint32_t mode = set.arp_mode, at,
+                 per = total < 2u ? 1u : mode == ARP_UPDOWN ? 2u * total - 2u : mode == ARP_UPDOWN_ENDS ? 2u * total : total;
+        arp_idx %= per;                  /* (the list may have grown or shrunk: it goes on from where it is) */
+        at = arp_place(mode, arp_idx, total);
+        arp_idx = (arp_idx + 1u) % per;
+        arp_last = at;
+        arp_note = arp_list[cur][at % len] + 12 * (int32_t)(at / len);
+        if (arp_note > 127)
+            arp_note = arp_list[cur][at % len];
+        arp_note += tr_now;              /* (the transpose, as for a key: issue #45) */
+        arp_at = (uint8_t)at;
+    }
+    arp_steps++;
+    if (arp_note < 0 || arp_note > 127) {    /* moved out of range: a rest */
+        arp_note = -1;
+        return;
+    }
+    voice_on(arp_note, 100);
+    plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)arp_note << 16 | 100u << 24, TO_USB | TO_BLE);
+    arp_gate_fr = set.arp_gate >= 100u ? 0u : step_fr * set.arp_gate / 100u;
+    arp_off_in = arp_gate_fr;
+}
+
+static uint32_t arp_step_fr;             /* the step's length in frames, as the tick that began it had it */
+static void arp_frames(uint32_t n)       /* a block of audio, before the clock's ticks in it */
+{
+    if (arp_off_in) {
+        if (arp_off_in > n)
+            arp_off_in -= n;
+        else
+            arp_stop();
+    }
+    if (arp_late_in) {
+        if (arp_late_in > n) {
+            arp_late_in -= n;
+        } else {
+            arp_late_in = 0;
+            if (arp_going)
+                arp_strike(arp_step_fr);
+        }
+    }
+}
+
+/* tick_fr: a tick's length in frames, by the clock the tick is of */
+static void arp_tick(uint32_t t, int acc_stepped, uint32_t tick_fr)
+{
+    uint32_t step = CLK_PPQ >> set.arp_rate;
+    if (!arp_going || !arp_len[arp_cur]) {
+        arp_late_in = 0;
+        return;
+    }
     if (t % step == 0) {
         if (acc_stepped)
             arp_on_step++;
         else if (acc_running)
             arp_off_step++;
-        arp_stop();
-        {
-            uint32_t mode = set.arp_mode, at,
-                     per = total < 2u ? 1u : mode == ARP_UPDOWN ? 2u * total - 2u : mode == ARP_UPDOWN_ENDS ? 2u * total : total;
-            arp_idx %= per;                  /* (the list may have grown or shrunk: it goes on from where it is) */
-            at = arp_place(mode, arp_idx, total);
-            arp_idx = (arp_idx + 1u) % per;
-            arp_last = at;
-            arp_note = arp_list[cur][at % len] + 12 * (int32_t)(at / len);
-            if (arp_note > 127)
-                arp_note = arp_list[cur][at % len];
-            arp_note += tr_now;              /* (the transpose, as for a key: issue #45) */
-            arp_at = (uint8_t)at;
+        arp_step_fr = step * tick_fr;
+        if (set.arp_swing > 50u && t / step % 2u) {   /* the second of two: held back */
+            arp_late_fr = arp_late_in = arp_step_fr * (set.arp_swing - 50u) / 50u;
+            if (arp_late_in)
+                return;
         }
-        arp_steps++;
-        if (arp_note < 0 || arp_note > 127) {    /* moved out of range: a rest */
-            arp_note = -1;
-            return;
-        }
-        voice_on(arp_note, 100);
-        plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)arp_note << 16 | 100u << 24, TO_USB | TO_BLE);
+        arp_late_in = 0;
+        arp_strike(arp_step_fr);
     }
 }
 
@@ -1053,7 +1112,7 @@ static int acc_ready(void)               /* audio interrupt */
     if (hs_bent)                         /* a scale with bent keys: an approach note outside it would be a plain
                                           * twelve-tone note among them, so the bass keeps to the scale and chord */
         acc.chroma = ACC_CHROMA_OFF;
-    acc.move = (uint8_t)(acc_move_want % 3u);
+    acc.move = (uint8_t)(acc_move_want % 4u);
     acc.bass_lo = (uint8_t)ACC_BASS_LO(boct);
     acc.bottom_bass = (int8_t)(12 * ((int32_t)boct - 1));   /* by a key: the key's own note at octave 1 (as the
                                                              * bass voices sound, an octave under the chord's bottom) */
@@ -1272,6 +1331,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
     rg_frames += n;
     rg_blk = n;
     beat_blk = n * bpm * CLK_PPQ;
+    arp_frames(n);
     beat_at += beat_blk;
     while (clk_advance(&clk, fb, bpm, &t)) {
         fb = 0;
@@ -1337,7 +1397,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         {
             int stepped = acc_tick(t, ACC_L_ALL & ~poly_layers());
             if (poly_layers() != ACC_L_ALL)
-                arp_tick(t, stepped);
+                arp_tick(t, stepped, CLK_FULL / (bpm * CLK_PPQ));
         }
         if (chg_mode() == CH_32ND && per > 1u && t % per == per / 2u && !(poly_layers() & ACC_L_CHORD))
             chg_take(bpm, per, bar);     /* half a step on, by the clock the chords go by */
@@ -1364,7 +1424,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
             continue;
         if (t % CLK_PPQ == 0)
             clk_beat_at = plat_ms();
-        arp_tick(t, acc_running && t % per == 0);
+        arp_tick(t, acc_running && t % per == 0, CLK_FULL / (bpm * CLK_PPQ) * poly.m / poly.n);
     }
     if (chg_mode() == CH_NOW)
         chg_take(bpm, per, bar);
@@ -1391,8 +1451,15 @@ static void midi_in(void)                /* audio interrupt */
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
         if (st == HS_STATUS) {
-            hs_rx_from = (uint8_t)plat_midi_in_from();
-            hs_cc(d1, d2);
+            /* LISTEN TO: the harmony from one input only (or none: the last one stays). Notes still play. */
+            uint32_t from = plat_midi_in_from(), ls = set.listen;
+            if (ls == LS_ANY || (ls == LS_USB && (from & TO_USB)) || (ls == LS_BLE && (from & TO_BLE))
+                || (ls == LS_TRS && !(from & (TO_USB | TO_BLE)))) {
+                hs_rx_from = (uint8_t)from;
+                hs_cc(d1, d2);
+            } else {
+                hs_deaf++;
+            }
         }
         else if ((st & 0xEFu) == 0x89u) {    /* channel 10: the drum synth, by General MIDI's notes */
             if ((st & 0xF0u) == 0x90u && d2 && dr_of_gm(d1) >= 0)
@@ -1506,6 +1573,10 @@ static void settings_defaults(void)
     set.arp_oct = 1;
     set.arp_mode = 0;
     set.acc_change = 0;
+    set.colour = 0;
+    set.arp_gate = 50;
+    set.arp_swing = 50;
+    set.listen = LS_ANY;
     set.transpose = 0;
     set.mono = 0;
     set.glide = 0;
@@ -1531,6 +1602,7 @@ static void settings_defaults(void)
 static void settings_apply(void)         /* main loop: the settings as they are, given to the synth and the accompaniment */
 {
     uint32_t i;
+    colours_make();
     if (set.sound >= NSOUND)
         set.sound = 0;
     sound_load(set.sound);               /* (the shaping and the filter start afresh with it) */
@@ -1608,14 +1680,25 @@ void app_init(void)
         set.arp_mode = 0;
         set_dirty = 1;
     }
-    /* .. and before the accompaniment's CHANGE ON: the next step, as it was */
+    /* .. and before the accompaniment's CHANGE ON, or before what came after it (the colours' depth, the arp's
+     * gate and swing, LISTEN TO): what the record does not reach is as at a first start (CHANGE ON the next step,
+     * as it was) */
     if (n >= (int)__builtin_offsetof(settings_t, acc_change) && n < (int)sizeof set && set.magic == SET_MAGIC) {
+        for (i = (uint32_t)n; i < sizeof set; i++)
+            ((uint8_t *)&set)[i] = 0;
         n = (int)sizeof set;
-        set.acc_change = 0;
         set_dirty = 1;
     }
     if (set.acc_change > CH_N)
         set.acc_change = 0;
+    if (set.colour > CV_N)
+        set.colour = 0;
+    if (set.arp_gate < 20u || set.arp_gate > 100u)
+        set.arp_gate = 50;
+    if (set.arp_swing < 50u || set.arp_swing > 75u)
+        set.arp_swing = 50;
+    if (set.listen >= LS_N)
+        set.listen = LS_ANY;
     if (set.transpose < -TRANSPOSE_MAX || set.transpose > TRANSPOSE_MAX)
         set.transpose = 0;
     if (set.arp_mode >= ARP_NMODE)
@@ -1628,7 +1711,7 @@ void app_init(void)
         || set.octave < -2 || set.octave > 2 || set.source >= SRC_N || set.fix >= FIX_N || set.interrupt > 1u
         || set.ble_off > 1u || set.chord_name > 1u || set.arp_rate > 3u || set.arp_oct < 1u || set.arp_oct > 3u || set.mono > 1u || set.glide > 99u
         || set.acc_style >= ACC_NSTYLES || set.acc_pat >= ACC_NCHORD_PATS || set.acc_level > 127u
-        || set.acc_bass >= ACC_NBASSES || set.acc_chroma > 3u || set.acc_boct >= ACC_NBOCT || set.acc_move > 2u
+        || set.acc_bass >= ACC_NBASSES || set.acc_chroma > 3u || set.acc_boct >= ACC_NBOCT || set.acc_move > 3u
         || set.acc_dlevel > 125u || set.acc_ratio >= NPOLY || set.acc_ptgt >= PT_N)
         settings_defaults();
     bank_have = plat_store_load(OBJ_BANK_A, bank, 2048) == 2048 && plat_store_load(OBJ_BANK_B, bank + 2048, 2048) == 2048;
@@ -1689,6 +1772,10 @@ static struct {
     uint32_t keys, btn;
     int8_t key_orig[NKEYS];              /* the note each held key sent in (before mapping): its note off */
     uint32_t rec_t;
+    uint32_t home_t;                     /* HOME went down then */
+    uint8_t home_dn;                     /* .. and is down still, its hold not yet acted */
+    uint32_t low_at;                     /* LOW BATTERY was last said then */
+    uint8_t low;                         /* the battery is at its lowest level, on the cell */
     uint32_t seq;                        /* the harmonic state drawn */
     uint32_t arp_seq, arp_map;           /* the harmony and mapping the arp's notes were taken in */
     uint32_t arp_keys, arp_keys_set;     /* the keys in the arp (held, or latched), and the ones its list was made of */
@@ -1851,16 +1938,47 @@ static void chord_name_text(char *t)     /* the chord's name as the host sent it
 }
 
 /* Scale Navigator's root colours, C to B, as the Dashboard draws its network and navigator: the only colour on the
- * screen, so colour always means a pitch class. The Dashboard has no fixed table: getNodeColorArray
- * (scale-navigator-dashboard, src/components/Workspace/Visualization/ScaleGraph3D/colors.js) reads a palette that
- * a random search in OKLCH makes afresh each time the app starts, so its colours drift a little from launch to
- * launch (only F is pinned). These are the median of each channel over 200 runs of that search, 2026-12-26.
- * (harmony-core's rootColors.js main_color, used here before, is a muted set the Dashboard no longer draws.) */
-static const uint16_t PC_COLOR[12] = {
-    RGB(253, 107, 121), RGB(4, 217, 161), RGB(225, 149, 255), RGB(246, 236, 4),
-    RGB(31, 119, 224), RGB(238, 122, 60), RGB(4, 220, 222), RGB(255, 137, 203),
-    RGB(120, 248, 4), RGB(139, 123, 250), RGB(254, 176, 3), RGB(3, 167, 213),
+ * screen, so colour always means a pitch class. These are the Dashboard's own twelve: its palette is a search in
+ * OKLCH (scale-navigator-dashboard, src/components/Workspace/Visualization/ScaleGraph3D/colors.js) that is seeded
+ * now (dashboard#487, seed 13), so it comes out the same each time. */
+static const uint8_t PC_RGB[12][3] = {
+    {255, 107, 125}, {0, 216, 159}, {221, 136, 255}, {248, 235, 5}, {28, 118, 221}, {238, 122, 60},
+    {4, 228, 229}, {255, 126, 202}, {129, 252, 7}, {134, 117, 249}, {254, 174, 3}, {5, 172, 217},
 };
+/* .. as they are drawn (colours_make). The FM-1's panel shows mid-tones lighter than a phone or a laptop does, and
+ * the twelve look washed out on it beside the Dashboard. So each colour can be deepened: its brightest channel
+ * stays as it is and the other two are taken down a power curve, max * (v / max) ^ g, which keeps the hue and the
+ * peak and adds saturation. g by the setting: NORMAL 1 (the Dashboard's values), VIVID 1.35, MORE VIVID 1.7, MOST
+ * VIVID 2.1. Greys and white are not these colours and are not touched. */
+static uint16_t PC_COLOR[12];
+static const char *const CV_NAME[CV_N] = {"NORMAL", "VIVID", "MORE VIVID", "MOST VIVID"};
+/* x ^ g at x = 0, 1/16 .. 1, in 4096ths, for g = 1.35, 1.7, 2.1 (read with a straight line between two) */
+static const uint16_t CV_CURVE[CV_N - 1][17] = {
+    {0, 97, 247, 427, 630, 852, 1090, 1342, 1607, 1884, 2172, 2470, 2778, 3095, 3420, 3754, 4096},
+    {0, 37, 119, 238, 388, 567, 773, 1005, 1261, 1540, 1842, 2166, 2512, 2878, 3264, 3670, 4096},
+    {0, 12, 52, 122, 223, 356, 522, 722, 955, 1224, 1527, 1865, 2239, 2648, 3094, 3577, 4096},
+};
+static uint8_t colours_for = 0xFF;       /* the setting PC_COLOR was made for */
+static void colours_make(void)           /* the twelve, once when the setting changes */
+{
+    uint32_t m = col_mode(), i, c;
+    if (m == colours_for)
+        return;
+    colours_for = (uint8_t)m;
+    for (i = 0; i < 12u; i++) {
+        uint32_t v[3], top = 0;
+        for (c = 0; c < 3u; c++) {
+            v[c] = PC_RGB[i][c];
+            top = v[c] > top ? v[c] : top;
+        }
+        for (c = 0; m && top && c < 3u; c++) {
+            uint32_t x = v[c] * 4096u / top, k = x >> 8, f = x & 255u;
+            uint32_t y = k >= 16u ? 4096u : (CV_CURVE[m - 1u][k] * (256u - f) + CV_CURVE[m - 1u][k + 1u] * f) / 256u;
+            v[c] = (top * y + 2048u) / 4096u;
+        }
+        PC_COLOR[i] = RGB(v[0], v[1], v[2]);
+    }
+}
 
 /* What is written on a fill of some colour: black or white, whichever stands out more, by the fill's luminance as
  * the screen shows it (RGB565; the channels squared stand for the screen's gamma, and 108 of 255 is where black
@@ -2294,7 +2412,7 @@ static void step_setting(uint8_t *v, int32_t e, uint32_t n, const char *what, co
 }
 
 static const char *const ACC_CHROMA_NAME[4] = {"STYLE'S OWN", "OFF", "LIGHT", "FULL"};
-static const char *const ACC_MOVE_NAME[3] = {"MIXED", "CHORD", "SCALE"};
+static const char *const ACC_MOVE_NAME[4] = {"MIXED", "CHORD", "SCALE", "WALK"};
 static const char *const ACC_PART_NAME[3] = {"BASS SOUND", "CHORD SOUND", "DRUM LEVEL"};
 static const char *const POLY_NAME[NPOLY] = {"1/2", "2/3", "3/4", "4/5", "7/8", "1/1", "8/7", "5/4", "4/3", "3/2", "5/3",
                                              "7/4", "2/1"};
@@ -2363,7 +2481,7 @@ static int acc_chroma_used(uint32_t style)
     uint32_t i;
     if (!b)
         return 0;
-    if (b->walk)
+    if (b->walk || set.acc_move == ACC_MOVE_WALK)
         return 1;
     for (i = 0; b->roles && !b->contour && i < b->nroles; i++)
         if (b->roles[i].role == ACC_APPROACH)
@@ -2422,9 +2540,10 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"LFO", "LFO", PG_LFO},
     {"FILTER", "FX", PG_FILTER},         /* (FX for now: the printed word is the effects', issue #30) */
 };
-enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_ARP_MODE, ST_CHANGE, ST_RESET, ST_N };
+enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_ARP_MODE, ST_CHANGE, ST_LISTEN, ST_RESET, ST_N };
 static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "ARP RATE", "ARP OCTAVES",
-                                         "ARP PATTERN", "CHANGE ON", "RESET EVERYTHING"};
+                                         "ARP PATTERN", "CHANGE ON", "LISTEN TO", "RESET EVERYTHING"};
+static const char *const LS_NAME[LS_N] = {"ANY", "USB", "BLUETOOTH", "TRS", "NONE"};
 static const char *const CH_NAME[CH_N] = {"NOW", "32ND", "STEP", "BEAT", "BAR"};
 static const char *const BOCT_NAME[ACC_NBOCT] = {"LOW", "MIDDLE", "HIGH", "HIGHEST"};   /* the bass's octave, as drawn and said */
 static const char *const ARP_RATE_NAME[4] = {"1/4", "1/8", "1/16", "1/32"};
@@ -2490,7 +2609,7 @@ static void drum_edit(uint32_t what, int32_t e)   /* the drums' page: K1 to K4 a
     app_say(t, v);
 }
 
-static void setup_text(uint32_t row, char *t)   /* 8 bytes: a setting's value as shown */
+static void setup_text(uint32_t row, char *t)   /* 16 bytes: a setting's value as shown (the longest: UP DOWN ENDS) */
 {
     t[0] = 0;
     if (row == ST_BLE)
@@ -2509,6 +2628,8 @@ static void setup_text(uint32_t row, char *t)   /* 8 bytes: a setting's value as
         text_cat(t, ARP_MODE_NAME[set.arp_mode % ARP_NMODE]);
     else if (row == ST_CHANGE)
         text_cat(t, CH_NAME[chg_mode()]);
+    else if (row == ST_LISTEN)
+        text_cat(t, LS_NAME[set.listen % LS_N]);
     else
         text_cat(t, ui.reset_arm ? "YES" : "NO");
 }
@@ -2542,9 +2663,29 @@ static void reset_everything(void)
     app_say("RESET", "EVERYTHING");
 }
 
+/* HOME: the harmony view; from there, the home screen (and back) */
+static void home_go(void)
+{
+    ui.page = ui.page == PG_HOME ? PG_MENU : PG_HOME;
+    if (ui.page == PG_MENU) {
+        ui.menu = 0;
+        app_say("HOME", MENU[0].name);
+    }
+    ui.redraw = 1;
+}
+
+/* The battery as the platform gives it: 0 to 3 bars on the cell, 4 with a host powering it, -1 not read yet. Its
+ * lowest level, 0, is all the warning the platform offers: the stock firmware's first threshold (the reading under
+ * 531 of the converter's count; no voltage is given). */
+static int8_t batt_fake = -2;            /* (the tests: a level in place of the platform's) */
+static int batt_now(void)
+{
+    return batt_fake > -2 ? batt_fake : plat_battery();
+}
+
 static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
 {
-    char t[8];
+    char t[16];
     if (row == ST_RESET) {               /* armed only: SEL does it (nothing is changed or kept by the turn) */
         ui.reset_arm = (uint8_t)(e > 0);
         ui.redraw = 1;
@@ -2575,6 +2716,8 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
         set.arp_mode = (uint8_t)clamp((int32_t)set.arp_mode + (e > 0 ? 1 : -1), 0, (int32_t)ARP_NMODE - 1);
     } else if (row == ST_CHANGE) {
         set.acc_change = (uint8_t)(clamp((int32_t)chg_mode() + (e > 0 ? 1 : -1), 0, (int32_t)CH_N - 1) + 1);
+    } else if (row == ST_LISTEN) {
+        set.listen = (uint8_t)clamp((int32_t)set.listen + (e > 0 ? 1 : -1), 0, (int32_t)LS_N - 1);
     }
     changed();
     setup_text(row, t);
@@ -2595,6 +2738,7 @@ static void input(void)
         if (btn >> B_HOME & 1u) {
             ui.boot_home = 1;
             ui.boot_at = plat_ms();
+            ui.home_dn = 0;              /* (it was down before the start: not a press of HOME) */
             btn &= ~(1u << B_HOME);
         } else if (plat_ms() - ui.boot_t0 >= 300u) {
             ui.boot_home = 2;
@@ -2798,12 +2942,11 @@ static void input(void)
             ui.page = ui.page == pg ? PG_HOME : pg;
         } else if (k == B_FX) {              /* FX: the filter's page (the effects' button, until there are effects) */
             ui.page = ui.page == PG_FILTER ? PG_HOME : PG_FILTER;
-        } else if (k == B_HOME) {            /* HOME: the harmony view; from there, the home screen (and back) */
-            ui.page = ui.page == PG_HOME ? PG_MENU : PG_HOME;
-            if (ui.page == PG_MENU) {
-                ui.menu = 0;
-                app_say("HOME", MENU[0].name);
-            }
+        } else if (k == B_HOME && FM1B_BLE) {    /* acts when let go: held a second, it is Bluetooth's switch */
+            ui.home_t = plat_ms();
+            ui.home_dn = 1;
+        } else if (k == B_HOME) {
+            home_go();
         } else if (k == B_GLO && ui.page == PG_EDIT) {   /* GLO in EDIT: the section the black key GLO also chooses */
             ui.sect = SC_GLO;
             ui.row = 0;
@@ -2861,6 +3004,29 @@ static void input(void)
             app_say("ARP", st == 2u ? "LATCH" : ONOFF[arp_on]);
         }
     }
+    if (ui.home_dn) {                        /* HOME let go: what HOME does; held a second: Bluetooth off or on */
+        if (!(btn >> B_HOME & 1u)) {
+            ui.home_dn = 0;
+            home_go();
+        } else if (plat_ms() - ui.home_t >= 1000u) {
+            ui.home_dn = 0;
+            set.ble_off = (uint8_t)!set.ble_off;
+            changed();
+            plat_ble_enable(!set.ble_off);
+            app_say("BLUETOOTH", set.ble_off ? "OFF" : "ON");
+        }
+    }
+    {                                        /* the battery at its lowest level with no host powering it: said once
+                                              * as it gets there, and again each minute; the header shows it too */
+        int low = batt_now() == 0;
+        if (low && (!ui.low || plat_ms() - ui.low_at >= 60000u)) {
+            ui.low_at = plat_ms();
+            app_say("LOW BATTERY", "");
+        }
+        if (low != ui.low)
+            ui.redraw = 1;
+        ui.low = (uint8_t)low;
+    }
     if (FM1B_BLE && ui.rec_t) {              /* REC held a second: Bluetooth off or on */
         if (!(btn >> B_REC & 1u)) {
             ui.rec_t = 0;
@@ -2889,6 +3055,19 @@ static void input(void)
             }
             transpose_text(t);
             app_say("TRANSPOSE", t);
+        } else if (ui.arp_held && (k == EN_K4 || k == EN_SELECT)) {   /* ARP held: K4 its gate, SELECT its swing */
+            char t[8];
+            ui.arp_used = 1;
+            if (k == EN_K4) {
+                set.arp_gate = (uint8_t)clamp((int32_t)set.arp_gate + clamp(e, -4, 4) * 5, 20, 100);
+                int_text(set.arp_gate, t);
+                app_say("ARP GATE", t);
+            } else {
+                set.arp_swing = (uint8_t)clamp((int32_t)set.arp_swing + clamp(e, -4, 4), 50, 75);
+                int_text(set.arp_swing, t);
+                app_say("ARP SWING", t);
+            }
+            changed();
         } else if (ui.arp_held && k >= EN_K1 && k <= EN_K3) {   /* ARP held: K1 its rate, K2 its range, K3 its pattern */
             ui.arp_used = 1;
             if (k == EN_K1) {
@@ -2973,10 +3152,13 @@ static void input(void)
             changed();
             app_say("CHROMATIC", ACC_CHROMA_NAME[set.acc_chroma]);
         } else if (ui.page == PG_STYLES && k == EN_ALGO) {   /* ALGO there: what a contour bass's step is */
-            set.acc_move = (uint8_t)((set.acc_move + (e > 0 ? 1u : 2u)) % 3u);
+            set.acc_move = (uint8_t)((set.acc_move + (e > 0 ? 1u : 3u)) % 4u);
             acc_move_want = set.acc_move;
             changed();
-            app_say("BASS MOVES BY", ACC_MOVE_NAME[set.acc_move]);
+            if (set.acc_move == ACC_MOVE_WALK)   /* (any line: its rhythm, the walking bass's notes) */
+                app_say("BASS NOTES", "WALK");
+            else
+                app_say("BASS MOVES BY", ACC_MOVE_NAME[set.acc_move]);
         } else if (ui.page == PG_STYLES && k == EN_K4) {   /* K4: the part PRESET sets the sound of */
             ui.acc_part = (uint8_t)((ui.acc_part + (e > 0 ? 1u : 2u)) % 3u);
             ui.redraw = 1;
@@ -3054,8 +3236,12 @@ static void input(void)
             map_seq++;
         } else if (k == EN_K3) {             /* K3: held notes move with the harmony, or stay */
             step_setting(&set.interrupt, e, 2, "INTERRUPT", ONOFF);
-        } else if (k == EN_K4) {             /* K4: nothing on the harmony view (it chose between the chord's name
-                                              * and its notes; both are always shown now) */
+        } else if (k == EN_K4 && ui.page == PG_HOME) {   /* K4 on the harmony view: how deep the note colours are */
+            set.colour = (uint8_t)(clamp((int32_t)col_mode() + (e > 0 ? 1 : -1), 0, CV_N - 1) + 1);
+            colours_make();
+            changed();
+            app_say("COLOUR", CV_NAME[col_mode()]);
+        } else if (k == EN_K4) {             /* (K4 elsewhere: nothing) */
         } else if (k == EN_PRESET || (k == EN_SELECT && ui.page == PG_SOUNDS)) {   /* PRESET: the sound (and SELECT
                                                                                     * in the list of them) */
             char name[11];
@@ -3301,7 +3487,9 @@ static void draw(void)
         }
         cv_text(200, 3, &FONT_XS, !hs_alive ? "SOLO" : ui.lost ? "LOST" : hs_from & TO_USB ? "USB" : hs_from & TO_BLE ? "BLE" : "TRS",
                 hs_alive && !ui.lost ? C_WHITE : C_DIM);
-        if (acc_want)
+        if (ui.low && (plat_ms() >> 9 & 1u))     /* (in turn with what else is shown there) */
+            cv_text(176, 17, &FONT_XS, "LOW BATT", C_HI);
+        else if (acc_want)
             cv_text(200, 17, &FONT_XS, "PLAY", C_WHITE);
         else if (arp_on)
             cv_text(200, 17, &FONT_XS, ui.arp_latch ? "LATCH" : "ARP", C_WHITE);
@@ -3346,8 +3534,8 @@ static void draw(void)
             cv_text(84, 48, &FONT_XS, t, C_DIM);
         }
         cv_text(132, 48, &FONT_XS, "ALGO", C_DIM);   /* a contour bass (the DROP lines): what a step up or down is */
-        cv_text(164, 48, &FONT_XS, "DROP", C_GRAY);
-        cv_text(198, 48, &FONT_XS, ACC_MOVE_NAME[set.acc_move % 3u], C_WHITE);
+        cv_text(164, 48, &FONT_XS, set.acc_move == ACC_MOVE_WALK ? "BASS" : "DROP", C_GRAY);   /* (WALK: any line's) */
+        cv_text(198, 48, &FONT_XS, ACC_MOVE_NAME[set.acc_move % 4u], C_WHITE);
         /* K4 chooses among the bass's sound, the chords' sound, and the drums' level; PRESET sets the one marked */
         acc_sound_name(0, name);
         cv_text(10, 60, &FONT_XS, ui.acc_part == 0u ? ">" : " ", C_WHITE);
@@ -3461,11 +3649,15 @@ static void draw(void)
         cv_text(10, 117, &FONT_XS, "kept with the settings   HOME back", C_GRAY);
     } else if (ui.page == PG_SETUP) {    /* the settings without a page of their own: SELECT the row, K1 its value */
         uint32_t r;
-        char v[8];
-        for (r = 0; r < ST_N; r++) {
-            int32_t y = 1 + (int32_t)r * 11; /* (nine rows above the firmware's line) */
+        char v[16];
+        /* eight rows above the firmware's line, of the ten: the list moves so that the row chosen is among them,
+         * and a mark at the right shows which part of it is in view */
+        const uint32_t top = ui.setrow < 8u ? 0u : ui.setrow - 7u;
+        cv_rect(237, 3 + (int32_t)(top * 96u / ST_N), 2, (int32_t)(8u * 96u / ST_N), C_LINE);
+        for (r = top; r < ST_N && r < top + 8u; r++) {
+            int32_t y = 2 + (int32_t)(r - top) * 12;
             if (r == ui.setrow)
-                cv_rect(4, y + 1, 232, 11, C_WHITE);
+                cv_rect(4, y + 1, 232, 12, C_WHITE);
             cv_text(10, y, &FONT_XS, ST_NAME[r], r == ui.setrow ? C_BLACK : C_GRAY);
             setup_text(r, v);
             cv_text(150, y, &FONT_XS, v, r == ui.setrow ? C_BLACK : C_WHITE);
@@ -3751,9 +3943,9 @@ static void draw(void)
         cv_text(184, 58, &FONT_XS, "INT", set.interrupt ? C_WHITE : C_DIM);
     }
     {                                    /* the battery: three bars, or a dot when a host powers it */
-        int b = plat_battery();
+        int b = batt_now();
         for (i = 0; i < 3u && b >= 0; i++)
-            cv_rect(216 + (int32_t)i * 7, 60, 5, 9, b >= 4 || (int)i < b ? C_GRAY : C_LINE);
+            cv_rect(216 + (int32_t)i * 7, 60, 5, 9, b >= 4 || (int)i < b ? C_GRAY : b == 0 && i == 0u ? C_HI : C_LINE);
     }
     cv_blit(0, 168);
 }
@@ -3821,7 +4013,7 @@ void app_frame(void)
             else if (ui.page == PG_DRUMS)
                 text_cat(s, dr_name(ui.drum));
             else if (ui.page == PG_SETUP) {
-                char v[8];
+                char v[16];
                 text_cat(s, ST_NAME[ui.setrow]);
                 text_cat(s, " ");
                 setup_text(ui.setrow, v);
@@ -4226,6 +4418,30 @@ int app_expect(const char *what, int *got)
         *got = ui.arp_latch;
     else if (!strcmp(what, "transpose"))
         *got = set.transpose;
+    else if (!strcmp(what, "colour"))    /* the note colours' depth: CV_* */
+        *got = (int)col_mode();
+    else if (!strncmp(what, "pccolour", 8))   /* pccolour0..11: a note colour as drawn (RGB565) */
+        *got = (int)PC_COLOR[(uint32_t)atoi(what + 8) % 12u];
+    else if (!strcmp(what, "arpgate"))
+        *got = (int)set.arp_gate;
+    else if (!strcmp(what, "arpswing"))
+        *got = (int)set.arp_swing;
+    else if (!strcmp(what, "arpgatems"))      /* the last arp note's length, ms (0: until the next) */
+        *got = (int)(arp_gate_fr * 1000u / 44100u);
+    else if (!strcmp(what, "arplatems"))      /* how long the last second-of-two step was held back, ms */
+        *got = (int)(arp_late_fr * 1000u / 44100u);
+    else if (!strcmp(what, "listen"))    /* LISTEN TO: LS_* */
+        *got = (int)set.listen;
+    else if (!strcmp(what, "hsdeaf")) {  /* harmony messages not listened to since the last asking */
+        *got = (int)hs_deaf;
+        hs_deaf = 0;
+    } else if (!strncmp(what, "battfake", 8)) {   /* battfake0..4: the battery's level from here on (answers it) */
+        batt_fake = (int8_t)atoi(what + 8);
+        *got = batt_fake;
+    } else if (!strcmp(what, "lowbatt"))
+        *got = ui.low;
+    else if (!strcmp(what, "bleoff"))
+        *got = set.ble_off;
     else if (!strcmp(what, "change"))    /* CHANGE ON: CH_* */
         *got = (int)chg_mode();
     else if (!strcmp(what, "chgsince"))  /* milliseconds since the chords' last step */

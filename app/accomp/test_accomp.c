@@ -1842,6 +1842,114 @@ int main(void)
 #undef CHORD_ONS
     }
 
+    /* ACC_MOVE_WALK (issue #49): the walking bass chooses the notes of any other line, whose rhythm says when.
+     * Every line of the list that is not the walk itself, in the first style it fits. */
+    {
+        unsigned bk, k, tested = 0;
+        for (bk = 2; bk < ACC_NBASSES; bk++) {
+            const acc_bass_t *bl = &ACC_BASSES[bk];
+            static uint8_t on_w[512], on_m[512];
+            unsigned steps, st, pass, extra = 0, missing = 0, nw = 0, hits = 0, q, n;
+            int bad = 0, unresolved = 0, firsts = 0, first_wrong = 0;
+            if (bl->walk || !bl->rhythm)
+                continue;
+            for (k = 0; k < ACC_NSTYLES && !acc_fit(&ACC_STYLES[k], bl->steps_per_beat); k++)
+                ;
+            if (k >= ACC_NSTYLES)
+                continue;
+            tested++;
+            steps = ACC_STYLES[k].steps * 8u;
+            steps = steps > 512u ? 512u : steps;
+            /* (a) one harmony, the setting off: on the line's own steps, and every note in the scale or the chord */
+            for (pass = 0; pass < 2u; pass++) {
+                acc_init(&a, &ACC_STYLES[k], emit, 0);
+                acc_seed(&a, 5 + bk);
+                a.bass = bl;
+                a.chroma = ACC_CHROMA_OFF;
+                a.move = pass ? ACC_MOVE_MIXED : ACC_MOVE_WALK;
+                acc_set_harmony(&a, &C_MAJ, 0);
+                for (st = 0; st < steps; st++) {
+                    int was, j;
+                    nlog = 0;
+                    was = 0;
+                    acc_step_layers(&a, ACC_L_BASS);
+                    for (j = 0; j < nlog; j++)
+                        if (log_[j].part == ACC_PART_BASS && log_[j].on) {
+                            was = 1;
+                            if (!pass) {
+                                bad += !((C_DIATONIC | 0x091u) >> (log_[j].note % 12) & 1u);
+                                if (st % ACC_STYLES[k].steps == 0) {
+                                    firsts++;
+                                    first_wrong += log_[j].note % 12 != 0;
+                                }
+                            }
+                        }
+                    (pass ? on_m : on_w)[st] = (uint8_t)was;
+                }
+                acc_stop(&a);
+            }
+            n = (unsigned)strlen(bl->rhythm);
+            for (q = 0; q < n; q++)
+                hits += bl->rhythm[q] != '0';
+            for (st = 0; st < steps; st++) {
+                nw += on_w[st];
+                missing += on_m[st] && !on_w[st];
+                /* (a hit of the rhythm: a step of its grid, its place in the row not a rest) */
+                {
+                    const unsigned f = (unsigned)acc_fit(&ACC_STYLES[k], bl->steps_per_beat);
+                    extra += on_w[st] && (st % f || bl->rhythm[st / f % n] == '0');
+                }
+            }
+            CHECK(bl->name, nw > 0, 1);
+            CHECK("walk on a line: only on the line's hits", (int)extra, 0);
+            CHECK("walk on a line: wherever the line itself sounds", (int)missing, 0);
+            CHECK("walk on a line: in the scale or the chord with the setting off", bad, 0);
+            CHECK("walk on a line: a bar's first step, when it sounds, is the bottom note", first_wrong, 0);
+            (void)hits;
+            (void)firsts;
+            /* (b) the setting full, the harmony changing every bar, each announced a bar ahead: a note outside the harmony of its moment
+             * has a note of the harmony within a tone of it among the next two (the approach arrives) */
+            {
+                static int nt[2048];
+                static uint16_t in[2048];
+                int m = 0, j, i2;
+                acc_init(&a, &ACC_STYLES[k], emit, 0);
+                acc_seed(&a, 11 + bk);
+                a.bass = bl;
+                a.chroma = ACC_CHROMA_FULL;
+                a.move = ACC_MOVE_WALK;
+                a.change = ACC_CHANGE_BAR;
+                acc_set_harmony(&a, &C_MAJ, &F_MAJ);
+                for (st = 0; st < steps; st++) {
+                    const unsigned bar = st / ACC_STYLES[k].steps;
+                    if (st % ACC_STYLES[k].steps == ACC_STYLES[k].steps - 1u)   /* (taken at the bar line) */
+                        acc_set_harmony(&a, bar % 2u ? &C_MAJ : &F_MAJ, bar % 2u ? &F_MAJ : &C_MAJ);
+                    nlog = 0;
+                    acc_step_layers(&a, ACC_L_BASS);
+                    for (j = 0; j < nlog; j++)
+                        if (log_[j].part == ACC_PART_BASS && log_[j].on && m < 2048) {
+                            nt[m] = log_[j].note;
+                            in[m++] = (uint16_t)(a.now.scale | a.now.chord);
+                        }
+                }
+                acc_stop(&a);
+                CHECK("walk on a line: nothing left sounding", bal_[ACC_PART_BASS], 0);
+                for (j = 0; j + 2 < m; j++) {
+                    int ok = 0;
+                    if (in[j] >> (nt[j] % 12) & 1u)
+                        continue;
+                    for (i2 = j + 1; i2 <= j + 2; i2++) {
+                        int d = nt[i2] - nt[j];
+                        ok |= (in[i2] >> (nt[i2] % 12) & 1u) && d >= -2 && d <= 2;
+                    }
+                    unresolved += !ok;
+                }
+                CHECK("walk on a line: an approach note arrives", unresolved, 0);
+            }
+        }
+        CHECK("walk on a line: lines tried", tested >= 20u, 1);
+    }
+
     printf(fails ? "accomp: %d check(s) failed\n" : "accomp: all checks passed\n", fails);
     return fails != 0;
 }

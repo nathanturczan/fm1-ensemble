@@ -1,0 +1,378 @@
+# What came with CHANGE ON's build: the note colours and their depth, the arp's gate and swing, LISTEN TO, HOME held
+# for Bluetooth, and the low battery warning. From a first start of its own (./test.sh).
+wait 700
+listen
+wait 40
+# the note colours: the Dashboard's twelve (dashboard#487), drawn VIVID at a first start: the brightest channel of
+# each as it is, the other two down a curve (C: 255,107,125 becomes 255,79,97). K4 on the harmony view sets it.
+expect colour 1
+expect pccolour0 64108
+expect pccolour4 2811
+turn K4 -1
+wait 40
+said COLOUR NORMAL
+expect colour 0
+expect pccolour0 64335
+expect pccolour1 1747
+expect pccolour11 1403
+turn K4 -1
+wait 40
+expect colour 0
+turn K4 1
+wait 40
+turn K4 1
+wait 40
+said COLOUR MORE VIVID
+expect pccolour0 63945
+turn K4 1
+wait 40
+turn K4 1
+wait 40
+said COLOUR MOST VIVID
+expect colour 3
+expect pccolour0 63815
+expect pccolour3 65248
+# .. kept with the settings
+tap SAVE
+wait 200
+reboot
+wait 700
+listen
+expect colour 3
+expect pccolour0 63815
+turn K4 -1
+wait 40
+turn K4 -1
+wait 40
+expect colour 1
+# K4 is the colours' on the harmony view only
+tap GLO
+wait 60
+turn K4 1
+wait 40
+expect colour 1
+tap HOME
+wait 60
+expect page 0
+# the arp's gate: ARP held, K4. As made a note lasts half its step (sixteenths at 120: 125 ms, so 62)
+expect arpgate 50
+expect arpswing 50
+key 0 down
+key 2 down
+wait 30
+tap ARP
+wait 300
+expect arp 1
+expect arpgatems 62
+expect arplatems 0
+press ARP
+wait 30
+turn K4 2
+wait 40
+said ARP GATE 60
+turn K4 -8
+wait 40
+turn K4 -8
+wait 40
+said ARP GATE 20
+expect arpgate 20
+release ARP
+wait 300
+expect arp 1
+expect arpgatems 24
+# .. a note is over a fifth of the way into its step, and the next begins on the step
+expect arpnote -1
+press ARP
+wait 30
+turn K4 4
+wait 40
+turn K4 4
+wait 40
+turn K4 4
+wait 40
+turn K4 4
+wait 40
+turn K4 4
+wait 40
+expect arpgate 100
+said ARP GATE 100
+release ARP
+wait 300
+# .. at 100 each lasts until the next (no length of its own)
+expect arpgatems 0
+expect arpnote 53
+wait 60
+expect arpnote 55
+wait 60
+expect arpnote 55
+# the swing: ARP held, SELECT. 67 puts the second of each two sixteenths two thirds of the way: 42 ms late
+press ARP
+wait 30
+turn SELECT 4
+wait 40
+turn SELECT 4
+wait 40
+turn SELECT 4
+wait 40
+turn SELECT 4
+wait 40
+turn SELECT 1
+wait 40
+said ARP SWING 67
+expect arpswing 67
+release ARP
+wait 400
+expect arplatems 42
+expect arp 1
+expect arpsteps 52
+wait 1000
+expect arpsteps 60
+press ARP
+wait 30
+turn SELECT 4
+wait 40
+turn SELECT 4
+wait 40
+turn SELECT 4
+wait 40
+expect arpswing 75
+turn SELECT -4
+wait 40
+turn SELECT -4
+wait 40
+turn SELECT -4
+wait 40
+turn SELECT -4
+wait 40
+turn SELECT -4
+wait 40
+turn SELECT -4
+wait 40
+turn SELECT -4
+wait 40
+expect arpswing 50
+turn K4 -4
+wait 40
+turn K4 -4
+wait 40
+turn K4 -2
+wait 40
+expect arpgate 50
+release ARP
+wait 100
+key 0 up
+key 2 up
+tap ARP
+wait 50
+tap ARP
+wait 50
+expect arp 0
+expect arpnote -1
+expect note -1
+# LISTEN TO: the harmony from any input as made
+expect listen 0
+midi TRS BF 66 55
+midi TRS BF 67 15
+midi TRS BF 68 07
+midi TRS BF 69 04
+midi TRS BF 6A 11
+midi TRS BF 6B 07
+midi TRS BF 6C 09
+midi TRS BF 6D 30
+midi TRS BF 6E 6C
+wait 60
+expect scale 2773
+expect hsdeaf 0
+# .. USB: a harmony from the TRS jack is not taken, one from USB is; a note from the jack still plays
+tap GLO
+wait 60
+spin SELECT 4
+wait 40
+spin SELECT 4
+wait 40
+expect setrow 8
+spin K1 1
+wait 40
+said LISTEN TO USB
+expect listen 1
+tap HOME
+wait 60
+midi TRS BF 66 35
+midi TRS BF 67 0D
+midi TRS BF 68 05
+midi TRS BF 69 21
+midi TRS BF 6A 04
+midi TRS BF 6B 05
+midi TRS BF 6C 09
+midi TRS BF 6D 30
+midi TRS BF 6E 24
+wait 60
+expect scale 2773
+expect hsdeaf 9
+midi TRS 90 3C 64
+wait 30
+expect note 60
+midi TRS 80 3C 00
+wait 30
+expect note -1
+midi BF 66 35
+midi BF 67 0D
+midi BF 68 05
+midi BF 69 21
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 24
+wait 60
+expect scale 1717
+# .. TRS: the other way round
+tap GLO
+wait 60
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+said LISTEN TO TRS
+expect listen 3
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 60
+expect scale 1717
+expect hsdeaf 9
+midi TRS BF 66 55
+midi TRS BF 67 15
+midi TRS BF 68 07
+midi TRS BF 69 04
+midi TRS BF 6A 11
+midi TRS BF 6B 07
+midi TRS BF 6C 09
+midi TRS BF 6D 30
+midi TRS BF 6E 6C
+wait 60
+expect scale 2773
+# .. BLUETOOTH: neither of those
+spin K1 -1
+wait 40
+said LISTEN TO BLUETOOTH
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+midi TRS BF 66 35
+midi TRS BF 67 15
+midi TRS BF 68 00
+midi TRS BF 69 11
+midi TRS BF 6A 01
+midi TRS BF 6B 00
+midi TRS BF 6C 09
+midi TRS BF 6D 30
+midi TRS BF 6E 09
+wait 60
+expect scale 2773
+expect hsdeaf 18
+# .. NONE: the last harmony stays
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+said LISTEN TO NONE
+expect listen 4
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 60
+expect scale 2773
+expect hsdeaf 9
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+expect listen 0
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 60
+expect scale 2741
+tap HOME
+wait 60
+# HOME held a second: Bluetooth off, and on again; the page stays. A short press is HOME as it was.
+expect page 0
+expect bleoff 0
+press HOME
+wait 900
+expect bleoff 0
+wait 200
+said BLUETOOTH OFF
+expect bleoff 1
+expect page 0
+release HOME
+wait 60
+expect page 0
+press HOME
+wait 1100
+said BLUETOOTH ON
+release HOME
+wait 60
+expect bleoff 0
+expect page 0
+tap HOME
+wait 60
+expect page 6
+tap HOME
+wait 60
+expect page 0
+# the battery at its lowest level, on the cell: LOW BATTERY said, and again a minute on; the keys play as ever
+expect lowbatt 0
+expect battfake1 1
+wait 100
+expect lowbatt 0
+expect battfake0 0
+wait 100
+said LOW BATTERY
+expect lowbatt 1
+key 7 down
+wait 50
+expect note 60
+key 7 up
+wait 50
+shot lowbatt.png
+wait 58000
+expect note -1
+wait 2500
+said LOW BATTERY
+# .. a host powering it: no warning
+expect battfake4 4
+wait 100
+expect lowbatt 0
+expect battfake-2 -2
+wait 100
+expect lowbatt 0

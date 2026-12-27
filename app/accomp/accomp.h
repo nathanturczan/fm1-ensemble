@@ -36,7 +36,7 @@ enum { ACC_CHANGE_STEP, ACC_CHANGE_BEAT, ACC_CHANGE_BAR };      /* when a new ha
                                                                  * step, beat, or bar (sooner: acc_take_harmony) */
 enum { ACC_PART_BASS, ACC_PART_CHORD, ACC_PART_DRUM };          /* (a drum's note is the sound its row names) */
 enum { ACC_L_BASS = 1, ACC_L_CHORD = 2, ACC_L_DRUM = 4, ACC_L_ALL = 7 };   /* the layers (acc_step_layers) */
-enum { ACC_MOVE_MIXED, ACC_MOVE_CHORD, ACC_MOVE_SCALE };          /* what a contour's step up or down is (below) */
+enum { ACC_MOVE_MIXED, ACC_MOVE_CHORD, ACC_MOVE_SCALE, ACC_MOVE_WALK };          /* what a contour's step up or down is (below) */
 enum { ACC_BOTTOM_NONE, ACC_BOTTOM_TONE, ACC_BOTTOM_PC };       /* the chosen bottom note: none; the n-th chord tone
                                                                  * above the root; a pitch class outside the chord */
 
@@ -173,6 +173,9 @@ typedef struct {
     uint32_t rng;                            /* acc_seed */
     uint8_t walk[ACC_MAX_STEPS];             /* the walking line planned for this bar, a note a step; 0xFF none */
     uint8_t walk_dirty;                      /* the plan is to be made again from this step on */
+    const acc_bass_t *walk_for;              /* the line whose rhythm the plan was made on (null: the walk's own) */
+    uint8_t walk_f;                          /* .. and the style's steps to a step of it */
+    uint8_t move_was;                        /* a->move when the plan was made */
     int16_t walk_next;                       /* the note the bar's last approach was aimed at, or -1 */
     int16_t bass_note;                       /* sounding bass note, or -1 */
     int16_t last_bass;                       /* the last bass note sounded, or -1 */
@@ -290,6 +293,10 @@ int acc_voice_from(const acc_harmony_t *h, int bottom, uint8_t *out, int max);
  * and move (ACC_MOVE_*) choose between the chord's tones and the scale's steps. last < 0: the bottom note. */
 int acc_contour_note(const acc_harmony_t *h, int c, int last, int base, int move, int on_beat);
 
+/* With a->move ACC_MOVE_WALK the walking bass below chooses the notes of whichever line is chosen, written or
+ * contour: that line's rhythm says when a note falls and its length how long it lasts; its roles or shape are not
+ * read. A bar's first hit is the bottom note when it falls on the bar's first step.
+ * (issue #49) */
 /* The walking bass (acc_bass_t.walk): a line worked out as it goes, by the method of Ed Friedland's "Building
  * Walking Bass Lines" (the method only; none of the book's examples is here). Targets first: the bar's first note
  * is the bottom note, a strong beat in the middle of a bar of four or more beats is another chord tone, and the
