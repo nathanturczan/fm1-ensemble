@@ -118,8 +118,7 @@ the piece's scales and chords, quarter tones and all.</p>
 <h3>Without the cable</h3>
 <pre>python3 tools/room_bridge.py --ble</pre>
 <p>With <code>--ble</code> the bridge also finds every FM-1 in Bluetooth range and feeds it in the same way. The
-FM-1's Bluetooth must be on (the settings page, or <b class="k">REC</b> held for a second while the accompaniment is
-stopped) and not connected to another computer or phone. The FM-1 does not appear in the computer's list of Bluetooth
+FM-1's Bluetooth must be on (the settings page, or <b class="k">HOME</b> held for a second) and not connected to another computer or phone. The FM-1 does not appear in the computer's list of Bluetooth
 devices, and it does not need to: the bridge connects to it directly.</p>
 <h3>Choosing an ensemble from the FM-1</h3>
 <p><b class="k">SEL</b> lists the ensembles that anyone may join, the ones Ensemble Jammer's lobby lists. The page
@@ -141,7 +140,8 @@ the Dashboard's branch <code>fm1-bluetooth</code> and is not in the App Store's 
 <p>The FM-1 takes the harmony from whichever sender it heard last, and only one thing can hold its Bluetooth. A
 phone and a bridge sending together overwrite each other every few seconds, so stop one before starting the other:
 quit the bridge, or turn the app's FM-1 control off. Anything else that sends the message as MIDI on channel 16 can
-lead in the same way (the project's <code>docs/PROTOCOL.md</code>).</p>
+lead in the same way (the project's <code>docs/PROTOCOL.md</code>). When two senders must both stay on, LISTEN TO
+on the settings page makes the FM-1 follow one input alone: USB, Bluetooth, or the MIDI jack.</p>
 <h3>What the corner of the screen says</h3>
 
 <table class="def">
@@ -150,6 +150,9 @@ lead in the same way (the project's <code>docs/PROTOCOL.md</code>).</p>
 <tr><th>TRS</th><td>It is arriving at the MIDI jack.</td></tr>
 <tr><th>LOST</th><td>Nothing has arrived for 15 seconds. The FM-1 keeps the last scale, chord, and tempo it heard.</td></tr>
 <tr><th>SOLO</th><td>Nothing has arrived since it was switched on. It plays in C diatonic.</td></tr>
+<tr><th>LOW BATT</th><td>The battery is at its lowest level and nothing is powering the FM-1 over USB. It flashes
+under the other word, LOW BATTERY is shown when it begins and once a minute after, and the first of the three
+battery bars at the bottom right turns pink. Everything goes on playing.</td></tr>
 </table>
 </section>
 
@@ -184,11 +187,18 @@ scale or chord, counted from middle C.
 black keys are silent.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td><b>Interrupt.</b> With INT lit, a note you are holding moves when the harmony changes
 under it. With it dim, a held note stays where it is until you let go.</td></tr>
-<tr><th><b class="k k4">K4</b></th><td>Nothing on this view.</td></tr>
+<tr><th><b class="k k4">K4</b></th><td><b>Colour.</b> How deep the note colours are drawn: NORMAL, VIVID, MORE VIVID,
+or MOST VIVID. The colours change as you turn it.</td></tr>
 </table>
+<p>The note colours are the twelve the Dashboard draws. The FM-1's screen shows them lighter than a phone or a
+laptop does, so the FM-1 can deepen them: each step keeps a colour's hue and its brightest part and takes the rest
+down, which makes it more saturated. It starts at VIVID, and NORMAL is the Dashboard's values as they are. Whites and
+greys stay as they are.</p>
 </div>
 <div class="stack">
 <figure><img src="../img/harmony.png" alt="The harmony view while following an ensemble"><figcaption>Following an ensemble in A<span class="acc">♭</span> diatonic. D<span class="acc">♭</span> is held, and sounds itself.</figcaption></figure>
+<figure><img src="../img/harmony_normal.png" alt="The same view with the note colours at NORMAL"><figcaption>The same
+with K4 at NORMAL: the first picture is VIVID.</figcaption></figure>
 <figure><img src="../img/harmony_solo.png" alt="The harmony view with no host"><figcaption>SOLO: no host yet, so C
 diatonic.</figcaption></figure>
 <figure><img src="../img/harmony_name.png" alt="The chord G13♭9 over an octatonic scale"><figcaption>G13<span class="acc">♭</span>9 over an
@@ -356,7 +366,10 @@ screen.</figcaption></figure>
 the notes go on after you let the keys go, they move with the harmony, and a key pressed when none is held starts a
 new set. Press it a third time to turn it off. With <b class="k">ARP</b> held, <b class="k k1">K1</b> is the rate,
 from 1/4 to 1/32, <b class="k k2">K2</b> the range, one to three octaves, and <b class="k k3">K3</b> the pattern;
-all three are also on the settings page.</p>
+those three are also on the settings page. <b class="k k4">K4</b> is the gate, how much of its step a note lasts,
+from 20 to 100 percent: 50 to begin with, and at 100 each note lasts until the next. <b class="k">SELECT</b> is the
+swing, from 50 to 75 percent: it is where the second of every two steps falls between the first and the next
+first, so 50 is straight and 67 is a triplet feel.</p>
 <table class="def">
 <tr><th>UP</th><td>From the lowest note to the highest, octave after octave, and round again.</td></tr>
 <tr><th>DOWN</th><td>From the highest to the lowest.</td></tr>
@@ -380,7 +393,8 @@ accompaniment's steps and they keep one beat.</p>
 such as the root, the fifth, or a step up, and the notes are worked out from the harmony at the moment they sound.
 When the host changes the chord, the accompaniment takes it up on its next step, a sixteenth away in most styles: a
 chord that is being held is struck again as the new chord, and a bass note the new harmony does not have moves to
-its bottom note.</p>
+its bottom note. CHANGE ON, on the settings page, makes that sooner or later: at once, half a step on, the next
+step, the next beat, or the next bar.</p>
 <p>The bass and the chords have FM sounds of their own, SOLID BASS and TINE EP to begin with, and your own sound
 stays as it is. PLAY's green light flashes on the beat, and for longer on beat 1.</p>
 <h3>The bottom note</h3>
@@ -413,10 +427,12 @@ walking bass worked out afresh every bar. Then a bank: ROOT, ROOT BEATS, ROOT FI
 UNDER, TUMBAO, ONE DROP, BOOGIE, BOOGIE SHUFFLE, WALTZ ROOT 5, and FIVE ROUND. Last come twenty DROP lines, DROP 1
 to DROP 20, four bars each. A quick turn moves three at a time, and the list stops at its ends.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td><b>How chromatic the bass may be:</b> STYLE'S OWN, OFF, LIGHT, or FULL. With it off,
-the bass never leaves the scale and the chord. It acts on WALK, on SWING's and TANGO's own lines, and on a fill-in's
-run; with any other bass line the page shows it dim with a dash.</td></tr>
+the bass never leaves the scale and the chord. It acts on WALK, on SWING's and TANGO's own lines, on any line while
+ALGO is at WALK, and on a fill-in's run; with any other bass line the page shows it dim with a dash.</td></tr>
 <tr><th>ALGO</th><td><b>What a DROP line's step is:</b> MIXED (a chord tone on a beat, a scale step between beats),
-CHORD, or SCALE.</td></tr>
+CHORD, or SCALE. The fourth value, <b>WALK</b>, is for any bass line: the line chosen with K2 keeps its rhythm and
+the length of its notes, and the walking bass chooses the notes, with its approach notes into each bar as K3
+allows.</td></tr>
 <tr><th><b class="k k4">K4</b></th><td><b>What PRESET sets on this page:</b> the bass's sound, the chords' sound, or the
 drums' level. The arrow on the page marks which.</td></tr>
 <tr><th>PRESET</th><td><b>That part's sound</b>, from all the sounds, or the level of the drums beside the bass and
@@ -550,9 +566,21 @@ chooses the row and <b class="k k1">K1</b> changes its value.</p>
 <tr><th>ARP RATE</th><td>1/4, 1/8, 1/16, or 1/32.</td></tr>
 <tr><th>ARP OCTAVES</th><td>1 to 3.</td></tr>
 <tr><th>ARP PATTERN</th><td>UP, DOWN, UP DOWN, UP DOWN ENDS, RANDOM, or AS PLAYED.</td></tr>
+<tr><th>CHANGE ON</th><td>When the accompaniment takes a new harmony: NOW, 32ND, STEP, BEAT, or BAR. See below.</td></tr>
+<tr><th>LISTEN TO</th><td>Where the harmony is taken from: ANY, USB, BLUETOOTH, TRS, or NONE. See below.</td></tr>
 <tr><th>RESET EVERYTHING</th><td>Turn K1 to YES, then press SEL. See below.</td></tr>
 <tr><th>FIRMWARE</th><td>The version installed.</td></tr>
 </table>
+<p>The page shows eight rows at a time and moves with SELECT; the mark at its right edge shows where you are in the
+list.</p>
+<p><b>CHANGE ON</b> starts at STEP: a new harmony is taken on the accompaniment's next step. BEAT and BAR wait for
+the next beat or bar line. 32ND takes it half a step after the step it arrived in, and NOW in the moment it arrives.
+In every case a held chord is struck again as the new chord and the bass moves. So that nothing is struck twice in a
+row, NOW and 32ND leave a part alone when one of its own steps is less than 23 milliseconds away on either side:
+that step plays the new harmony instead. Your own keys and the arpeggiator always change at once.</p>
+<p><b>LISTEN TO</b> starts at ANY, which follows whichever sender was heard last. USB, BLUETOOTH, and TRS take the
+harmony from that input alone, and NONE keeps the harmony the FM-1 already has. Notes arriving at the other inputs
+still play.</p>
 <p>Settings keep themselves three seconds after the last change, and <b class="k">SAVE</b> keeps them at once; its
 light is on while something is waiting to be kept. They come back when the FM-1 is switched on. A sound you have
 shaped is not among them.</p>
@@ -615,7 +643,8 @@ view.</figcaption></figure>
 <tr><th>SEQ</th><td>Accompaniment's page</td></tr>
 <tr><th>PLAY</th><td>Accompaniment on and off</td></tr>
 <tr><th>REC</th><td>Fill-in, while it plays</td></tr>
-<tr><th>REC held 1 s</th><td>Bluetooth off or on, while stopped</td></tr>
+<tr><th>HOME held 1 s</th><td>Bluetooth off or on</td></tr>
+<tr><th>REC held 1 s</th><td>The same, while stopped</td></tr>
 <tr><th>OCT− OCT+</th><td>Octave, two either way</td></tr>
 <tr><th>OCT held, ALGO</th><td>Transpose, 12 either way</td></tr>
 <tr><th>OCT− with OCT+</th><td>Octave and transpose to 0</td></tr>
@@ -632,13 +661,15 @@ view.</figcaption></figure>
 <tr><th>K1</th><td>SCALE or CHORD</td></tr>
 <tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, STACK WHITE</td></tr>
 <tr><th>K3</th><td>Interrupt: held notes follow the harmony</td></tr>
-<tr><th>K4</th><td>Nothing</td></tr>
+<tr><th>K4</th><td>Colour: NORMAL to MOST VIVID</td></tr>
 </table>
 <h4>ARP held</h4>
 <table class="ref">
 <tr><th>K1</th><td>Rate, 1/4 to 1/32</td></tr>
 <tr><th>K2</th><td>Range, 1 to 3 octaves</td></tr>
 <tr><th>K3</th><td>Pattern: UP to AS PLAYED</td></tr>
+<tr><th>K4</th><td>Gate, 20 to 100 %</td></tr>
+<tr><th>SELECT</th><td>Swing, 50 to 75 %</td></tr>
 </table>
 </div>
 <div>
@@ -660,7 +691,7 @@ view.</figcaption></figure>
 <tr><th>K3</th><td>Chromatic: own, OFF, LIGHT, FULL</td></tr>
 <tr><th>K4</th><td>PRESET sets: bass sound, chord sound, drum level</td></tr>
 <tr><th>PRESET</th><td>That sound or level</td></tr>
-<tr><th>ALGO</th><td>DROP step: MIXED, CHORD, SCALE</td></tr>
+<tr><th>ALGO</th><td>DROP step: MIXED, CHORD, SCALE; or WALK, any line</td></tr>
 <tr><th>Lowest 12 keys</th><td>The bottom note, while it plays</td></tr>
 </table>
 <h4>Sound design pages</h4>
@@ -682,6 +713,8 @@ decay</td></tr>
 <h4>Settings (GLO)</h4>
 <table class="ref">
 <tr><th>SELECT, K1</th><td>The row; its value</td></tr>
+<tr><th>CHANGE ON</th><td>NOW, 32ND, STEP, BEAT, BAR</td></tr>
+<tr><th>LISTEN TO</th><td>ANY, USB, BLUETOOTH, TRS, NONE</td></tr>
 <tr><th>Last row</th><td>RESET EVERYTHING: K1 to YES, then SEL. Or HOME held at switch-on</td></tr>
 </table>
 </div>
@@ -709,8 +742,6 @@ instruments are plain. <span class="via">#40</span></td></tr>
 <tr><th>Filters for the accompaniment</th><td>The filter is over your own part only. <span class="via">#37</span></td></tr>
 <tr><th>The phone, for everyone</th><td>The iPhone app leads FM-1s on a branch of the Dashboard, not in the App
 Store's version; Android has no such control. <span class="via">#9</span></td></tr>
-<tr><th>Choosing what to listen to</th><td>The FM-1 follows whichever sender it heard last, and nothing on it says
-who that is or lets you choose. <span class="via">#41</span></td></tr>
 </table>
 </section>
 
@@ -729,7 +760,10 @@ hold the FM-1's Bluetooth at a time: to use the bridge (started with <code>--ble
 control off first, and to use the phone, quit the bridge. It is normal for the FM-1 to be missing from a computer's
 or a phone's Bluetooth settings.</td></tr>
 <tr><th>The harmony jumps back and forth</th><td>Two senders are leading at once, a phone and a bridge for example.
-Stop one of them.</td></tr>
+Stop one of them, or set LISTEN TO in the settings to the input you want.</td></tr>
+<tr><th>The harmony never changes, and the corner says LOST</th><td>LISTEN TO may be set to an input nothing is
+arriving at, or to NONE. Set it back to ANY.</td></tr>
+<tr><th>The colours look pale, or too strong</th><td>Turn K4 on the harmony view.</td></tr>
 <tr><th>The installer does not find the FM-1</th><td>Stop the bridge first: it holds the USB connection. Then check
 the cable and that the FM-1 is switched on.</td></tr>
 <tr><th>A key makes no sound</th><td>In FILTER, keys outside the harmony are silent, and in STACK WHITE the black keys
@@ -761,8 +795,7 @@ MPL-2.0 and Apache-2.0; sources and changes are in <code>app/third_party/saadet-
 <tr><th>Tonalign</th><td>The mapping of keys onto a scale or chord, and the keyboard at the bottom of the screen,
 are ported from Tonalign, Scale Navigator's plugin.</td></tr>
 <tr><th>Scale Navigator</th><td>The scale network, the polygons of the scale classes, the root colours, and the mark
-on the cover. The colours are the Dashboard's, taken as the middle of 200 runs of its palette search, because the
-Dashboard's own differ a little from one launch to the next.</td></tr>
+on the cover. The colours are the Dashboard's own twelve.</td></tr>
 <tr><th>The accompaniment</th><td>The engine began in a companion project of the author's. The walking bass follows the
 method of Ed Friedland's <i>Building Walking Bass Lines</i>; nothing from the book is reproduced. The styles and
 fills are written from common practice.</td></tr>

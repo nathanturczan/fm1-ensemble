@@ -69,8 +69,8 @@ App Store's version yet. The app must stay in front with the screen on, and it d
 
 **Anything that sends the message.** It is MIDI on channel 16: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-One leader at a time: two senders overwrite each other every few seconds, and choosing on the FM-1 what it listens
-to is [#41](https://github.com/nathanturczan/fm1-ensemble/issues/41). The corner of the screen says how the harmony
+One leader at a time: two senders overwrite each other every few seconds. LISTEN TO, on the settings page, takes
+the harmony from USB, Bluetooth, or the TRS jack alone, or from none. The corner of the screen says how the harmony
 is arriving (USB, BLE, or TRS), LOST when nothing has arrived for 15 seconds, and SOLO when nothing has since
 switch-on (it then plays in C diatonic).
 
@@ -141,9 +141,9 @@ Jean Pierre Cimalando), as RemoteFM1 packaged it for fm1-base. Sources, licences
 (`app/filter.c`). No DX7 voices of Yamaha's are in this repository.
 
 The screen is greys and white; the only colour is Scale Navigator's root colours and the four knobs'. The root
-colours are the Dashboard's, as the median of 200 runs of its palette search, since the Dashboard's own differ a
-little from one launch to the next
-([scale-navigator-dashboard#487](https://github.com/nathanturczan/scale-navigator-dashboard/issues/487)). The scale is
+colours are the Dashboard's own twelve
+([scale-navigator-dashboard#487](https://github.com/nathanturczan/scale-navigator-dashboard/issues/487)), and K4 on
+the harmony view deepens them for the FM-1's screen. The scale is
 its polygon (the shape of its class, in its root's colour), each note of the chord is in its own colour, and notes
 are spelled by the scale, with real flat and sharp signs: in the names a host sends too, which travel as plain
 letters (`Bb m7b5`) and are drawn as B♭ m7♭5 (`app/names.h` has the rule).
