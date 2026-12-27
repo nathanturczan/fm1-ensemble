@@ -1839,7 +1839,7 @@ wait 60
 expect mono 0
 turn SELECT 8
 wait 30
-expect setrow 5
+expect setrow 6
 shot settings.png
 tap GLO
 wait 60
@@ -2302,3 +2302,143 @@ expect acc 0
 where
 wait 100
 unsaid . BPM
+# ----------------------------------------------------------------- RESET EVERYTHING
+# the settings' last row. One touch does nothing: SEL there without YES, K1 to YES and then SELECT moved away, or
+# the page left, all leave everything as it was. K1 to YES and then SEL: every setting as at the first start
+expect page 0
+tap GLO
+wait 60
+expect page 9
+spin SELECT 4
+wait 40
+spin SELECT 2
+wait 40
+expect setrow 6
+expect resetarm 0
+spin K1 1
+wait 40
+expect resetarm 1
+listen
+tap SEL
+wait 100
+said RESET EVERYTHING
+expect page 0
+expect octave 0
+expect style 0
+expect ratio 5
+expect meter 0
+expect source 0
+expect fix 0
+expect mono 0
+expect bleoff 0
+expect acc 0
+expect arp 0
+expect dirty 0
+# things changed: the octave, the style, a polyrhythm, the arp on, the accompaniment playing
+tap OCT+
+wait 60
+tap SEQ
+wait 60
+spin SELECT 1
+wait 60
+tap SEQ
+wait 60
+press PLAY
+wait 300
+spin K3 1
+wait 60
+release PLAY
+wait 60
+tap ARP
+wait 60
+tap PLAY
+wait 300
+expect octave 1
+expect style 1
+expect ratio 6
+expect arp 1
+expect acc 1
+tap GLO
+wait 60
+spin SELECT 4
+wait 40
+spin SELECT 2
+wait 40
+expect setrow 6
+# SEL without YES: nothing
+tap SEL
+wait 100
+expect page 9
+expect octave 1
+expect style 1
+expect acc 1
+# YES, then SELECT away: no longer armed
+spin K1 1
+wait 40
+expect resetarm 1
+spin SELECT -1
+wait 40
+expect resetarm 0
+spin SELECT 1
+wait 40
+# YES, then the page left: no longer armed, and nothing changed
+spin K1 1
+wait 40
+tap HOME
+wait 60
+expect page 0
+tap GLO
+wait 60
+expect resetarm 0
+expect setrow 6
+expect octave 1
+expect ratio 6
+# YES and back to NO, then SEL: nothing
+spin K1 1
+wait 40
+spin K1 -1
+wait 40
+expect resetarm 0
+tap SEL
+wait 100
+expect style 1
+# YES, then SEL: everything, the accompaniment and the arp stopped, the harmony view, kept at once
+spin K1 1
+wait 40
+tap SEL
+wait 100
+expect page 0
+expect octave 0
+expect style 0
+expect ratio 5
+expect acc 0
+expect arp 0
+expect dirty 0
+expect setrow 0
+reboot
+wait 2500
+expect octave 0
+expect style 0
+# HOME held while switching on, for a second: the same. Let go sooner: nothing, and HOME is not HOME meanwhile
+tap OCT+
+wait 3500
+expect octave 1
+expect dirty 0
+press HOME
+reboot
+wait 400
+release HOME
+wait 2200
+expect octave 1
+expect page 0
+press HOME
+reboot
+wait 700
+expect octave 1
+wait 500
+expect octave 0
+expect page 0
+release HOME
+wait 100
+expect page 0
+expect dirty 0

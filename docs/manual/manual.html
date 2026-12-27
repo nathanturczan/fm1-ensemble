@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scale Navigator Ensemble: manual</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+
+<section class="cover">
+  <img class="cover-mark" src="../img/mark.svg" alt="The Scale Navigator mark">
+  <h1><span>Scale Navigator</span> <span class="lilac">Ensemble</span></h1>
+  <p class="cover-sub">Firmware for the M-VAVE FM-1</p>
+  <p class="cover-what">Manual</p>
+  <p class="cover-foot">Describes the firmware on the branch <code>parts</code>, 26 December 2026.<br>
+  github.com/nathanturczan/fm1-ensemble</p>
+</section>
+
+<nav class="toc">
+  <h2 class="plain">Contents</h2>
+  <ol>
+    <li><a href="#what">What it is</a><span class="pg" data-for="what"></span></li>
+    <li><a href="#panel">The panel</a><span class="pg" data-for="panel"></span></li>
+    <li><a href="#install">Installing it</a><span class="pg" data-for="install"></span></li>
+    <li><a href="#follow">Following an ensemble</a><span class="pg" data-for="follow"></span></li>
+    <li><a href="#harmony">The harmony view</a><span class="pg" data-for="harmony"></span></li>
+    <li><a href="#sounds">Sounds</a><span class="pg" data-for="sounds"></span></li>
+    <li><a href="#design">Sound design</a><span class="pg" data-for="design"></span></li>
+    <li><a href="#arp">The arpeggiator</a><span class="pg" data-for="arp"></span></li>
+    <li><a href="#accomp">The accompaniment</a><span class="pg" data-for="accomp"></span></li>
+    <li><a href="#poly">Polyrhythm and bar length</a><span class="pg" data-for="poly"></span></li>
+    <li><a href="#drums">The drums</a><span class="pg" data-for="drums"></span></li>
+    <li><a href="#settings">Settings</a><span class="pg" data-for="settings"></span></li>
+    <li><a href="#home">The home screen</a><span class="pg" data-for="home"></span></li>
+    <li><a href="#quick">Quick reference</a><span class="pg" data-for="quick"></span></li>
+    <li><a href="#notyet">Not there yet</a><span class="pg" data-for="notyet"></span></li>
+    <li><a href="#trouble">When something is wrong</a><span class="pg" data-for="trouble"></span></li>
+    <li><a href="#credits">Credits and licences</a><span class="pg" data-for="credits"></span></li>
+  </ol>
+</nav>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter" id="what">
+<h2><span class="n">1</span>What it is</h2>
+<div class="with-screen">
+<div>
+<p>Scale Navigator Ensemble is a replacement firmware for the M-VAVE FM-1 pocket synthesizer, made for the LA Laptop
+Orchestra. It turns the FM-1 into an instrument that follows a Scale Navigator ensemble: a host chooses the scale,
+the chord, and the tempo, and every FM-1 in the room maps its 27 keys onto that harmony as it changes, so whatever
+you press belongs. Underneath is a six-operator FM synthesizer that plays DX7 sounds, with an arpeggiator, a filter,
+and pages for shaping a sound. Beside your own playing it can run an accompaniment of bass, chords, and drums, which
+works every note out from the harmony of the moment and so follows the ensemble wherever it goes.</p>
+<p>The FM-1 also plays without an ensemble. Until a host is heard it sits in C diatonic at 120 beats a minute, and
+everything in this manual works the same way.</p>
+<p class="note">This manual describes the firmware as it stands on the branch <code>parts</code>. The latest
+release, v0.3.0, has the synthesizer, the arpeggiator, sound editing, and the following of an ensemble; the
+accompaniment, the drums, the filter, the home screen, and the title screen are on the branch and not yet in a
+release.</p>
+</div>
+<figure><img src="../img/title.png" alt="The title screen"><figcaption>The title at switch-on. It stays for under
+two seconds, and anything you touch ends it.</figcaption></figure>
+</div>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter" id="panel">
+<h2><span class="n">2</span>The panel</h2>
+<p>The firmware follows the words printed on the FM-1 wherever it can. The panel prints PRESETS, ALGORITHM, and
+KNOB1 to KNOB4; this manual and the screen shorten them to <b class="k">PRESET</b>, <b class="k">ALGO</b>, and
+<b class="k">K1</b> to <b class="k">K4</b>. The four coloured labels on a page always belong to K1, K2, K3, and K4,
+left to right.</p>
+<figure class="wide"><img src="../img/panel.svg" alt="A diagram of the FM-1's panel and what each control does"></figure>
+<p>The white keys are printed 01 to 16 for a sequencer's steps; the firmware has no sequencer yet, so those numbers
+mean nothing for now. The eleventh black key has no label and no special job.</p>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter" id="install">
+<h2><span class="n">3</span>Installing it</h2>
+<p>Installing replaces the firmware on the FM-1, and M-VAVE's own can be put back afterwards. You need a computer
+with Python 3 and git, and a USB-C cable that carries data. The installer is run from a terminal: on a Mac, the
+Terminal app.</p>
+<ol class="steps">
+<li>Fetch the project and what its tools need:
+<pre>git clone --recursive https://github.com/nathanturczan/fm1-ensemble
+cd fm1-ensemble
+python3 -m pip install -r requirements.txt</pre></li>
+<li>Get the firmware file. A release's <code>ensemble.fwsc</code> is on the project's
+<span class="url">Releases</span> page. For everything in this manual, take the artifact
+<code>ensemble-fwsc</code> from the newest build of the branch <code>parts</code> on the project's
+<span class="url">Actions</span> page (GitHub asks you to sign in to download it) and unzip it.</li>
+<li>Plug the FM-1 into the computer, switch it on, and install:
+<pre>python3 base/tools/fm1_install.py ensemble.fwsc</pre>
+The installer asks before it writes. It takes about a minute, and the FM-1 restarts into the title screen.</li>
+</ol>
+<h3>Putting M-VAVE's firmware back</h3>
+<p>M-VAVE publishes its firmware as a file named <code>FM-1.fwsc</code> on its download page, and the same installer
+puts it back: <code>python3 base/tools/fm1_install.py FM-1.fwsc</code>. If you would like a copy of exactly what
+your unit had, the free program M-Flasher can read a backup of the whole device before you install anything. If an
+install is ever interrupted and the FM-1 does not start, the recovery tools listed in the project's
+<code>docs/RESEARCH.md</code> ("Recovery") are the way back.</p>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter" id="follow">
+<h2><span class="n">4</span>Following an ensemble</h2>
+<div class="with-screen">
+<div>
+<p>An ensemble lives in the Scale Navigator Dashboard: whoever hosts it moves through scales and chords there, and
+sets the tempo. The FM-1 has no internet connection of its own, so a small program on a computer, the bridge, reads
+the ensemble and passes its scale, chord, tempo, and name on to the FM-1. Make an ensemble in the Dashboard, or use
+one that exists, and start the bridge with its name:</p>
+<pre>python3 tools/room_bridge.py "My Ensemble"</pre>
+<p>The bridge joins as a guest and feeds every FM-1 plugged into that computer for as long as it runs. It remembers
+the ensemble, so next time <code>python3 tools/room_bridge.py</code> alone is enough.</p>
+<h3>Without the cable</h3>
+<pre>python3 tools/room_bridge.py --ble</pre>
+<p>With <code>--ble</code> the bridge also finds every FM-1 in Bluetooth range and feeds it in the same way. The
+FM-1's Bluetooth must be on (the settings page, or <b class="k">REC</b> held for a second while the accompaniment is
+stopped) and not connected to another computer or phone. The FM-1 does not appear in the computer's list of Bluetooth
+devices, and it does not need to: the bridge connects to it directly.</p>
+<h3>Choosing an ensemble from the FM-1</h3>
+<p><b class="k">SEL</b> lists the ensembles that anyone may join, the ones Ensemble Jammer's lobby lists. The page
+says ASKING until the bridge answers. <b class="k">SELECT</b> moves through the names, <b class="k">SEL</b> again
+follows the one highlighted, and <b class="k">HOME</b> leaves without changing anything. The one being followed is
+marked NOW.</p>
+</div>
+<figure><img src="../img/ensembles.png" alt="The list of ensembles"><figcaption>SEL: the ensembles the bridge
+offers.</figcaption></figure>
+</div>
+<h3>What the corner of the screen says</h3>
+
+<table class="def">
+<tr><th>USB</th><td>The harmony is arriving over the cable.</td></tr>
+<tr><th>BLE</th><td>It is arriving over Bluetooth.</td></tr>
+<tr><th>TRS</th><td>It is arriving at the MIDI jack.</td></tr>
+<tr><th>LOST</th><td>Nothing has arrived for 15 seconds. The FM-1 keeps the last scale, chord, and tempo it heard.</td></tr>
+<tr><th>SOLO</th><td>Nothing has arrived since it was switched on. It plays in C diatonic.</td></tr>
+</table>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter" id="harmony">
+<h2><span class="n">5</span>The harmony view</h2>
+<div class="with-screen">
+<div>
+<p>This is the view the FM-1 starts in and the one you play from. <b class="k">HOME</b> returns to it from any
+page with one press.</p>
+<p>At the top is the ensemble's name and how the harmony is arriving. The scale is drawn as the polygon of its
+scale class, filled with the colour of its root, with the root and the class written inside. Octatonic, hexatonic,
+and whole tone scales are transposition-limited and have no single root, so the FM-1 shows them without a root
+letter. To the right is the chord, each note in its own colour and spelled the way the scale spells it. Below are the
+tempo, the sound, and the octave.</p>
+<p>Along the bottom is a keyboard of one octave, C to B. The keys that belong to the scale, or to the chord when you
+are playing from the chord, are in the scale's colour, and the rest are white. Every key is labelled with the note
+it will actually sound. When you hold a key, a grey arrow above marks the key you pressed and a coloured arrow below
+marks the key that sounds for it; an x above means that key is silent.</p>
+<h3>The four knobs</h3>
+<table class="def">
+<tr><th><b class="k k1">K1</b></th><td><b>Source.</b> SCALE maps the keys onto the scale. CHORD maps them onto the chord,
+once the host has sent one.</td></tr>
+<tr><th><b class="k k2">K2</b></th><td><b>Mode.</b> What happens to a key that is not in the scale or chord.
+<span class="cap">CORRECTIVE</span> moves it to the nearest note that is.
+<span class="cap">FILTER</span> makes it silent, and the right notes pass.
+<span class="cap">STACK</span> lays the notes out with none between: consecutive keys are consecutive notes of the
+scale or chord, counted from middle C.
+<span class="cap">STACK WHITE</span> does the same on the white keys alone, so each white key is a degree and the
+black keys are silent.</td></tr>
+<tr><th><b class="k k3">K3</b></th><td><b>Interrupt.</b> With INT lit, a note you are holding moves when the harmony changes
+under it. With it dim, a held note stays where it is until you let go.</td></tr>
+<tr><th><b class="k k4">K4</b></th><td><b>Chord display.</b> The chord as its notes, or as the name the host gives it, with
+the other shown small beneath.</td></tr>
+</table>
+</div>
+<div class="stack">
+<figure><img src="../img/harmony.png" alt="The harmony view while following an ensemble"><figcaption>Following an ensemble in A flat diatonic. D flat is held, and sounds itself.</figcaption></figure>
+<figure><img src="../img/harmony_solo.png" alt="The harmony view with no host"><figcaption>SOLO: no host yet, so C
+diatonic.</figcaption></figure>
+<figure><img src="../img/harmony_name.png" alt="The chord shown by name"><figcaption>K4 turned: the chord by its
+name.</figcaption></figure>
+</div>
+</div>
+
+<h3>The lights in the keys</h3>
+<p>In CORRECTIVE and FILTER the keys that play themselves glow, the keys of the chord glow brighter, and a key that
+would be silent stays dark. In the two STACK modes every lit key is a note of the set, and the brighter ones are its
+roots. A key you are holding is fully lit.</p>
+<h3>The octave, and MIDI</h3>
+<p><b class="k">OCT−</b> and <b class="k">OCT+</b> move the keys two octaves either way. Notes arriving over MIDI go
+through the same mapping as the keys, are sounded, and are passed on to USB and Bluetooth, so a larger keyboard
+plugged in plays in the ensemble's harmony too. The harmony itself is ordinary MIDI on channel 16, so anything that
+can send it can lead an FM-1; the message is written down in the project's <code>docs/PROTOCOL.md</code>.</p>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter flow" id="sounds">
+<h2><span class="n">6</span>Sounds</h2>
+<div class="with-screen">
+<div>
+<p><b class="k">PRESET</b> changes the sound from anywhere. There are sixteen built in: TINE EP, BRASS SECT, SOLID
+BASS, BELLS, MARIMBA, CLAVINET, DRAWBARS, STRINGS, GLASS PAD, SYNC LEAD, HARP, KALIMBA, FLUTE, STEEL DRUM, SAW BASS,
+and TUBULAR. After them comes your own bank, if you have sent one, and last the DX7's INIT VOICE, a plain starting
+point for building a sound.</p>
+<p>To see them as a list, open SOUNDS from the home screen. <b class="k">SELECT</b> or <b class="k">PRESET</b> moves
+through it, and each sound is loaded as it is reached, so you can hold a key and audition as you go.</p>
+<p><b class="k">ALGO</b> changes the loaded sound's FM algorithm, 1 to 32, until the next sound is chosen.</p>
+<h3>Your own DX7 sounds</h3>
+<p>The synthesizer reads DX7 voices. From the computer, <code>python3 tools/dx7_bank.py BANK.syx</code> sends a bank
+of 32 voices over USB, which the FM-1 keeps until a new bank replaces it. A file holding a single voice is loaded to
+play at once. No voices of Yamaha's come with the firmware.</p>
+</div>
+<figure><img src="../img/sounds.png" alt="The list of sounds"><figcaption>SOUNDS, from the home
+screen.</figcaption></figure>
+</div>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter" id="design">
+<h2><span class="n">7</span>Sound design</h2>
+<p>Four pages shape the loaded sound. Each has its own button, and SOUND DESIGN on the home screen lists all four.
+On every one of them <b class="k">K1</b> to <b class="k">K4</b> are the four values shown, and the button again, or
+<b class="k">HOME</b>, goes back.</p>
+<p class="note">A shaped sound is not kept yet. Choosing a sound with PRESET starts the shaping afresh: the
+envelope, the LFO, the edits, and the filter all return to the sound as it was made.</p>
+
+<div class="with-screen">
+<div>
+<h3>ENV: the envelope</h3>
+<p>The loudness of a note over time, drawn as its shape: <b class="k k1">K1</b> attack, <b class="k k2">K2</b>
+decay, <b class="k k3">K3</b> sustain, and <b class="k k4">K4</b> release, each segment in its knob's colour. The
+values are offsets on the loaded sound. At 0 a segment is as the sound was made, which the thin line under the shape
+keeps showing, so you can always see how far you have moved it.</p>
+</div>
+<figure><img src="../img/envelope.png" alt="The envelope page"><figcaption>ENV, with a slower attack and a longer
+release.</figcaption></figure>
+</div>
+
+<div class="with-screen">
+<div>
+<h3>LFO</h3>
+<p>The slow wave that makes vibrato and tremolo, drawn at its speed: <b class="k k1">K1</b> speed,
+<b class="k k2">K2</b> the delay before it comes in, <b class="k k3">K3</b> how deep the vibrato is, and
+<b class="k k4">K4</b> how deep the tremolo is.</p>
+</div>
+<figure><img src="../img/lfo.png" alt="The LFO page"><figcaption>LFO.</figcaption></figure>
+</div>
+
+<div class="with-screen">
+<div>
+<h3>FX: the filter</h3>
+<p>An FM voice has no filter of its own, so the firmware adds one over your part: a little drive, then a resonant
+low-pass. <b class="k k1">K1</b> is the cutoff, and turned all the way up it reads OPEN, which means no filter at
+all. <b class="k k2">K2</b> is the resonance. <b class="k k3">K3</b> is how far the filter's own envelope moves the
+cutoff at each new note, up or down. <b class="k k4">K4</b> is the drive, a soft saturation ahead of the filter.
+<b class="k">SELECT</b> turns to a second row: <b class="k k1">K1</b> key tracking, and <b class="k k2">K2</b> and
+<b class="k k3">K3</b> the attack and decay of the filter's envelope.</p>
+<p>All the notes you play pass through the one filter, and each new note restarts its envelope. The accompaniment's
+bass, chords, and drums are not filtered. FX is printed for effects; the filter lives there until there are
+some.</p>
+</div>
+<figure><img src="../img/filter.png" alt="The filter page"><figcaption>FX: the filter closed to about 2 kHz, with
+some resonance.</figcaption></figure>
+</div>
+
+<div class="with-screen">
+<div>
+<h3>EDIT: the operators</h3>
+<p>EDIT works the way the panel prints it. While it is open the labelled black keys choose what the four knobs edit,
+and do not sound; they glow, and the chosen one glows brighter. The white keys still play, so you can hear what you
+are doing.</p>
+<table class="def">
+<tr><th>OP1 to OP6</th><td>One of the six operators. <b class="k k1">K1</b> level, <b class="k k2">K2</b> ratio,
+<b class="k k3">K3</b> fine, <b class="k k4">K4</b> detune. <b class="k">SELECT</b> turns to the operator's
+envelope (attack rate, decay rate, sustain level, release rate), and then to its velocity, key rate, LFO reach, and
+fixed pitch. The page says whether the operator is a carrier or a modulator in the loaded algorithm.</td></tr>
+<tr><th>PIT</th><td><b class="k k1">K1</b> transpose, <b class="k k2">K2</b> glide.</td></tr>
+<tr><th>GLO</th><td>The whole voice: <b class="k k1">K1</b> brightness, <b class="k k2">K2</b> feedback,
+<b class="k k3">K3</b> the modulators' ratio, <b class="k k4">K4</b> detune between the carriers.</td></tr>
+<tr><th>MONO</th><td>One voice: the last key pressed sounds, and overlapping notes are joined. With glide on PIT,
+this is the lead sound.</td></tr>
+<tr><th>POLY</th><td>Eight voices.</td></tr>
+</table>
+</div>
+<div class="stack">
+<figure><img src="../img/edit.png" alt="The EDIT page on operator 2"><figcaption>EDIT, after the black key
+OP2.</figcaption></figure>
+<figure><img src="../img/design.png" alt="The sound design list"><figcaption>SOUND DESIGN, from the home
+screen.</figcaption></figure>
+</div>
+</div>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter flow" id="arp">
+<h2><span class="n">8</span>The arpeggiator</h2>
+<p><b class="k">ARP</b> plays the keys you hold one at a time, at the ensemble's tempo. Press it again for LATCH:
+the notes go on after you let the keys go, they move with the harmony, and a key pressed when none is held starts a
+new set. Press it a third time to turn it off. With <b class="k">ARP</b> held, <b class="k k1">K1</b> is the rate,
+from 1/4 to 1/32, and <b class="k k2">K2</b> the range, one to three octaves; both are also on the settings page.</p>
+<p>The arpeggiator, the accompaniment, and the light in PLAY step from one clock, so the arp starts on the
+accompaniment's steps and they keep one beat.</p>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter" id="accomp">
+<h2><span class="n">9</span>The accompaniment</h2>
+<div class="with-screen">
+<div>
+<p><b class="k">PLAY</b> starts a bass, chords, and drums in the ensemble's chord and scale, at its tempo, and
+<b class="k">PLAY</b> again stops them. Nothing in it is a recording. Every style is a set of rhythms and of roles,
+such as the root, the fifth, or a step up, and the notes are worked out from the harmony at the moment they sound.
+When the host changes the chord, the accompaniment takes it up at the next beat.</p>
+<p>The bass and the chords have FM sounds of their own, SOLID BASS and TINE EP to begin with, and your own sound
+stays as it is. PLAY's green light flashes on the beat, and for longer on beat 1.</p>
+<h3>The bottom note</h3>
+<p>While the accompaniment plays, the lowest twelve keys do not sound. They glow, and a key there chooses the
+chord's bottom note, the inversion, at the pitch of the key itself: a higher key gives a higher chord, and the bass
+stands on that note. The same key again gives the root back. The keys above them play as usual.</p>
+</div>
+<div class="stack">
+<figure><img src="../img/harmony_play.png" alt="The harmony view while the accompaniment plays"><figcaption>PLAY
+shows in the corner while it runs.</figcaption></figure>
+<figure><img src="../img/accompaniment.png" alt="The accompaniment's page"><figcaption>SEQ: the accompaniment's
+page, on POPS.</figcaption></figure>
+</div>
+</div>
+
+<h3>The accompaniment's page</h3>
+<p><b class="k">SEQ</b> opens it, and <b class="k">SEQ</b> again or <b class="k">HOME</b> leaves. Each line on the
+page is named by the knob that sets it. SEQ is printed for a sequencer; the page will move when there is one.</p>
+<table class="def">
+<tr><th>SELECT</th><td><b>The style</b>, taken at once from its first bar: ROCK, BOSSA NOVA, WALTZ, SWING, DANCE,
+POPS, DISCO, 16 BEAT, SLOW ROCK (in 12/8), SAMBA, TANGO, BEGUINE, and LATIN SWING. A style brings its drums, and its
+own chord rhythm and bass line where you have left those on STYLE'S OWN. It leaves the sounds, the bottom note, and
+the keys alone.</td></tr>
+<tr><th><b class="k k1">K1</b></th><td><b>The chords' rhythm.</b> STYLE'S OWN, or one written on a grid: SON CLAVE, 1 4 11 13,
+CM600 ROCK 3, 3 6 9 12, 5 8 11, EVERY BEAT, and BEATS 2 AND 4.</td></tr>
+<tr><th><b class="k k2">K2</b></th><td><b>The bass line</b>, chosen apart from the style. STYLE'S OWN comes first. WALK is a
+walking bass worked out afresh every bar. Then a bank: ROOT, ROOT BEATS, ROOT FIFTH, ROOT 5 OCTAVE, EIGHTHS, BOSSA 5
+UNDER, TUMBAO, ONE DROP, BOOGIE, BOOGIE SHUFFLE, WALTZ ROOT 5, and FIVE ROUND. Last come twenty DROP lines, four bars
+each. A quick turn moves three at a time, and the list stops at its ends.</td></tr>
+<tr><th><b class="k k3">K3</b></th><td><b>How chromatic the bass may be:</b> STYLE'S OWN, OFF, LIGHT, or FULL. With it off,
+the bass never leaves the scale and the chord.</td></tr>
+<tr><th>ALGO</th><td><b>What a DROP line's step is:</b> MIXED (a chord tone on a beat, a scale step between beats),
+CHORD, or SCALE.</td></tr>
+<tr><th><b class="k k4">K4</b></th><td><b>What PRESET sets on this page:</b> the bass's sound, the chords' sound, or the
+drums' level. The arrow on the page marks which.</td></tr>
+<tr><th>PRESET</th><td><b>That part's sound</b>, from all the sounds, or the level of the drums beside the bass and
+chords.</td></tr>
+</table>
+<p>A DROP line is a rhythm and a shape. Each of its notes is marked only as the same as the note before, higher, or
+lower, and the harmony decides the notes: the line starts on the bottom note and stays within about an octave of it.
+A bass line or chord rhythm written on a grid of sixteenths does not fit a style in triplets, and the other way
+round; the page then says NO FIT and the style's own plays.</p>
+
+<h3>With PLAY held</h3>
+<p>Holding <b class="k">PLAY</b> turns the knobs into the accompaniment's main controls, from any page. Letting go
+does not stop it; only a tap does.</p>
+<table class="def">
+<tr><th><b class="k k1">K1</b></th><td>The accompaniment's level beside your own playing.</td></tr>
+<tr><th><b class="k k2">K2</b></th><td>The bass's octave: low, middle, high, or highest.</td></tr>
+<tr><th><b class="k k3">K3</b></th><td>A polyrhythm (the next chapter).</td></tr>
+<tr><th><b class="k k4">K4</b></th><td>What the polyrhythm is over.</td></tr>
+<tr><th>SELECT</th><td>The bar's length in beats.</td></tr>
+<tr><th>ALGO</th><td>What has that length.</td></tr>
+</table>
+
+<h3>The fill-in</h3>
+<p><b class="k">REC</b>, while the accompaniment plays, is a fill-in for the rest of the bar, and the patterns come
+back on the next downbeat. Pressed in a bar's last beat, the fill takes the whole of the next bar. Each style has
+one or two fills, which take turns. The drums lead, and the bass and the chords play figures of their own in place
+of their patterns: under a run of toms the bass runs down in sixteenths to the next bar's bottom note while the chord
+holds; under a snare roll it climbs in eighths while the chords rest and then push on the last eighth; the Latin
+styles hit with the toms and the rim; the dance styles stay on the kick and run up through beat 4; swing and the
+waltz walk up. The arpeggiator is left alone. REC will be the recorder's button when there is a recorder, and the
+fill-in will move.</p>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter" id="poly">
+<h2><span class="n">10</span>Polyrhythm and bar length</h2>
+<div class="with-screen">
+<div>
+<h3>Polyrhythm: PLAY held, K3</h3>
+<p>A polyrhythm puts the bar on another grid. The bar keeps its length and its downbeat, the number of beats in it
+changes by the ratio, and every hit of the drums, the chords, and the bass moves to the nearest step of the new
+grid. Hits that meet on one step sound once. The ratios run from slower to faster:</p>
+<p class="ratios">1/2 &nbsp; 2/3 &nbsp; 3/4 &nbsp; 4/5 &nbsp; 7/8 &nbsp; <b>1/1</b> &nbsp; 8/7 &nbsp; 5/4 &nbsp;
+4/3 &nbsp; 3/2 &nbsp; 5/3 &nbsp; 7/4 &nbsp; 2/1</p>
+<p>1/1 is the pattern as written. A change waits for the next bar, where everything starts its pattern again
+together.</p>
+<p><b class="k">PLAY</b> held with <b class="k k4">K4</b> chooses what the polyrhythm is over. ALL+ARP is
+everything, with the arpeggiator and PLAY's light on the new beat too. DRUMS, DRUMS+CHORDS, and BASS move only those
+layers and leave the rest, the arpeggiator, and the light on the plain beat.</p>
+</div>
+<figure><img src="../img/harmony_poly.png" alt="The harmony view showing a polyrhythm and a bar length"><figcaption>Beside
+the tempo: a polyrhythm of 5/4 and a bar of seven beats.</figcaption></figure>
+</div>
+<div class="example">
+<h4>An example: POPS at 5/4</h4>
+<p>POPS has four beats of four steps, sixteen steps to the bar, and at 120 beats a minute the bar lasts two seconds.
+At 5/4 the same two seconds hold five beats, twenty steps. The snare on beats 2 and 4 was a quarter and three
+quarters of the way through the bar, and those places are steps of the new grid as well, so the backbeat stays
+exactly where it was. A hit on the "and" of 1 was an eighth of the way through, which falls midway between two of
+the new steps, and it moves to the earlier of them: it now sounds 0.20 seconds into the bar, where it used to sound
+at 0.25. The pattern is the one you know, leaning on a grid of five.</p>
+</div>
+
+<h3>Bar length: PLAY held, SELECT</h3>
+<p>The bar's length is counted in the style's own beats: STYLE'S OWN first, then 2 to 9. A shorter bar leaves off
+the end of the pattern. A longer one goes on from the bar's start. Beat 1 always starts the pattern, and the fill-in
+and each bar of a four-bar bass line follow the same rule.</p>
+<p><b class="k">PLAY</b> held with <b class="k">ALGO</b> chooses what has that length. With ALL the metre of the
+whole accompaniment simply changes. With DRUMS, DRUMS+CHORDS, or BASS, only those layers take the new length and go
+round against the rest at the style's own: a polymetre. A change waits for the next bar line, a change of style
+keeps it, and the arpeggiator is left alone.</p>
+<div class="example">
+<h4>An example: ROCK in seven, and drums in seven against four</h4>
+<p>With the length at 7 over ALL, ROCK plays its bar of four beats and then its first three beats again, and beat 1
+of the next bar starts the pattern over: a bar of seven. Turn ALGO to DRUMS and only the drums go round in seven
+while the bass and chords stay in four; the two meet again on a downbeat every 28 beats.</p>
+</div>
+<p>The two go together: each layer's bar, whatever its length, is snapped to the polyrhythm's grid. The harmony view
+shows both beside the tempo whenever they are not plain, whether or not the accompaniment is playing, and the
+accompaniment's page shows them on its last lines. Both are kept with the settings.</p>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter flow" id="drums">
+<h2><span class="n">11</span>The drums</h2>
+<div class="with-screen">
+<div>
+<p>The drums are a small synthesizer of their own beside the FM voices, and take none of the eight. There are
+eleven: KICK, SNARE, HAT, OPEN HAT, CLAP, LOW TOM, MID TOM, HIGH TOM, RIM, CLAVE, and COWBELL. The kick and toms are
+a sine with a falling pitch and a click; the snare is two tones and filtered noise; the hats are six square waves and
+noise, and the closed hat stops the open one; the clap is bursts of noise.</p>
+<p>Open DRUMS from the home screen to shape them. <b class="k">SELECT</b>, or a white key counted from the left,
+chooses a drum and plays it; the keys do not sound notes on this page.</p>
+<table class="def">
+<tr><th><b class="k k1">K1</b></th><td>Tune</td></tr>
+<tr><th><b class="k k2">K2</b></th><td>Decay</td></tr>
+<tr><th><b class="k k3">K3</b></th><td>Tone</td></tr>
+<tr><th><b class="k k4">K4</b></th><td>Snap</td></tr>
+<tr><th>ALGO</th><td>The drum's level</td></tr>
+<tr><th>PRESET</th><td>The drum as it was made</td></tr>
+</table>
+<p>What you change is kept with the settings. The level of the whole kit is DRUM LEVEL on the settings page. Over
+MIDI, channel 10 plays the drums by General MIDI's note numbers.</p>
+</div>
+<figure><img src="../img/drums.png" alt="The drums page"><figcaption>DRUMS, on the snare.</figcaption></figure>
+</div>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter" id="settings">
+<h2><span class="n">12</span>Settings</h2>
+<div class="with-screen">
+<div>
+<p><b class="k">GLO</b> opens the settings, except in EDIT, where GLO is a section of the sound. <b class="k">SELECT</b>
+chooses the row and <b class="k k1">K1</b> changes its value.</p>
+<table class="def">
+<tr><th>BLUETOOTH</th><td>On or off.</td></tr>
+<tr><th>BACKING LEVEL</th><td>The accompaniment beside your playing (PLAY held, K1).</td></tr>
+<tr><th>DRUM LEVEL</th><td>The drums beside the bass and chords.</td></tr>
+<tr><th>VOICES</th><td>POLY or MONO (the black keys in EDIT).</td></tr>
+<tr><th>ARP RATE</th><td>1/4, 1/8, 1/16, or 1/32.</td></tr>
+<tr><th>ARP OCTAVES</th><td>1 to 3.</td></tr>
+<tr><th>RESET EVERYTHING</th><td>Turn K1 to YES, then press SEL. See below.</td></tr>
+<tr><th>FIRMWARE</th><td>The version installed.</td></tr>
+</table>
+<p>Settings keep themselves three seconds after the last change, and <b class="k">SAVE</b> keeps them at once; its
+light is on while something is waiting to be kept. They come back when the FM-1 is switched on. A sound you have
+shaped is not among them.</p>
+<p><b>RESET EVERYTHING</b> puts every setting back as it was the first time the firmware started: the key mapping,
+the sound, the accompaniment with its style, lines, sounds, and levels, the polyrhythm and the bar's length, the
+drums as they were made, the arpeggiator, the octave, and Bluetooth on. It takes two steps so that one touch cannot
+do it: <b class="k k1">K1</b> turned to YES, which lights SEL, and then <b class="k">SEL</b>. Turning SELECT away,
+turning K1 back, or leaving the page puts it back to NO. The accompaniment and the arpeggiator stop, the screen
+returns to the harmony view, and a DX7 bank you sent from a computer is kept. When the screen cannot be reached,
+hold <b class="k">HOME</b> while switching the FM-1 on, and keep it held until the harmony view appears, about a
+second after the title begins: that does the same.</p>
+</div>
+<div class="stack">
+<figure><img src="../img/settings.png" alt="The settings page"><figcaption>GLO: the settings.</figcaption></figure>
+<figure><img src="../img/settings_reset.png" alt="The settings page with RESET EVERYTHING turned to YES"><figcaption>RESET EVERYTHING at YES: SEL does it.</figcaption></figure>
+</div>
+</div>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter flow" id="home">
+<h2><span class="n">13</span>The home screen</h2>
+<div class="with-screen">
+<div>
+<p><b class="k">HOME</b>, pressed on the harmony view, lists every place the firmware has, with the printed button
+that goes straight to each. <b class="k">SELECT</b> moves, <b class="k">SEL</b> opens the highlighted entry, and
+<b class="k">HOME</b> goes back. Nothing can be reached only by a shortcut, so the list is also a map.</p>
+<table class="def">
+<tr><th>HARMONY</th><td>The view you play from. <span class="via">HOME</span></td></tr>
+<tr><th>ACCOMPANIMENT</th><td>The style and everything about it. <span class="via">SEQ</span></td></tr>
+<tr><th>SOUNDS</th><td>Every sound by name. <span class="via">PRESET</span></td></tr>
+<tr><th>SOUND DESIGN</th><td>EDIT, ENVELOPE, LFO, and FILTER, listed. <span class="via">EDIT ENV LFO FX</span></td></tr>
+<tr><th>ENSEMBLES</th><td>The ensembles to follow. <span class="via">SEL</span></td></tr>
+<tr><th>DRUMS</th><td>The drum synthesizer's eleven drums.</td></tr>
+<tr><th>SETTINGS</th><td>Bluetooth, levels, voices, the arp. <span class="via">GLO</span></td></tr>
+<tr><th>SEQUENCER,<br>MELODY MAKER</th><td>Listed, and do not open: they are not built.</td></tr>
+</table>
+</div>
+<figure><img src="../img/home.png" alt="The home screen"><figcaption>HOME, from the harmony
+view.</figcaption></figure>
+</div>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter quick" id="quick">
+<h2><span class="n">14</span>Quick reference</h2>
+<div class="cols">
+<div>
+<h4>Buttons</h4>
+<table class="ref">
+<tr><th>HOME</th><td>Harmony view; from there, the home screen</td></tr>
+<tr><th>SEL</th><td>Ensembles; opens a list's entry</td></tr>
+<tr><th>EDIT</th><td>Operators: black keys OP1–OP6, PIT, GLO, MONO, POLY</td></tr>
+<tr><th>ENV</th><td>Envelope</td></tr>
+<tr><th>LFO</th><td>LFO</td></tr>
+<tr><th>FX</th><td>Filter</td></tr>
+<tr><th>GLO</th><td>Settings (in EDIT: the GLO section)</td></tr>
+<tr><th>SAVE</th><td>Keep the settings now</td></tr>
+<tr><th>ARP</th><td>On, LATCH, off</td></tr>
+<tr><th>SEQ</th><td>Accompaniment's page</td></tr>
+<tr><th>PLAY</th><td>Accompaniment on and off</td></tr>
+<tr><th>REC</th><td>Fill-in, while it plays</td></tr>
+<tr><th>REC held 1 s</th><td>Bluetooth off or on, while stopped</td></tr>
+<tr><th>OCT− OCT+</th><td>Octave, two either way</td></tr>
+</table>
+<h4>Knobs, anywhere</h4>
+<table class="ref">
+<tr><th>MASTER</th><td>Volume</td></tr>
+<tr><th>PRESET</th><td>The sound</td></tr>
+<tr><th>ALGO</th><td>The sound's algorithm</td></tr>
+<tr><th>SELECT</th><td>Lists and rows</td></tr>
+</table>
+<h4>Harmony view</h4>
+<table class="ref">
+<tr><th>K1</th><td>SCALE or CHORD</td></tr>
+<tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, STACK WHITE</td></tr>
+<tr><th>K3</th><td>Interrupt: held notes follow the harmony</td></tr>
+<tr><th>K4</th><td>Chord as notes or name</td></tr>
+</table>
+<h4>ARP held</h4>
+<table class="ref">
+<tr><th>K1</th><td>Rate, 1/4 to 1/32</td></tr>
+<tr><th>K2</th><td>Range, 1 to 3 octaves</td></tr>
+</table>
+</div>
+<div>
+<h4>PLAY held</h4>
+<table class="ref">
+<tr><th>K1</th><td>Accompaniment's level</td></tr>
+<tr><th>K2</th><td>Bass octave</td></tr>
+<tr><th>K3</th><td>Polyrhythm, 1/2 to 2/1</td></tr>
+<tr><th>K4</th><td>What the polyrhythm is over</td></tr>
+<tr><th>SELECT</th><td>Bar length: own, 2 to 9 beats</td></tr>
+<tr><th>ALGO</th><td>What has that length</td></tr>
+</table>
+<h4>Accompaniment's page (SEQ)</h4>
+<table class="ref">
+<tr><th>SELECT</th><td>Style</td></tr>
+<tr><th>K1</th><td>Chords' rhythm</td></tr>
+<tr><th>K2</th><td>Bass line</td></tr>
+<tr><th>K3</th><td>Chromatic: own, OFF, LIGHT, FULL</td></tr>
+<tr><th>K4</th><td>PRESET sets: bass sound, chord sound, drum level</td></tr>
+<tr><th>PRESET</th><td>That sound or level</td></tr>
+<tr><th>ALGO</th><td>DROP step: MIXED, CHORD, SCALE</td></tr>
+<tr><th>Lowest 12 keys</th><td>The bottom note, while it plays</td></tr>
+</table>
+<h4>Sound design pages</h4>
+<table class="ref">
+<tr><th>ENV</th><td>K1 attack, K2 decay, K3 sustain, K4 release</td></tr>
+<tr><th>LFO</th><td>K1 speed, K2 delay, K3 vibrato, K4 tremolo</td></tr>
+<tr><th>FX</th><td>K1 cutoff, K2 resonance, K3 envelope amount, K4 drive; SELECT: K1 key tracking, K2 attack, K3
+decay</td></tr>
+<tr><th>EDIT, OP</th><td>K1 level, K2 ratio, K3 fine, K4 detune; SELECT: more rows</td></tr>
+<tr><th>EDIT, PIT</th><td>K1 transpose, K2 glide</td></tr>
+<tr><th>EDIT, GLO</th><td>K1 brightness, K2 feedback, K3 modulators' ratio, K4 carriers' detune</td></tr>
+</table>
+<h4>Drums page</h4>
+<table class="ref">
+<tr><th>SELECT, white keys</th><td>Choose and play a drum</td></tr>
+<tr><th>K1 to K4</th><td>Tune, decay, tone, snap</td></tr>
+<tr><th>ALGO, PRESET</th><td>Level; as made</td></tr>
+</table>
+<h4>Settings (GLO)</h4>
+<table class="ref">
+<tr><th>SELECT, K1</th><td>The row; its value</td></tr>
+<tr><th>Last row</th><td>RESET EVERYTHING: K1 to YES, then SEL. Or HOME held at switch-on</td></tr>
+</table>
+</div>
+</div>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter" id="notyet">
+<h2><span class="n">15</span>Not there yet</h2>
+<p>The home screen lists two places that do not open, and a few of the printed buttons are waiting for the thing
+they are printed for. This is what is missing, with the issue on GitHub where each is followed.</p>
+<table class="def">
+<tr><th>A shared downbeat</th><td>FM-1s share a tempo and do not share a bar: each starts its bar when its own PLAY is
+pressed. <span class="via">#5</span></td></tr>
+<tr><th>The next chord</th><td>The accompaniment learns a chord when it arrives, so the bass cannot yet lead into a
+change. <span class="via">#31</span></td></tr>
+<tr><th>Keeping a sound</th><td>A sound shaped with ENV, LFO, EDIT, or the filter is lost at the next PRESET. SAVE
+keeps settings only. <span class="via">#30</span></td></tr>
+<tr><th>Effects</th><td>There are none beyond the filter and its drive. <span class="via">#30</span></td></tr>
+<tr><th>A sequencer and pattern editors</th><td>The white keys' 01 to 16, SEQ, and REC are printed for them.
+<span class="via">#33</span></td></tr>
+<tr><th>Melody maker</th><td>Listed on the home screen. <span class="via">#35</span></td></tr>
+<tr><th>Filters for the accompaniment</th><td>The filter is over your own part only. <span class="via">#37</span></td></tr>
+<tr><th>A conductor without a computer</th><td>The bridge runs on a computer; a phone cannot lead yet.
+<span class="via">#9</span></td></tr>
+</table>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter flow" id="trouble">
+<h2><span class="n">16</span>When something is wrong</h2>
+<table class="def wide-th">
+<tr><th>The corner says SOLO or LOST</th><td>The bridge is not reaching the FM-1. Check that it is still running in
+its terminal and that it printed the ensemble's name. Over USB, check the cable carries data and that no other
+program has the FM-1's MIDI port open. LOST clears by itself when the harmony arrives again.</td></tr>
+<tr><th>It follows, and the scale never changes</th><td>The bridge may be following a different ensemble from the one
+the host is in. Press SEL and choose it from the list, or start the bridge with the ensemble's exact name.</td></tr>
+<tr><th>Bluetooth does not connect</th><td>Start the bridge with <code>--ble</code>. On the FM-1, check BLUETOOTH is
+ON in the settings. Only one thing can hold the FM-1's Bluetooth at a time, so disconnect it from any phone or other
+program first. It is normal for the FM-1 to be missing from the computer's Bluetooth settings.</td></tr>
+<tr><th>The installer does not find the FM-1</th><td>Stop the bridge first: it holds the USB connection. Then check
+the cable and that the FM-1 is switched on.</td></tr>
+<tr><th>A key makes no sound</th><td>In FILTER, keys outside the harmony are silent, and in STACK WHITE the black keys
+are. While the accompaniment plays, the lowest twelve keys choose the bottom note. In EDIT the labelled black keys
+choose sections, and on the drums page the keys play drums.</td></tr>
+<tr><th>Only one note at a time</th><td>MONO is on: EDIT and the black key POLY, or VOICES in the settings.</td></tr>
+<tr><th>The rhythm sounds strange</th><td>Look beside the tempo on the harmony view. A polyrhythm or a bar length
+left on shows there; set them back with PLAY held and K3 (to 1/1) or SELECT (to STYLE'S OWN).</td></tr>
+<tr><th>The bass is hard to hear</th><td>On a small speaker, raise its octave with PLAY held and K2, or choose another
+bass sound on the accompaniment's page.</td></tr>
+<tr><th>Everything is in a muddle</th><td>RESET EVERYTHING, the last row of the settings (GLO): K1 to YES, then SEL.
+Or hold HOME while switching on. Every setting goes back to how the firmware first started.</td></tr>
+<tr><th>The FM-1 does not start after an install</th><td>Install again. If it will not take an install, use one of
+the recovery tools in <code>docs/RESEARCH.md</code>, then put M-VAVE's firmware or this one back.</td></tr>
+</table>
+</section>
+
+<!-- ------------------------------------------------------------------ -->
+<section class="chapter flow" id="credits">
+<h2><span class="n">17</span>Credits and licences</h2>
+<p>The firmware is published under the Mozilla Public License 2.0 at github.com/nathanturczan/fm1-ensemble. It is
+not made or endorsed by M-VAVE.</p>
+<table class="def">
+<tr><th>fm1-base</th><td>The platform the firmware is built on: the device support, the installer, and the simulator
+that drew the screens in this manual. By Charles Vestal, under its own licences.</td></tr>
+<tr><th>FM6</th><td>The six-operator FM voice, from saadet by Kerem Kilic (Ellic Studio), which carries MSFA's
+DX7 synthesis by Google, Pascal Gauthier, and Jean Pierre Cimalando, as RemoteFM1 packaged it for fm1-base.
+MPL-2.0 and Apache-2.0; sources and changes are in <code>app/third_party/saadet-fm6/PROVENANCE.md</code>.</td></tr>
+<tr><th>Tonalign</th><td>The mapping of keys onto a scale or chord, and the keyboard at the bottom of the screen,
+are ported from Tonalign, Scale Navigator's plugin.</td></tr>
+<tr><th>Scale Navigator</th><td>The scale network, the polygons of the scale classes, the root colours, and the mark
+on the cover.</td></tr>
+<tr><th>The accompaniment</th><td>The engine began in a companion project of the author's. The walking bass follows the
+method of Ed Friedland's <i>Building Walking Bass Lines</i>; nothing from the book is reproduced. The styles and
+fills are written from common practice.</td></tr>
+</table>
+<p>Ideas, faults, and what comes next are the project's issues on GitHub.</p>
+</section>
+
+</body>
+</html>

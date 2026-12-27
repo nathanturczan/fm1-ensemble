@@ -1179,6 +1179,33 @@ static void settings_defaults(void)
     set.acc_mtgt = 0;
 }
 
+static void settings_apply(void)         /* main loop: the settings as they are, given to the synth and the accompaniment */
+{
+    uint32_t i;
+    if (set.sound >= NSOUND)
+        set.sound = 0;
+    sound_load(set.sound);               /* (the shaping and the filter start afresh with it) */
+    voice_mode();
+    if (set.acc_bsound >= NSOUND)
+        set.acc_bsound = ACC_BASS_SOUND;
+    if (set.acc_csound >= NSOUND)
+        set.acc_csound = ACC_CHORD_SOUND;
+    for (i = 0; i < DR_N; i++)
+        dr_par[i] = set.drum[i];
+    acc_style_want = set.acc_style;
+    acc_pat_want = set.acc_pat;
+    acc_bass_want = set.acc_bass;
+    acc_chroma_want = set.acc_chroma;
+    acc_boct_want = set.acc_boct;
+    acc_move_want = set.acc_move;
+    poly_want = set.acc_ratio;
+    ptgt_want = set.acc_ptgt;
+    meter_want = set.acc_meter;
+    mtgt_want = set.acc_mtgt;
+    acc_sounds();
+    acc_levels();
+}
+
 void app_init(void)
 {
     uint32_t i;
@@ -1221,30 +1248,9 @@ void app_init(void)
         || set.acc_dlevel > 125u || set.acc_ratio >= NPOLY || set.acc_ptgt >= PT_N)
         settings_defaults();
     bank_have = plat_store_load(OBJ_BANK_A, bank, 2048) == 2048 && plat_store_load(OBJ_BANK_B, bank + 2048, 2048) == 2048;
-    if (set.sound >= NSOUND)
-        set.sound = 0;
-    sound_load(set.sound);
-    voice_mode();
-    if (set.acc_bsound >= NSOUND)
-        set.acc_bsound = ACC_BASS_SOUND;
-    if (set.acc_csound >= NSOUND)
-        set.acc_csound = ACC_CHORD_SOUND;
-    for (i = 0; i < DR_N; i++)
-        dr_par[i] = set.drum[i];
     clk_start(&clk);
     clk_rate_start(&poly, 1, 1);
-    acc_style_want = set.acc_style;
-    acc_pat_want = set.acc_pat;
-    acc_bass_want = set.acc_bass;
-    acc_chroma_want = set.acc_chroma;
-    acc_boct_want = set.acc_boct;
-    acc_move_want = set.acc_move;
-    poly_want = set.acc_ratio;
-    ptgt_want = set.acc_ptgt;
-    meter_want = set.acc_meter;
-    mtgt_want = set.acc_mtgt;
-    acc_sounds();
-    acc_levels();
+    settings_apply();
 }
 
 int ens_ble_off(void) { return set.ble_off; }
@@ -1311,6 +1317,9 @@ static struct {
     uint8_t page;                        /* PG_*: the instrument; the ensembles (SEL); the voice's ENV, LFO, EDIT */
     uint8_t pick;                        /* the list's cursor */
     uint8_t sect, row;                   /* EDIT: SC_*, and the operator's row */
+    uint8_t reset_arm;                   /* RESET EVERYTHING turned to YES: SEL does it (left by any other move) */
+    uint8_t boot_home;                   /* HOME held at switch-on: 1 watched, 2 over */
+    uint32_t boot_at, boot_t0;
     uint8_t menu, drum, setrow;          /* the cursors of the home screen, the drums' page, and the settings' */
     uint8_t design, frow;                /* .. of the sound design's list, and the filter's row of knobs */
     uint8_t hot;                         /* a page of the voice: the knob turned last (1..4), while its message shows */
@@ -1711,7 +1720,8 @@ static void lights(uint32_t btn, uint32_t keys)
         | (ui.page == PG_LFO ? 1u << B_LFO : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u)
         | (ui.page == PG_STYLES ? 1u << B_SEQ : 0u) | (acc_want ? 1u << B_PLAY : 0u)
         | (ui.page == PG_MENU ? 1u << B_HOME | 1u << B_SEL : 0u) | (ui.page == PG_SETUP ? 1u << B_GLO : 0u)
-        | (ui.page == PG_FILTER ? 1u << B_FX : 0u) | (ui.page == PG_DESIGN ? 1u << B_SEL : 0u);
+        | (ui.page == PG_FILTER ? 1u << B_FX : 0u) | (ui.page == PG_DESIGN ? 1u << B_SEL : 0u)
+        | (ui.reset_arm ? 1u << B_SEL : 0u);
     uint32_t stack = set.fix == FIX_STACK || set.fix == FIX_STACK_WHITE;
     uint32_t root = set.source == SRC_CHORD && hs_chord ? hs_croot : hs_sroot;
     for (k = 0; k < NKEYS; k++) {
@@ -1861,8 +1871,9 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"LFO", "LFO", PG_LFO},
     {"FILTER", "FX", PG_FILTER},         /* (FX for now: the printed word is the effects', issue #30) */
 };
-enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_N };
-static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "ARP RATE", "ARP OCTAVES"};
+enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_RESET, ST_N };
+static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "ARP RATE", "ARP OCTAVES",
+                                         "RESET EVERYTHING"};
 static const char *const ARP_RATE_NAME[4] = {"1/4", "1/8", "1/16", "1/32"};
 
 static void rooms_open(void)             /* the list of ensembles, asked of the host */
@@ -1939,13 +1950,50 @@ static void setup_text(uint32_t row, char *t)   /* 8 bytes: a setting's value as
         text_cat(t, set.mono ? "MONO" : "POLY");
     else if (row == ST_ARP_RATE)
         text_cat(t, ARP_RATE_NAME[set.arp_rate & 3u]);
-    else
+    else if (row == ST_ARP_OCT)
         int_text(set.arp_oct, t);
+    else
+        text_cat(t, ui.reset_arm ? "YES" : "NO");
+}
+
+/* RESET EVERYTHING (the settings' last row, K1 to YES and then SEL; or HOME held at switch-on): every setting as it
+ * was at the first start: the keys' mapping, the sound and its shaping and filter, the accompaniment and its sounds,
+ * the levels, the polyrhythm and the bar, the drums as made, the arp, Bluetooth on. The accompaniment and the arp
+ * stop. A DX7 bank sent from a computer is kept (it is not a setting). Kept at once. */
+static void reset_everything(void)
+{
+    keys_release();
+    arp_set(0, 0);
+    ui.arp_keys = ui.arp_keys_set = 0;
+    arp_on = 0;
+    ui.arp_latch = 0;
+    acc_want = 0;
+    ui.bottom_key = -1;
+    settings_defaults();
+    settings_apply();
+    if (FM1B_BLE)
+        plat_ble_enable(1);
+    map_seq++;
+    if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0)
+        set_dirty = 0;
+    else
+        changed();
+    ui.reset_arm = 0;
+    ui.setrow = 0;
+    ui.page = PG_HOME;
+    ui.redraw = 1;
+    app_say("RESET", "EVERYTHING");
 }
 
 static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
 {
     char t[8];
+    if (row == ST_RESET) {               /* armed only: SEL does it (nothing is changed or kept by the turn) */
+        ui.reset_arm = (uint8_t)(e > 0);
+        ui.redraw = 1;
+        app_say("RESET EVERYTHING", ui.reset_arm ? "YES. SEL CONFIRMS" : "NO");
+        return;
+    }
     if (row == ST_BLE) {
         if (FM1B_BLE) {
             set.ble_off = (uint8_t)(e < 0);
@@ -1964,7 +2012,7 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
         }
     } else if (row == ST_ARP_RATE) {
         set.arp_rate = (uint8_t)clamp((int32_t)set.arp_rate + (e > 0 ? 1 : -1), 0, 3);
-    } else {
+    } else if (row == ST_ARP_OCT) {
         set.arp_oct = (uint8_t)clamp((int32_t)set.arp_oct + (e > 0 ? 1 : -1), 1, 3);
     }
     changed();
@@ -1978,6 +2026,29 @@ static void input(void)
     uint32_t acted = 0;
     uint32_t keys, btn = plat_buttons(), k;
     int32_t e;
+    if (ui.page != PG_SETUP)
+        ui.reset_arm = 0;
+    /* HOME held while switching on, and for a second after: RESET EVERYTHING, for when the screen cannot be reached.
+     * The button is not HOME meanwhile, nor until it is let go */
+    if (!ui.boot_home) {                     /* (the panel's first readings come a moment after the start) */
+        if (btn >> B_HOME & 1u) {
+            ui.boot_home = 1;
+            ui.boot_at = plat_ms();
+            btn &= ~(1u << B_HOME);
+        } else if (plat_ms() - ui.boot_t0 >= 300u) {
+            ui.boot_home = 2;
+        }
+    } else if (ui.boot_home != 2u) {
+        if (!(btn >> B_HOME & 1u)) {
+            ui.boot_home = 2;
+        } else {
+            if (ui.boot_home == 1u && plat_ms() - ui.boot_at >= 1000u) {
+                ui.boot_home = 3;
+                reset_everything();
+            }
+            btn &= ~(1u << B_HOME);
+        }
+    }
     touch_poll();
     keys = touch_keys();
     for (k = 0; k < NKEYS; k++) {
@@ -2121,6 +2192,11 @@ static void input(void)
         } else if (k == B_SEL && ui.page == PG_DESIGN) {   /* .. and in the sound design's list */
             page_open(DESIGN[ui.design & 3u].page);
             app_say(DESIGN[ui.design & 3u].name, "");
+        } else if (k == B_SEL && ui.page == PG_SETUP && ui.setrow == ST_RESET) {   /* RESET EVERYTHING: only once YES */
+            if (ui.reset_arm)
+                reset_everything();
+            else
+                app_say("RESET EVERYTHING", "K1 TO YES FIRST");
         } else if (k == B_SEL) {             /* SEL: the ensembles; SEL again follows the one under the cursor */
             if (ui.page != PG_ROOMS) {
                 rooms_open();
@@ -2308,6 +2384,7 @@ static void input(void)
             drum_edit(k == EN_ALGO ? 4u : 5u, e);
         } else if (ui.page == PG_SETUP && k == EN_SELECT) {   /* the settings: SELECT the row, K1 its value */
             ui.setrow = (uint8_t)clamp((int32_t)ui.setrow + clamp(e, -4, 4), 0, (int32_t)ST_N - 1);
+            ui.reset_arm = 0;
             ui.redraw = 1;
             app_say("SETTING", ST_NAME[ui.setrow]);
         } else if (ui.page == PG_SETUP && k == EN_K1) {
@@ -2752,16 +2829,17 @@ static void draw(void)
         uint32_t r;
         char v[8];
         for (r = 0; r < ST_N; r++) {
-            int32_t y = 3 + (int32_t)r * 16;
+            int32_t y = 2 + (int32_t)r * 14;
             if (r == ui.setrow)
-                cv_rect(4, y - 2, 232, 15, C_WHITE);
+                cv_rect(4, y - 1, 232, 14, C_WHITE);
             cv_text(10, y, &FONT_XS, ST_NAME[r], r == ui.setrow ? C_BLACK : C_GRAY);
             setup_text(r, v);
             cv_text(150, y, &FONT_XS, v, r == ui.setrow ? C_BLACK : C_WHITE);
         }
         cv_text(10, 103, &FONT_XS, "FIRMWARE", C_DIM);
         cv_text(150, 103, &FONT_XS, APP_VERSION, C_DIM);
-        cv_text(10, 117, &FONT_XS, "SELECT turn   K1 change   HOME back", C_GRAY);
+        cv_text(10, 117, &FONT_XS, ui.setrow != ST_RESET ? "SELECT turn   K1 change   HOME back"
+                : ui.reset_arm ? "SEL resets everything   K1 back to NO" : "K1 to YES, then SEL   HOME back", C_GRAY);
     } else if (ui.page == PG_ENV || ui.page == PG_LFO || ui.page == PG_FILTER) {
         /* a page of the voice with a picture: the shape across the top, drawn from the values; under it K1 to K4
          * in four colours, each the colour of its part of the picture; the knob being turned is drawn heavier */
@@ -3023,6 +3101,10 @@ void app_ui_init(void)
     ui.bottom_key = -1;
     touch_on(1);
     lcd_fill(0, 0, 240, 240, C_BLACK);
+    ui.boot_t0 = plat_ms();
+    ui.boot_home = 0;
+    ui.page = PG_HOME;                   /* (a start is on the harmony view: the simulator's restart keeps the rest) */
+    ui.reset_arm = 0;
     ui.title = 1;                        /* the title first, a moment (app_frame) */
     ui.title_st = 0;
     ui.title_at = plat_ms();
@@ -3358,6 +3440,8 @@ int app_expect(const char *what, int *got)
         *got = !memcmp(&dr_par[ui.drum], dr_made(ui.drum), sizeof(dr_par_t));
     else if (!strcmp(what, "setrow"))
         *got = ui.setrow;
+    else if (!strcmp(what, "resetarm"))
+        *got = ui.reset_arm;
     else if (!strcmp(what, "bleoff"))
         *got = set.ble_off;
     else if (!strcmp(what, "pick"))

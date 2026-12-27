@@ -1,0 +1,124 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* The manual's page: Letter, the firmware's own black, white, and greys, with the knobs' four colours where the
+ * screen uses them. Built to a PDF by tools/manual.sh (headless Chrome). */
+@page {
+  size: Letter;
+  margin: 0.8in 0.85in 0.95in;
+  @bottom-left { content: "Scale Navigator Ensemble"; font: 600 8pt "Avenir Next Condensed", "Arial Narrow", sans-serif;
+                 letter-spacing: 0.08em; text-transform: uppercase; color: #6b6b6b; }
+  @bottom-right { content: counter(page); font: 600 9pt "Avenir Next Condensed", "Arial Narrow", sans-serif; color: #111; }
+}
+@page :first { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
+
+:root {
+  --ink: #111; --mid: #6b6b6b; --rule: #cfcfcb; --wash: #f2f2ef;
+  --k1: #ffb8ff; --k2: #dda0ff; --k3: #5cffe8; --k4: #96aeff;
+  --cond: "Avenir Next Condensed", "DIN Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --text: Charter, "Iowan Old Style", Georgia, serif;
+  --mono: Menlo, "SF Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { font: 10.2pt/1.47 var(--text); color: var(--ink); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; }
+p { margin: 0 0 0.62em; }
+a { color: inherit; text-decoration: none; }
+code { font: 0.86em var(--mono); }
+pre { font: 8.2pt/1.5 var(--mono); background: var(--wash); margin: 0.5em 0 0.8em; padding: 0.55em 0.75em;
+      white-space: pre-wrap; break-inside: avoid; }
+.url { font-family: var(--cond); font-weight: 600; letter-spacing: 0.03em; }
+
+/* ---- the cover */
+.cover { height: 11in; width: 8.5in; background: #000; color: #fff; display: flex; flex-direction: column;
+         align-items: center; padding-top: 1.55in; break-after: page; }
+.cover-mark { width: 3.6in; height: 3.6in; }
+.cover h1 { font: 600 40pt/1 var(--cond); letter-spacing: 0.06em; text-transform: uppercase; margin: 0.35in 0 0;
+            text-align: center; }
+.cover h1 span { display: block; }
+.cover h1 .lilac { color: var(--k2); margin-top: 0.12in; }
+.cover-sub { font: 500 15pt var(--cond); letter-spacing: 0.08em; text-transform: uppercase; color: #9a9a9a;
+             margin: 0.42in 0 0; }
+.cover-what { font: 600 15pt var(--cond); letter-spacing: 0.3em; text-transform: uppercase; margin: 0.12in 0 0; }
+.cover-foot { margin-top: auto; margin-bottom: 0.7in; text-align: center; font: 8.5pt/1.6 var(--text); color: #9a9a9a; }
+.cover-foot code { color: #fff; }
+
+/* ---- contents */
+.toc { break-after: page; }
+.toc ol { list-style: none; margin: 0.3in 0 0; padding: 0; counter-reset: ch; width: 5in; }
+.toc li { counter-increment: ch; display: flex; align-items: baseline; font: 600 13pt/1 var(--cond); letter-spacing: 0.05em;
+          text-transform: uppercase; padding: 0.085in 0; border-bottom: 1px solid var(--rule); }
+.toc li::before { content: counter(ch); width: 0.42in; color: var(--mid); }
+.toc li a { flex: 1; }
+.toc .pg { color: var(--ink); min-width: 0.3in; text-align: right; }
+
+/* ---- chapters */
+h2 { font: 600 23pt/1.05 var(--cond); letter-spacing: 0.05em; text-transform: uppercase; margin: 0 0 0.24in;
+     padding-bottom: 0.11in; border-bottom: 2.5px solid var(--ink); display: flex; align-items: center; gap: 0.16in;
+     break-after: avoid; }
+h2 .n { background: var(--ink); color: #fff; font-size: 15pt; min-width: 0.36in; height: 0.36in; display: inline-flex;
+        align-items: center; justify-content: center; padding: 0 0.07in; letter-spacing: 0; }
+h2.plain { display: block; }
+h3 { font: 600 12.5pt/1.2 var(--cond); letter-spacing: 0.07em; text-transform: uppercase; margin: 1.15em 0 0.4em;
+     break-after: avoid; }
+h4 { font: 600 10pt/1.2 var(--cond); letter-spacing: 0.08em; text-transform: uppercase; margin: 0 0 0.35em;
+     break-after: avoid; }
+.chapter { break-before: page; }
+.chapter.flow { break-before: auto; margin-top: 0.42in; }
+.with-screen > div > h3:first-child { margin-top: 0; }
+
+/* the printed controls, as the screen writes them */
+.k { font: 600 0.84em/1 var(--cond); letter-spacing: 0.06em; background: var(--ink); color: #fff; padding: 0.12em 0.36em 0.1em;
+     white-space: nowrap; }
+.k1 { color: var(--k1); } .k2 { color: var(--k2); } .k3 { color: var(--k3); } .k4 { color: var(--k4); }
+.cap, .via { font: 600 0.86em var(--cond); letter-spacing: 0.06em; }
+.via { color: var(--mid); white-space: nowrap; }
+
+/* ---- pictures of the screen */
+.with-screen { display: grid; grid-template-columns: 1fr 2.05in; gap: 0.32in; align-items: start; margin-bottom: 0.2in; }
+figure { margin: 0; break-inside: avoid; }
+figure img { display: block; width: 2.05in; height: 2.05in; image-rendering: pixelated; background: #000; }
+figcaption { font: italic 8.2pt/1.35 var(--text); color: var(--mid); margin-top: 0.07in; }
+.stack { display: flex; flex-direction: column; gap: 0.22in; }
+.pair { display: flex; gap: 0.32in; margin: 0.2in 0 0.1in; }
+.pair figure { width: 2.05in; }
+figure.wide { margin: 0.22in 0 0.2in; }
+figure.wide img { width: 100%; height: auto; image-rendering: auto; background: none; }
+
+/* ---- tables of what a control does */
+table { border-collapse: collapse; width: 100%; margin: 0.35em 0 0.9em; }
+.def th { font: 600 9.2pt/1.35 var(--cond); letter-spacing: 0.06em; text-align: left; vertical-align: top; width: 1%;
+          padding: 0.085in 0.22in 0.07in 0; white-space: nowrap; }
+.def td { vertical-align: top; padding: 0.07in 0; font-size: 9.6pt; line-height: 1.42; }
+.def tr { border-top: 1px solid var(--rule); break-inside: avoid; }
+.def tr:last-child { border-bottom: 1px solid var(--rule); }
+.def.wide-th th { width: 1.95in; white-space: normal; padding-right: 0.2in; }
+.with-screen .def th { width: 1%; padding-right: 0.16in; }
+.with-screen { break-inside: avoid; }
+
+.note { border-left: 3px solid var(--ink); padding: 0.02in 0 0.02in 0.14in; font-size: 9.4pt; margin: 0.75em 0 1em;
+        break-inside: avoid; }
+.example { border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); padding: 0.13in 0 0.07in; margin: 0.16in 0 0.2in;
+           font-size: 9.6pt; break-inside: avoid; }
+.ratios { font: 600 11pt var(--cond); letter-spacing: 0.04em; color: var(--mid); margin: 0.1in 0 0.14in; }
+.ratios b { color: #fff; background: var(--ink); padding: 0.05em 0.3em; }
+.steps { padding-left: 1.2em; margin: 0.4em 0 0.8em; }
+.steps li { margin-bottom: 0.5em; padding-left: 0.2em; }
+.steps li::marker { font: 600 10.5pt var(--cond); }
+
+/* ---- the quick reference: one page */
+.quick h2 { margin-bottom: 0.14in; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0.36in; }
+.quick h4 { margin: 0.13in 0 0.03in; padding-bottom: 0.03in; border-bottom: 1.5px solid var(--ink); font-size: 9.3pt; }
+.cols > div > h4:first-child { margin-top: 0; }
+.ref { margin: 0; }
+.ref th { font: 600 8.4pt/1.25 var(--cond); letter-spacing: 0.05em; text-align: left; vertical-align: top; width: 0.98in;
+          padding: 0.028in 0.08in 0.02in 0; }
+.ref td { font: 8.1pt/1.27 var(--text); padding: 0.026in 0; vertical-align: top; }
+.ref tr { border-bottom: 1px solid #e3e3df; break-inside: avoid; }
+
+/* the chapters with several screens to a page: the pictures a little smaller */
+#design .with-screen, #harmony .with-screen { grid-template-columns: 1fr 1.8in; }
+#design figure img, #harmony figure img { width: 1.8in; height: 1.8in; }
+/* two short chapters that share a page */
+#settings .def th, #home .def th { padding-top: 0.055in; padding-bottom: 0.04in; }
+#settings .def td, #home .def td { padding-top: 0.04in; padding-bottom: 0.04in; }
+#home.flow { margin-top: 0.34in; }
