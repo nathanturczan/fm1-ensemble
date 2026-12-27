@@ -297,3 +297,32 @@ wait 60
 expect_out USB 90 3C 64
 key 7 up
 wait 60
+# pitch bend, channel pressure, the wheel, and the pedal go on with the notes: to the outputs they did not come in at
+# (here they come in at USB, so to Bluetooth and not back to USB), on the notes' channel
+ble connect
+wait 40
+out
+expect thru 13
+midi E0 00 50
+midi D0 30 00
+midi B0 01 40
+midi B0 40 7F
+wait 60
+expect thru 4
+expect_out BLE E0 00 50
+expect_out BLE D0 30 00
+expect_out BLE B0 01 40
+expect_out BLE B0 40 7F
+expect_no_out USB E0 00 50
+expect_no_out USB B0 01 40
+# .. a controller that is not one of those stays here
+midi B0 07 64
+wait 40
+expect thru 0
+midi E0 00 40
+midi D0 00 00
+midi B0 01 00
+midi B0 40 00
+wait 40
+ble disconnect
+wait 40

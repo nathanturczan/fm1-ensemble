@@ -729,6 +729,7 @@ static uint32_t vib_set_rate(void)
     return set.vib_rate >= VIB_RATE_LO && set.vib_rate <= VIB_RATE_HI ? set.vib_rate : 55u;
 }
 static int16_t bend_in;                  /* pitch bend as it came in, -8192..8191 (the tests) */
+static uint32_t thru_n;                  /* (the tests) bends, pressures, wheels, and pedals passed on */
 /* The effects from outside, on the notes' channel: CC 93 the chorus's mix, 94 the delay's, 91 the reverb's (General
  * MIDI's numbers for the chorus and the reverb; 94 beside them). 0 switches the effect off, anything else switches it
  * on at that mix. The value + 1 waits here for the main loop, which owns the settings; they are not kept by this. */
@@ -2028,10 +2029,19 @@ static void midi_in(void)                /* audio interrupt */
                                               * what a key is tuned by */
             bend_in = (int16_t)((int32_t)(d2 << 7 | d1) - 8192);
             sa_synth_bend(bend_in);
+            /* .. and passed on with the notes, to the outputs it did not come in at, on the notes' channel */
+            plat_midi_send(0x0Eu | (0xE0u | ch_out()) << 8 | d1 << 16 | d2 << 24, (TO_USB | TO_BLE) & ~plat_midi_in_from());
+            thru_n++;
         } else if ((st & 0xF0u) == 0xD0u) {  /* channel pressure: vibrato */
             vib_at = (uint8_t)d1;
+            plat_midi_send(0x0Du | (0xD0u | ch_out()) << 8 | d1 << 16, (TO_USB | TO_BLE) & ~plat_midi_in_from());
+            thru_n++;
         } else if ((st & 0xF0u) == 0xB0u) {  /* the controllers: the wheel (vibrato), the pedal, portamento, and
                                               * the three that silence */
+            if (d1 == 1u || d1 == 64u) {     /* (the wheel and the pedal go on with the notes) */
+                plat_midi_send(0x0Bu | (0xB0u | ch_out()) << 8 | d1 << 16 | d2 << 24, (TO_USB | TO_BLE) & ~plat_midi_in_from());
+                thru_n++;
+            }
             if (d1 == 1u)
                 vib_mw = (uint8_t)d2;
             else if (d1 == 5u || d1 == 64u || d1 == 65u)
@@ -5661,6 +5671,8 @@ int app_expect(const char *what, int *got)
         *got = (int)vib_depth();
     else if (!strcmp(what, "listen"))    /* LISTEN TO: LS_* */
         *got = (int)set.listen;
+    else if (!strcmp(what, "thru"))      /* bends, pressures, wheels, and pedals passed on to MIDI out */
+        *got = (int)thru_n, thru_n = 0;  /* (since the last asking) */
     else if (!strcmp(what, "follow"))    /* FOLLOW HOST: FH_* */
         *got = (int)follow_mode();
     else if (!strcmp(what, "hbmsgs"))    /* the host's beat: messages taken, refused; times its place was put anew */
