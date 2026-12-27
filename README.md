@@ -15,10 +15,13 @@ bass, chords, and drums that works every note out from the ensemble's harmony at
 **[The manual (PDF)](docs/Scale-Navigator-Ensemble-Manual.pdf)** has every screen, button, and knob. This page is
 the short version, and the notes for working on the firmware.
 
-The accompaniment, the drums, the filter, the home screen, and the title screen are on the branch `parts` and are
-not in a release yet: the latest release (v0.3.0) has the synth, the arp, sound editing, and the ensemble following
-without them. To try the branch, take `ensemble-fwsc` from one of its
-[builds](https://github.com/nathanturczan/fm1-ensemble/actions) in place of the release's file.
+The latest release is v0.3.0: the synth, the arp, sound editing, and the ensemble following. Everything since is on
+the branch `parts` and is not in a release yet: the accompaniment (bass, chords, and a drum synth, thirteen styles,
+fill-ins, a bank of bass lines and a walking bass), polyrhythm and bar length, the filter and the drawn envelope and
+LFO pages, the home screen with its pages for sounds, drums, and settings, RESET EVERYTHING, the title screen,
+flats and sharps as signs in names, quarter tones, and the Dashboard's root colours. To try the branch, take
+`ensemble-fwsc` from one of its [builds](https://github.com/nathanturczan/fm1-ensemble/actions) in place of the
+release's file.
 
 <p>
   <img src="docs/img/home.png" width="180" alt="The home screen">
@@ -49,15 +52,31 @@ can be put back the same way (the manual's chapter 3, and `docs/RESEARCH.md` for
 
 ## Follow an ensemble
 
-Make an ensemble in the Scale Navigator Dashboard (or use one that exists), then follow it by its name:
+The FM-1 has no internet of its own, so the harmony is carried to it, in one of three ways.
+
+**The bridge, on a computer.** Make an ensemble in the Scale Navigator Dashboard (or use one that exists), then
+follow it by its name:
 
     python3 tools/room_bridge.py "My Ensemble"           # every FM-1 plugged into this computer
     python3 tools/room_bridge.py --ble "My Ensemble"     # and every FM-1 in Bluetooth range (pip install bleak)
 
-The bridge reads the ensemble as a guest and passes its scale, chord, tempo, and name on for as long as it runs. It
-remembers the ensemble, and SEL on the FM-1 lists the others anyone may join. The corner of the screen says how the
-harmony is arriving (USB, BLE, or TRS), LOST when nothing has arrived for 15 seconds, and SOLO when nothing has since
-switch-on (it then plays in C diatonic). The message itself is MIDI on channel 16: [docs/PROTOCOL.md](docs/PROTOCOL.md).
+The bridge reads the ensemble as a guest, once a second, and passes its scale, chord, tempo, and name on for as long
+as it runs. It remembers the ensemble, and SEL on the FM-1 lists the others anyone may join. Whatever hosts the
+ensemble leads this way: with the Dashboard's plugin hosting one inside Ableton Live, pressing play in Live has moved
+an FM-1 through a piece's scales and chords, quarter tones included, about a second behind.
+
+**The Dashboard's iPhone app, with no computer.** An FM-1 control on the app's Ensemble tab sends what the phone
+shows straight to the FM-1s near it over Bluetooth, with no ensemble needed. It has driven an FM-1 from an iPhone,
+and it is on the Dashboard's branch `fm1-bluetooth`
+([scale-navigator-dashboard#486](https://github.com/nathanturczan/scale-navigator-dashboard/issues/486)), not in the
+App Store's version yet. The app must stay in front with the screen on, and it does not answer SEL's list.
+
+**Anything that sends the message.** It is MIDI on channel 16: [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+One leader at a time: two senders overwrite each other every few seconds, and choosing on the FM-1 what it listens
+to is [#41](https://github.com/nathanturczan/fm1-ensemble/issues/41). The corner of the screen says how the harmony
+is arriving (USB, BLE, or TRS), LOST when nothing has arrived for 15 seconds, and SOLO when nothing has since
+switch-on (it then plays in C diatonic).
 
 ## A short tour
 
@@ -82,12 +101,13 @@ switch-on (it then plays in C diatonic). The message itself is MIDI on channel 1
   with its tune, decay, tone, and snap), and the settings.
 - **Quarter tones.** A host's scale with pitches between the keys sits on its twelve keys with those keys bent, for
   the keys, the arp, and the accompaniment; the screen names them with the four standard quarter-tone signs
-  ([the message](docs/PROTOCOL.md#bent-keys-quarter-tones-and-other-tunings)).
+  ([the message](docs/PROTOCOL.md#bent-keys-quarter-tones-and-other-tunings)). The bridge sends them, and so does
+  the iPhone app on its branch; notes passed on to MIDI out stay plain.
 - **Starting over.** RESET EVERYTHING is the last row of the settings (GLO): K1 to YES, then SEL. HOME held while
   switching on does the same.
 
 What is not there yet (a shared downbeat between FM-1s, the next chord ahead of time, keeping a shaped sound,
-effects, a sequencer) is the manual's chapter 15 and the [issues](https://github.com/nathanturczan/fm1-ensemble/issues).
+effects, a sequencer, choosing what the FM-1 listens to) is the manual's chapter 15 and the [issues](https://github.com/nathanturczan/fm1-ensemble/issues).
 
 <br clear="right">
 
@@ -124,7 +144,10 @@ Jean Pierre Cimalando), as RemoteFM1 packaged it for fm1-base. Sources, licences
 (`app/drums.c`; docs/RESEARCH.md, "Drum synthesis"), and the filter over your part is the firmware's
 (`app/filter.c`). No DX7 voices of Yamaha's are in this repository.
 
-The screen is greys and white; the only colour is Scale Navigator's root colours and the four knobs'. The scale is
+The screen is greys and white; the only colour is Scale Navigator's root colours and the four knobs'. The root
+colours are the Dashboard's, as the median of 200 runs of its palette search, since the Dashboard's own differ a
+little from one launch to the next
+([scale-navigator-dashboard#487](https://github.com/nathanturczan/scale-navigator-dashboard/issues/487)). The scale is
 its polygon (the shape of its class, in its root's colour), each note of the chord is in its own colour, and notes
 are spelled by the scale, with real flat and sharp signs: in the names a host sends too, which travel as plain
 letters (`Bb m7b5`) and are drawn as B♭ m7♭5 (`app/names.h` has the rule).

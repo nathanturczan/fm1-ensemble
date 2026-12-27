@@ -107,12 +107,19 @@ install is ever interrupted and the FM-1 does not start, the recovery tools list
 <div class="with-screen">
 <div>
 <p>An ensemble lives in the Scale Navigator Dashboard: whoever hosts it moves through scales and chords there, and
-sets the tempo. The FM-1 has no internet connection of its own, so a small program on a computer, the bridge, reads
-the ensemble and passes its scale, chord, tempo, and name on to the FM-1. Make an ensemble in the Dashboard, or use
-one that exists, and start the bridge with its name:</p>
+sets the tempo. The FM-1 has no internet connection of its own, so the harmony has to be carried to it, and there
+are three ways: the bridge on a computer, which is the one that follows an ensemble; the Dashboard's iPhone app,
+straight over Bluetooth; and anything else that sends the message as MIDI.</p>
+<h3>The bridge, on a computer</h3>
+<p>The bridge is a small program that reads the ensemble and passes its scale, chord, tempo, and name on to the
+FM-1. Make an ensemble in the Dashboard, or use one that exists, and start the bridge with its name:</p>
 <pre>python3 tools/room_bridge.py "My Ensemble"</pre>
 <p>The bridge joins as a guest and feeds every FM-1 plugged into that computer for as long as it runs. It remembers
-the ensemble, so next time <code>python3 tools/room_bridge.py</code> alone is enough.</p>
+the ensemble, so next time <code>python3 tools/room_bridge.py</code> alone is enough. It reads the ensemble once a
+second, so the FM-1 follows about a second behind the host.</p>
+<p>Whatever hosts the ensemble leads the FM-1 this way, the Dashboard's plugin in a DAW included: with the plugin
+hosting an ensemble inside Ableton Live and the bridge following it, pressing play in Live moves the FM-1 through
+the piece's scales and chords, quarter tones and all.</p>
 <h3>Without the cable</h3>
 <pre>python3 tools/room_bridge.py --ble</pre>
 <p>With <code>--ble</code> the bridge also finds every FM-1 in Bluetooth range and feeds it in the same way. The
@@ -123,11 +130,23 @@ devices, and it does not need to: the bridge connects to it directly.</p>
 <p><b class="k">SEL</b> lists the ensembles that anyone may join, the ones Ensemble Jammer's lobby lists. The page
 says ASKING until the bridge answers. <b class="k">SELECT</b> moves through the names, <b class="k">SEL</b> again
 follows the one highlighted, and <b class="k">HOME</b> leaves without changing anything. The one being followed is
-marked NOW.</p>
+marked NOW. Only the bridge answers this list.</p>
 </div>
 <figure><img src="../img/ensembles.png" alt="The list of ensembles"><figcaption>SEL: the ensembles the bridge
 offers.</figcaption></figure>
 </div>
+<h3>An iPhone, with no computer</h3>
+<p>The Scale Navigator Dashboard's iPhone app can send its own scale, chord, and tempo straight to the FM-1s near it
+over Bluetooth, with no computer and no ensemble: what the phone shows is what the FM-1s play in. On the app's
+Ensemble tab, turn the FM-1 control on and allow Bluetooth; it looks for FM-1s and says how many are connected. Keep
+the app in front with the screen on, since it sends only then. This has driven an FM-1 from an iPhone, but it is on
+the Dashboard's branch <code>fm1-bluetooth</code> and is not in the App Store's version yet
+(scale-navigator-dashboard issue 486).</p>
+<h3>One leader at a time</h3>
+<p>The FM-1 takes the harmony from whichever sender it heard last, and only one thing can hold its Bluetooth. A
+phone and a bridge sending together overwrite each other every few seconds, so stop one before starting the other:
+quit the bridge, or turn the app's FM-1 control off. Anything else that sends the message as MIDI on channel 16 can
+lead in the same way (the project's <code>docs/PROTOCOL.md</code>).</p>
 <h3>What the corner of the screen says</h3>
 
 <table class="def">
@@ -200,6 +219,9 @@ host's own name for the scale, drawn with the same signs. Chords arrive from the
 chord note that lies within a quarter tone of a bent scale pitch takes that pitch. While keys are bent the
 accompaniment's bass leaves out its chromatic approach notes. Notes passed on to MIDI out are plain note numbers and
 do not carry the tuning.</p>
+<p>The bridge carries bent keys, and so does the iPhone app on its branch. A piece with quarter-tone scales has been
+played into an FM-1 this way, from the Dashboard's plugin through the bridge, with the bent keys arriving state by
+state. The tuning itself is checked in the simulator, where a bent key reads the pitch its scale gives it.</p>
 </div>
 <figure><img src="../img/harmony_bent.png" alt="D flat diatonic with its A flat a quarter tone flat"><figcaption>D<span class="acc">♭</span> diatonic
 with its A<span class="acc">♭</span> a quarter tone lower: A three quarters flat, the bent key held.</figcaption></figure>
@@ -589,6 +611,7 @@ view.</figcaption></figure>
 <tr><th>K1</th><td>SCALE or CHORD</td></tr>
 <tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, STACK WHITE</td></tr>
 <tr><th>K3</th><td>Interrupt: held notes follow the harmony</td></tr>
+<tr><th>K4</th><td>Nothing</td></tr>
 </table>
 <h4>ARP held</h4>
 <table class="ref">
@@ -662,8 +685,10 @@ keeps settings only. <span class="via">#30</span></td></tr>
 instruments are plain. <span class="via">#40</span></td></tr>
 <tr><th>Melody maker</th><td>Listed on the home screen. <span class="via">#35</span></td></tr>
 <tr><th>Filters for the accompaniment</th><td>The filter is over your own part only. <span class="via">#37</span></td></tr>
-<tr><th>A conductor without a computer</th><td>The bridge runs on a computer; a phone cannot lead yet.
-<span class="via">#9</span></td></tr>
+<tr><th>The phone, for everyone</th><td>The iPhone app leads FM-1s on a branch of the Dashboard, not in the App
+Store's version; Android has no such control. <span class="via">#9</span></td></tr>
+<tr><th>Choosing what to listen to</th><td>The FM-1 follows whichever sender it heard last, and nothing on it says
+who that is or lets you choose. <span class="via">#41</span></td></tr>
 </table>
 </section>
 
@@ -671,14 +696,18 @@ instruments are plain. <span class="via">#40</span></td></tr>
 <section class="chapter flow" id="trouble">
 <h2><span class="n">16</span>When something is wrong</h2>
 <table class="def wide-th">
-<tr><th>The corner says SOLO or LOST</th><td>The bridge is not reaching the FM-1. Check that it is still running in
-its terminal and that it printed the ensemble's name. Over USB, check the cable carries data and that no other
-program has the FM-1's MIDI port open. LOST clears by itself when the harmony arrives again.</td></tr>
+<tr><th>The corner says SOLO or LOST</th><td>Nothing is reaching the FM-1. With the bridge, check that it is still
+running in its terminal and that it printed the ensemble's name; over USB, check the cable carries data and that no
+other program has the FM-1's MIDI port open. With the iPhone app, check that it is in front with the screen on and
+that its FM-1 control says connected. LOST clears by itself when the harmony arrives again.</td></tr>
 <tr><th>It follows, and the scale never changes</th><td>The bridge may be following a different ensemble from the one
 the host is in. Press SEL and choose it from the list, or start the bridge with the ensemble's exact name.</td></tr>
-<tr><th>Bluetooth does not connect</th><td>Start the bridge with <code>--ble</code>. On the FM-1, check BLUETOOTH is
-ON in the settings. Only one thing can hold the FM-1's Bluetooth at a time, so disconnect it from any phone or other
-program first. It is normal for the FM-1 to be missing from the computer's Bluetooth settings.</td></tr>
+<tr><th>Bluetooth does not connect</th><td>On the FM-1, check BLUETOOTH is ON in the settings. Only one thing can
+hold the FM-1's Bluetooth at a time: to use the bridge (started with <code>--ble</code>), turn the iPhone app's FM-1
+control off first, and to use the phone, quit the bridge. It is normal for the FM-1 to be missing from a computer's
+or a phone's Bluetooth settings.</td></tr>
+<tr><th>The harmony jumps back and forth</th><td>Two senders are leading at once, a phone and a bridge for example.
+Stop one of them.</td></tr>
 <tr><th>The installer does not find the FM-1</th><td>Stop the bridge first: it holds the USB connection. Then check
 the cable and that the FM-1 is switched on.</td></tr>
 <tr><th>A key makes no sound</th><td>In FILTER, keys outside the harmony are silent, and in STACK WHITE the black keys
@@ -710,7 +739,8 @@ MPL-2.0 and Apache-2.0; sources and changes are in <code>app/third_party/saadet-
 <tr><th>Tonalign</th><td>The mapping of keys onto a scale or chord, and the keyboard at the bottom of the screen,
 are ported from Tonalign, Scale Navigator's plugin.</td></tr>
 <tr><th>Scale Navigator</th><td>The scale network, the polygons of the scale classes, the root colours, and the mark
-on the cover.</td></tr>
+on the cover. The colours are the Dashboard's, taken as the middle of 200 runs of its palette search, because the
+Dashboard's own differ a little from one launch to the next.</td></tr>
 <tr><th>The accompaniment</th><td>The engine began in a companion project of the author's. The walking bass follows the
 method of Ed Friedland's <i>Building Walking Bass Lines</i>; nothing from the book is reproduced. The styles and
 fills are written from common practice.</td></tr>
