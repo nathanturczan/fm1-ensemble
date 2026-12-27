@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 RemoteFM1 contributors */
-/* Changed for the ensemble firmware, 2026: sa_synth_rom_count, sa_synth_rom_name, sa_synth_load_rom,
+/* Changed for the ensemble firmware, 2026: sa_synth_vibrato; sa_synth_rom_count, sa_synth_rom_name, sa_synth_load_rom,
  * sa_synth_macro, sa_synth_carriers, sa_synth_mono; SA_PARTS parts (the sa_synth_part_* calls); sa_synth_lead_fx. */
 /* The standalone instrument's DX7: saadet's FM6 (firmware/third_party/saadet-fm6) behind a small API. sa_synth.c is
  * its own unit (fm1.toml o2: -O2); everything else calls these.
@@ -61,7 +61,12 @@ void sa_synth_note_off(uint32_t note);
 void sa_synth_tune(uint32_t key, int32_t tenths);      /* key 0..11 (C = 0) bent by tenths of a cent, in every octave and
                                                         * part; a sounding note moves there in a few blocks */
 int32_t sa_synth_bent(uint32_t part, uint32_t note);   /* what a sounding note is bent by now, Q24 octaves (0: none) */
-void sa_synth_bend(int32_t bend);                      /* -8192..8191 (the 14-bit value - 8192) */
+void sa_synth_bend(int32_t bend);                      /* -8192..8191 (the 14-bit value - 8192): part 0's, by the
+                                                        * range of SA_FN_PBUP / PBDN, added to a key's tuning */
+void sa_synth_vibrato(uint32_t depth, uint32_t tenths_hz);   /* part 0's pitch up and down by a sine: depth 0..127
+                                                        * (127: 50 cents either way; it comes in and goes out over
+                                                        * some blocks), at tenths of a hertz (10..150). With the render */
+int32_t sa_synth_vibrato_now(void);                    /* what it adds in this block, Q24 octaves */
 void sa_synth_cc(uint32_t cc, uint32_t value);         /* 1 wheel, 2 breath, 4 foot, 5 portamento time,
                                                         * 64 sustain, 65 portamento, 120 all sound off,
                                                         * 121 reset controllers, 123 all notes off */

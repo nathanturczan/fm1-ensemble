@@ -22,3 +22,6 @@ app/build/host/ensemble_host app/tests/change.txt app/build/host/change
 # the note colours' depth, the arp's gate and swing, LISTEN TO, HOME held, the low battery: from a first start too
 rm -rf app/build/host/more && mkdir -p app/build/host/more
 app/build/host/ensemble_host app/tests/more.txt app/build/host/more
+# MIDI in: pitch bend and its range, the notes' channel, the wheel, channel pressure, the pedal
+rm -rf app/build/host/midi && mkdir -p app/build/host/midi
+app/build/host/ensemble_host app/tests/midi.txt app/build/host/midi

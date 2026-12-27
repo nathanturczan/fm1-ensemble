@@ -1,0 +1,299 @@
+# MIDI in (issue #44): pitch bend and its range, the notes' channel, the wheel, channel pressure, the pedal. The pitch
+# is measured from the sound itself (hz10: tenths of a hertz). From a first start of its own (./test.sh).
+wait 700
+listen
+wait 40
+# a note from outside on channel 1: A4, 440 Hz (the sound dies away, so the note is struck again for each measure)
+midi 90 45 64
+wait 300
+expect note 69
+midi 80 45 00
+midi 90 45 64
+wait 150
+expect hz10 >0
+wait 700
+expect hz10 >4395
+wait 700
+expect hz10 <4405
+# pitch bend all the way up: 2 semitones at a first start (493.9 Hz), and down (392.0 Hz)
+expect bendup 2
+expect benddown 2
+midi E0 7F 7F
+wait 300
+expect bend 8191
+midi 80 45 00
+midi 90 45 64
+wait 150
+expect hz10 >0
+wait 700
+expect hz10 >4930
+wait 700
+expect hz10 <4945
+midi E0 00 00
+wait 300
+expect bend -8192
+midi 80 45 00
+midi 90 45 64
+wait 150
+expect hz10 >0
+wait 700
+expect hz10 >3915
+wait 700
+expect hz10 <3925
+# BEND UP to 12 (a row of the settings): all the way up is an octave, down stays 2
+midi E0 7F 7F
+tap GLO
+wait 60
+expect page 9
+spin SELECT 4
+wait 40
+spin SELECT 4
+wait 40
+spin SELECT 2
+wait 40
+expect setrow 10
+said BEND UP
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+said BEND UP 12
+expect bendup 12
+expect benddown 2
+expect dirty 1
+wait 300
+midi 80 45 00
+midi 90 45 64
+wait 150
+expect hz10 >0
+wait 700
+expect hz10 >8785
+wait 700
+expect hz10 <8815
+shot settings_midi.png
+# the bend adds to a key's tuning: A a quarter tone flat (50 cents), half the bend up (6 semitones): 604.5 Hz,
+# where the bend alone gives 622.3
+midi E0 00 60
+wait 300
+midi 80 45 00
+midi 90 45 64
+wait 150
+expect hz10 >0
+wait 700
+expect hz10 >6215
+wait 700
+expect hz10 <6230
+midi BF 14 40
+midi BF 15 00
+midi BF 16 40
+midi BF 17 00
+midi BF 18 40
+midi BF 19 00
+midi BF 1A 40
+midi BF 1B 00
+midi BF 1C 40
+midi BF 1D 00
+midi BF 1E 40
+midi BF 1F 00
+midi BF 20 40
+midi BF 21 00
+midi BF 22 40
+midi BF 23 00
+midi BF 24 40
+midi BF 25 00
+midi BF 26 3C
+midi BF 27 0C
+midi BF 28 40
+midi BF 29 00
+midi BF 2A 40
+midi BF 2B 00
+midi BF 2D 70
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 20
+wait 300
+expect bent 1
+expect tune9 -500
+expect bentnote -500
+midi 80 45 00
+midi 90 45 64
+wait 150
+expect hz10 >0
+wait 700
+expect hz10 >6035
+wait 700
+expect hz10 <6055
+# the bend back to the middle: the bent key alone, 427.5 Hz
+midi E0 00 40
+wait 300
+expect bend 0
+midi 80 45 00
+midi 90 45 64
+wait 150
+expect hz10 >0
+wait 700
+expect hz10 >4268
+wait 700
+expect hz10 <4282
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 20
+wait 300
+expect bent 0
+# the wheel (CC 1) is a vibrato: the pitch goes up and down round the note; back at 0 it is still
+midi 80 45 00
+midi 90 45 64
+wait 150
+expect hz10 >0
+wait 1000
+expect hzspread <2
+expect hz10 >0
+midi B0 01 7F
+wait 300
+expect vibrato 127
+midi 80 45 00
+midi 90 45 64
+wait 150
+expect hz10 >0
+wait 1500
+expect hzspread >3
+expect hz10 >4370
+wait 1090
+expect hz10 <4430
+midi B0 01 00
+wait 400
+expect vibrato 0
+midi 80 45 00
+midi 90 45 64
+wait 150
+expect hz10 >0
+wait 1000
+expect hzspread <2
+# channel pressure the same
+midi D0 50 00
+wait 300
+expect vibrato 80
+midi 80 45 00
+midi 90 45 64
+wait 150
+expect hz10 >0
+wait 1000
+expect hzspread >2
+midi D0 00 00
+wait 300
+expect vibrato 0
+# the pedal (CC 64) holds a note let go; up, it ends
+midi B0 40 7F
+midi 80 45 00
+wait 300
+expect note -1
+expect sounding 1
+midi B0 40 00
+wait 1500
+expect sounding 0
+# CC 123: the notes from outside end
+midi 90 45 64
+midi 90 48 64
+wait 100
+expect inheld 2
+midi B0 7B 00
+wait 100
+expect inheld 0
+expect note -1
+# MIDI CHANNEL: ANY at a first start; then 1, 4, 5 (2 and 3 are the bass's and the chords', 10 the drums', 16 the
+# harmony's). On 5: channel 1 is not heard, channel 5 is, and a key sends on it
+expect channel 0
+spin SELECT -1
+wait 40
+expect setrow 9
+said MIDI CHANNEL
+spin K1 1
+wait 40
+said MIDI CHANNEL 1
+spin K1 1
+wait 40
+said MIDI CHANNEL 4
+spin K1 1
+wait 40
+said MIDI CHANNEL 5
+expect channel 5
+tap GLO
+wait 60
+expect page 0
+midi 90 45 64
+wait 100
+expect note -1
+midi E0 7F 7F
+wait 50
+expect bend 0
+midi 94 45 64
+wait 100
+expect note 69
+midi E4 00 50
+wait 50
+expect bend 2048
+midi E4 00 40
+midi 84 45 00
+wait 100
+expect note -1
+out
+key 7 down
+wait 60
+expect note 60
+expect_out USB 94 3C 64
+key 7 up
+wait 60
+expect_out USB 84 3C 00
+# .. the bass's channel is the bass's still
+midi 91 24 64
+wait 60
+expect part1 1
+midi 81 24 00
+wait 60
+# back to ANY: the keys send on channel 1
+tap GLO
+wait 60
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+said MIDI CHANNEL ANY
+expect channel 0
+tap GLO
+wait 60
+out
+key 7 down
+wait 60
+expect_out USB 90 3C 64
+key 7 up
+wait 60

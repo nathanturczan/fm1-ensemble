@@ -282,7 +282,12 @@ typedef struct {
     uint8_t arp_gate;                    /* the arp's note, % of its step: 20..100 (ARP held, K4) */
     uint8_t arp_swing;                   /* where a pair of the arp's steps has its second, %: 50..75 (ARP held, SELECT) */
     uint8_t listen;                      /* which input the harmony is taken from: LS_* (the settings' LISTEN TO) */
+    uint8_t channel;                     /* the notes' MIDI channel, 1..16, sent on and listened to; 0: sent on 1,
+                                          * every channel listened to that is not another part's (MIDI CHANNEL) */
+    uint8_t bend_up, bend_dn;            /* pitch bend's range in semitones + 1, up and down: 1..13; 0: 2 semitones
+                                          * (BEND UP, BEND DOWN) */
 } settings_t;
+#define BEND_MAX 12                      /* (the engine's most: a DX7's) */
 #define METER_LO 2u
 #define METER_HI 9u
 #define TRANSPOSE_MAX 12
@@ -592,10 +597,19 @@ static void sysex_take(void)             /* main loop */
 static volatile uint8_t mode_seq;        /* MONO or POLY changed: the render tells the engine (the notes' context) */
 static uint8_t mode_done;
 
-static void voice_mode(void)             /* main loop: MONO / POLY and the glide, as the settings have them */
+static int32_t bend_range(uint32_t down) /* semitones */
+{
+    uint32_t v = down ? set.bend_dn : set.bend_up;
+    return v >= 1u && v <= BEND_MAX + 1u ? (int32_t)v - 1 : 2;
+}
+
+static void voice_mode(void)             /* main loop: MONO / POLY, the glide, and pitch bend's range, as the settings
+                                          * have them */
 {
     sa_synth_function(SA_FN_PTIME, set.glide * 127 / 99);
     sa_synth_function(SA_FN_PMODE, set.glide > 0u);
+    sa_synth_function(SA_FN_PBUP, bend_range(0));
+    sa_synth_function(SA_FN_PBDN, bend_range(1));
     mode_seq++;
 }
 
@@ -630,6 +644,20 @@ typedef struct {
  * range is silent. */
 static volatile int8_t tr_now;           /* main loop: set.transpose */
 static act_t act[NACT];
+/* The notes' MIDI channel (issue #44). Channel 16 is the harmony's, 10 the drums', 2 and 3 the accompaniment's bass
+ * and chords, so the setting offers the others. Unset (ANY), the keys send on channel 1 and notes, pitch bend and
+ * the controllers are taken from any of them. */
+static uint32_t ch_out(void)
+{
+    return set.channel >= 1u && set.channel <= 16u ? set.channel - 1u : 0u;
+}
+static int ch_taken(uint32_t ch)         /* 0..15: another part's, or the harmony's */
+{
+    return ch == 1u || ch == 2u || ch == 9u || ch == 15u;
+}
+/* A vibrato from outside: the wheel (CC 1) and channel pressure, 0..127 each; the larger is its depth. */
+static uint8_t vib_mw, vib_at;
+static int16_t bend_in;                  /* pitch bend as it came in, -8192..8191 (the tests) */
 static uint32_t act_hs_seq, act_map_seq;
 static volatile uint32_t act_in_seq;     /* notes from MIDI in started or ended: the screen's arrows */
 
@@ -649,7 +677,7 @@ static void sound_on(act_t *a)
     if (a->snd < 0)
         return;
     voice_on(a->snd, a->vel);
-    plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)a->snd << 16 | (uint32_t)a->vel << 24, a->to);
+    plat_midi_send(0x09u | (0x90u | ch_out()) << 8 | (uint32_t)a->snd << 16 | (uint32_t)a->vel << 24, a->to);
 }
 
 static void sound_off(act_t *a)          /* unless another held note sounds the same one */
@@ -659,7 +687,7 @@ static void sound_off(act_t *a)          /* unless another held note sounds the 
     if (n < 0 || act_shared(n, a))
         return;
     voice_off(n);
-    plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)n << 16, a->to);
+    plat_midi_send(0x08u | (0x80u | ch_out()) << 8 | (uint32_t)n << 16, a->to);
 }
 
 static void in_off(int32_t orig, uint32_t src)
@@ -1472,10 +1500,38 @@ static void midi_in(void)                /* audio interrupt */
             else
                 sa_synth_part_note_off(st & 0x0Fu, d1);
         }
+        else if (set.channel ? (st & 0x0Fu) != ch_out() : ch_taken(st & 0x0Fu))
+            ;                                /* not the notes' channel */
         else if ((st & 0xF0u) == 0x90u && d2)        /* a note from outside is mapped too, and passed on */
             in_on((int32_t)d1, d2, (TO_USB | TO_BLE) & ~plat_midi_in_from(), 1);
         else if ((st & 0xF0u) == 0x80u || (st & 0xF0u) == 0x90u)
             in_off((int32_t)d1, 1);
+        else if ((st & 0xF0u) == 0xE0u) {    /* pitch bend: the player's part, by BEND UP and BEND DOWN, added to
+                                              * what a key is tuned by */
+            bend_in = (int16_t)((int32_t)(d2 << 7 | d1) - 8192);
+            sa_synth_bend(bend_in);
+        } else if ((st & 0xF0u) == 0xD0u) {  /* channel pressure: vibrato */
+            vib_at = (uint8_t)d1;
+        } else if ((st & 0xF0u) == 0xB0u) {  /* the controllers: the wheel (vibrato), the pedal, portamento, and
+                                              * the three that silence */
+            if (d1 == 1u)
+                vib_mw = (uint8_t)d2;
+            else if (d1 == 5u || d1 == 64u || d1 == 65u)
+                sa_synth_cc(d1, d2);
+            else if (d1 == 120u || d1 == 121u || d1 == 123u) {
+                if (d1 != 121u) {            /* the notes from outside end (the keys held here stay) */
+                    uint32_t i;
+                    for (i = 0; i < NACT; i++)
+                        if (act[i].orig >= 0 && act[i].src == 1u)
+                            in_off(act[i].orig, 1);
+                    sa_synth_cc(64, 0);
+                } else {
+                    vib_mw = vib_at = 0;
+                    bend_in = 0;
+                    sa_synth_cc(121, 0);
+                }
+            }
+        }
     }
     if (dr_aud_done != dr_aud_seq) {
         dr_aud_done = dr_aud_seq;
@@ -1503,6 +1559,18 @@ static uint32_t fx_measure(const int32_t *b, uint32_t n, uint32_t *dif)
     *dif += d;
     return a;
 }
+#endif
+
+static uint32_t vib_depth(void)          /* 0..127: the vibrato to play now */
+{
+    return vib_mw > vib_at ? vib_mw : vib_at;
+}
+
+#ifdef PLAT_HOST
+/* (the tests) the player's pitch, measured from what is rendered: the wave's upward crossings of 0, counted, with
+ * the shortest and the longest time between two */
+static uint32_t hz_n, hz_at, hz_first, hz_last, hz_lo, hz_hi;
+static int32_t hz_was;
 #endif
 
 static void lead_fx(int32_t *b, uint32_t n)
@@ -1535,7 +1603,25 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     beat_run(n);
     if (n > APP_BLOCK)
         n = APP_BLOCK;
+    sa_synth_vibrato(vib_depth(), 55);
     sa_synth_render_mono(snd_mono, n);
+#ifdef PLAT_HOST
+    for (i = 0; i < n; i++) {                /* the pitch that sounds: where the wave goes up through 0 */
+        if (hz_was < 0 && snd_mono[i] >= 0) {
+            if (hz_n) {
+                uint32_t per = hz_at - hz_last;
+                hz_lo = hz_n == 1u || per < hz_lo ? per : hz_lo;
+                hz_hi = hz_n == 1u || per > hz_hi ? per : hz_hi;
+            } else {
+                hz_first = hz_at;
+            }
+            hz_last = hz_at;
+            hz_n++;
+        }
+        hz_was = snd_mono[i];
+        hz_at++;
+    }
+#endif
     dr_render(snd_mono, n);
     for (i = 0; i < n; i++) {
         float y = (float)snd_mono[i] * g, a = y < 0.0f ? -y : y;
@@ -1577,6 +1663,8 @@ static void settings_defaults(void)
     set.arp_gate = 50;
     set.arp_swing = 50;
     set.listen = LS_ANY;
+    set.channel = 0;
+    set.bend_up = set.bend_dn = 0;
     set.transpose = 0;
     set.mono = 0;
     set.glide = 0;
@@ -1699,6 +1787,12 @@ void app_init(void)
         set.arp_swing = 50;
     if (set.listen >= LS_N)
         set.listen = LS_ANY;
+    if (set.channel > 16u || (set.channel && ch_taken(set.channel - 1u)))
+        set.channel = 0;
+    if (set.bend_up > BEND_MAX + 1u)
+        set.bend_up = 0;
+    if (set.bend_dn > BEND_MAX + 1u)
+        set.bend_dn = 0;
     if (set.transpose < -TRANSPOSE_MAX || set.transpose > TRANSPOSE_MAX)
         set.transpose = 0;
     if (set.arp_mode >= ARP_NMODE)
@@ -2540,9 +2634,11 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"LFO", "LFO", PG_LFO},
     {"FILTER", "FX", PG_FILTER},         /* (FX for now: the printed word is the effects', issue #30) */
 };
-enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_ARP_MODE, ST_CHANGE, ST_LISTEN, ST_RESET, ST_N };
+enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_ARP_MODE, ST_CHANGE, ST_LISTEN, ST_CHANNEL,
+       ST_BEND_UP, ST_BEND_DN, ST_RESET, ST_N };
 static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "ARP RATE", "ARP OCTAVES",
-                                         "ARP PATTERN", "CHANGE ON", "LISTEN TO", "RESET EVERYTHING"};
+                                         "ARP PATTERN", "CHANGE ON", "LISTEN TO", "MIDI CHANNEL", "BEND UP",
+                                         "BEND DOWN", "RESET EVERYTHING"};
 static const char *const LS_NAME[LS_N] = {"ANY", "USB", "BLUETOOTH", "TRS", "NONE"};
 static const char *const CH_NAME[CH_N] = {"NOW", "32ND", "STEP", "BEAT", "BAR"};
 static const char *const BOCT_NAME[ACC_NBOCT] = {"LOW", "MIDDLE", "HIGH", "HIGHEST"};   /* the bass's octave, as drawn and said */
@@ -2630,6 +2726,13 @@ static void setup_text(uint32_t row, char *t)   /* 16 bytes: a setting's value a
         text_cat(t, CH_NAME[chg_mode()]);
     else if (row == ST_LISTEN)
         text_cat(t, LS_NAME[set.listen % LS_N]);
+    else if (row == ST_CHANNEL) {
+        if (set.channel)
+            int_text(set.channel, t);
+        else
+            text_cat(t, "ANY");
+    } else if (row == ST_BEND_UP || row == ST_BEND_DN)
+        int_text(bend_range(row == ST_BEND_DN), t);
     else
         text_cat(t, ui.reset_arm ? "YES" : "NO");
 }
@@ -2718,6 +2821,20 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
         set.acc_change = (uint8_t)(clamp((int32_t)chg_mode() + (e > 0 ? 1 : -1), 0, (int32_t)CH_N - 1) + 1);
     } else if (row == ST_LISTEN) {
         set.listen = (uint8_t)clamp((int32_t)set.listen + (e > 0 ? 1 : -1), 0, (int32_t)LS_N - 1);
+    } else if (row == ST_CHANNEL) {      /* ANY, then the channels no other part has */
+        int32_t v = set.channel;
+        do
+            v += e > 0 ? 1 : -1;
+        while (v >= 1 && v <= 16 && ch_taken((uint32_t)v - 1u));
+        if (v >= 0 && v <= 16 && v != set.channel) {
+            keys_release();              /* (what sounds was sent on the channel it had) */
+            set.channel = (uint8_t)v;
+        }
+    } else if (row == ST_BEND_UP || row == ST_BEND_DN) {
+        uint8_t *b = row == ST_BEND_DN ? &set.bend_dn : &set.bend_up;
+        *b = (uint8_t)(clamp(bend_range(row == ST_BEND_DN) + (e > 0 ? 1 : -1), 0, BEND_MAX) + 1);
+        sa_synth_function(SA_FN_PBUP, bend_range(0));    /* (the notes sound on) */
+        sa_synth_function(SA_FN_PBDN, bend_range(1));
     }
     changed();
     setup_text(row, t);
@@ -4430,6 +4547,21 @@ int app_expect(const char *what, int *got)
         *got = (int)(arp_gate_fr * 1000u / 44100u);
     else if (!strcmp(what, "arplatems"))      /* how long the last second-of-two step was held back, ms */
         *got = (int)(arp_late_fr * 1000u / 44100u);
+    else if (!strcmp(what, "hz10")) {    /* the pitch sounding since asked last, tenths of a hertz (0: none) */
+        *got = hz_n > 1u ? (int)((long long)(hz_n - 1u) * 441000 / (hz_last - hz_first)) : 0;
+        hz_n = 0;
+    } else if (!strcmp(what, "hzspread"))    /* .. and how far its period moved, frames (asked before hz10) */
+        *got = hz_n > 2u ? (int)(hz_hi - hz_lo) : 0;
+    else if (!strcmp(what, "channel"))   /* MIDI CHANNEL: 0 ANY */
+        *got = (int)set.channel;
+    else if (!strcmp(what, "bendup"))
+        *got = (int)bend_range(0);
+    else if (!strcmp(what, "benddown"))
+        *got = (int)bend_range(1);
+    else if (!strcmp(what, "bend"))      /* pitch bend as it came in */
+        *got = (int)bend_in;
+    else if (!strcmp(what, "vibrato"))   /* the vibrato's depth asked for, 0..127 */
+        *got = (int)vib_depth();
     else if (!strcmp(what, "listen"))    /* LISTEN TO: LS_* */
         *got = (int)set.listen;
     else if (!strcmp(what, "hsdeaf")) {  /* harmony messages not listened to since the last asking */

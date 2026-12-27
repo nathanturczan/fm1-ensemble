@@ -238,6 +238,30 @@ static void sa_room(uint32_t p, uint32_t note)
 static int32_t sa_tune[12];              /* what each key is bent by now */
 static int32_t sa_bent[NTRK][NVOICE];    /* what each voice is bent by, on its way there */
 
+/* A vibrato to play with (sa_synth_vibrato): part 0's pitch moved up and down by a sine of its own, whatever the
+ * loaded voice's LFO does, added where a key's tuning is. The depth moves to what is asked over some blocks, so a
+ * vibrato comes in and goes out without a step. */
+#define SA_VIB_FULL 699050               /* the most, either way: 50 cents (Q24 octaves: 2^24 / 24) */
+static uint32_t sa_vib_ph, sa_vib_inc = 17140913u;   /* 5.5 Hz: Hz * 2^32 * SA_CTL / SA_FS */
+static int32_t sa_vib_want, sa_vib_depth;            /* 0..127 << 8 */
+static int32_t sa_vib_now;                           /* what it adds in this block */
+
+static void sa_vib_block(void)
+{
+    int32_t p, a, d = sa_vib_want - sa_vib_depth;
+    sa_vib_depth += d > 64 || d < -64 ? d / 32 : d;       /* (most of the way in 70 ms) */
+    if (!sa_vib_depth) {
+        sa_vib_ph = 0;                       /* (the next one starts by going up from the note) */
+        sa_vib_now = 0;
+        return;
+    }
+    sa_vib_ph += sa_vib_inc;
+    p = (int32_t)sa_vib_ph >> 16;            /* -32768..32767: a turn */
+    a = p < 0 ? -p : p;
+    p = p * (32768 - a) >> 13;               /* a sine near enough: -32768..32768 */
+    sa_vib_now = (int32_t)((int64_t)p * sa_vib_depth * (SA_VIB_FULL / 127) >> 23);
+}
+
 /* a note starts on voice v (saadet's voice_start): a voice that was silent ramps up from 0 in its first block, one
  * that sounded goes on from its level (FM6 restarts its envelopes from where they are) */
 static void sa_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel)
@@ -272,6 +296,8 @@ static void sa_block(track_t *t, int32_t *out)
     memset(out, 0, CTL * sizeof *out);
     audio_batch_active = sa_mp.cores > 1u;
     sa_njobs = 0;
+    if (t == T)
+        sa_vib_block();
     fm6_block(t);                        /* the patch, the controllers, the LFO, the voices rung out (Dexed's) */
     if (!live) {
         if (sa_njobs)
@@ -299,7 +325,7 @@ static void sa_block(track_t *t, int32_t *out)
             int32_t *b = &sa_bent[t - trk][i], d = sa_tune[v->note % 12u] - *b;
             if (d)                           /* an eighth of the way a block (0.7 ms), the last 2 cents at once */
                 *b += d > 32768 || d < -32768 ? d / 8 : d;
-            m.plog = *b;
+            m.plog = *b + (t == T ? sa_vib_now : 0);
         }
         fm6_render(t, v, out, CTL, &m);   /* (batch: queued) */
         nr++;
@@ -485,6 +511,12 @@ int32_t sa_synth_bent(uint32_t part, uint32_t note)
 }
 
 void sa_synth_bend(int32_t bend) { T->bend_raw = clamp(bend, -8192, 8191); }
+void sa_synth_vibrato(uint32_t depth, uint32_t tenths_hz)
+{
+    sa_vib_want = (int32_t)(depth > 127u ? 127u : depth) << 8;
+    sa_vib_inc = (uint32_t)clamp((int32_t)tenths_hz, 10, 150) * 311653u;   /* 0.1 Hz: 2^32 * SA_CTL / SA_FS / 10 */
+}
+int32_t sa_synth_vibrato_now(void) { return sa_vib_now; }
 void sa_synth_aftertouch(uint32_t value) { T->at = (uint8_t)(value & 127u); }
 
 void sa_synth_cc(uint32_t cc, uint32_t value)
