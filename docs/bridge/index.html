@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Follow an ensemble · Scale Navigator Ensemble</title>
+<link rel="stylesheet" href="../install/install.css">
+<link rel="stylesheet" href="bridge.css">
+</head>
+<body>
+<main>
+  <h1>Follow an ensemble</h1>
+  <p>This page carries a Scale Navigator ensemble's scale, chord, and tempo to every FM-1 connected to this computer,
+    by USB or by Bluetooth. It works in Chrome or Edge; the browser asks once to allow MIDI: allow it.</p>
+  <p id="alert" role="alert"></p>
+
+  <p><label for="room">The ensemble, by its name in the Dashboard or by its id</label></p>
+  <div class="row">
+    <input type="text" id="room" autocomplete="off" spellcheck="false" value="LA Laptop Orchestra">
+    <button type="button" id="go">Follow</button>
+    <button type="button" id="stop" class="plain" hidden>Stop</button>
+  </div>
+  <p><button type="button" id="showlist" class="plain">Show the ensembles</button></p>
+  <ul id="ensembles" aria-label="Ensembles anyone may join"></ul>
+  <p id="status" role="status" class="small"></p>
+
+  <div id="running" hidden>
+    <p><strong>Keep this page open and in view.</strong> A browser slows a page that is hidden or minimised, and an
+      FM-1 that hears nothing for 15 seconds says LOST. The screen is kept awake while this runs.</p>
+  </div>
+
+  <h2>What the FM-1s are being sent</h2>
+  <dl class="facts" id="facts">
+    <dt>Ensemble</dt><dd id="f-ens" class="none">none yet</dd>
+    <dt>Scale</dt><dd id="f-scale" class="none">none yet</dd>
+    <dt>Chord</dt><dd id="f-chord" class="none">none yet</dd>
+    <dt>Next</dt><dd id="f-next" class="none">nothing</dd>
+    <dt>Tempo</dt><dd id="f-bpm" class="none">not said</dd>
+    <dt>FM-1s</dt><dd id="f-fm1" class="none">none found</dd>
+    <dt>Last sent</dt><dd id="f-when" class="none">nothing yet</dd>
+    <dt>The room</dt><dd id="f-how" class="none">not read yet</dd>
+  </dl>
+  <p class="small">An FM-1's own SEL button lists the ensembles while this page runs, and SEL again follows the one
+    chosen: this page then follows it too.</p>
+
+  <h2>The beat</h2>
+  <label class="opt"><input type="checkbox" id="own"> <span>Count the bar here, at the ensemble's tempo, so every FM-1
+    on this computer has the same downbeat. Leave this off if a DAW or the Dashboard plugin gives them the beat.</span></label>
+  <p><label for="bar">Time signature</label> <input type="text" id="bar" class="bar" value="4/4" inputmode="numeric" autocomplete="off"></p>
+
+  <h2>Connecting an FM-1</h2>
+  <p>By USB: plug it in and switch it on. By Bluetooth on a Mac: open Audio MIDI Setup, choose Window, Show MIDI
+    Studio, press the Bluetooth button, and connect the FM-1 there; it then appears here like any other.</p>
+  <p class="small">The FM-1 needs the Scale Navigator Ensemble firmware:
+    <a href="../install/">install it</a>.</p>
+
+  <h2>Without Chrome or Edge</h2>
+  <p>Safari, Firefox, and every browser on an iPhone or iPad cannot reach a MIDI device this way. The same bridge
+    runs from a terminal, on a computer with Python 3 and git:</p>
+  <pre class="cmd">git clone --recursive https://github.com/nathanturczan/fm1-ensemble
+cd fm1-ensemble
+python3 -m pip install -r requirements.txt
+python3 tools/room_bridge.py "LA Laptop Orchestra"</pre>
+  <p><a href="https://github.com/nathanturczan/fm1-ensemble">Back to Scale Navigator Ensemble</a></p>
+</main>
+<footer>
+  <p class="small">This page reads the ensemble as a guest and never writes to it. Made for the LA Laptop Orchestra.
+    MPL-2.0, no warranty; Firebase's SDK in <code>vendor/</code> is Google's, under Apache-2.0. Source:
+    <a href="https://github.com/nathanturczan/fm1-ensemble">github.com/nathanturczan/fm1-ensemble</a></p>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

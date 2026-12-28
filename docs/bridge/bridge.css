@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* The bridge page's own few rules. The rest of its look is the installer's, ../install/install.css. */
+input[type=text] { font: 17px var(--text); color: var(--ink); background: #fff; border: 1px solid var(--mid); border-radius: 0;
+                   padding: 8px 10px; width: 100%; }
+input.bar { width: 5.5em; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 0 0 14px; }
+.row input[type=text] { flex: 1 1 14em; }
+#ensembles { list-style: none; padding: 0; margin: 0 0 14px; }
+#ensembles li { margin: 0 0 6px; }
+#ensembles button { width: 100%; text-align: left; text-transform: none; letter-spacing: 0.02em; font-size: 16px; }
+#ensembles button[aria-pressed=true] { background: var(--ink); color: #fff; }
+dl.facts dd.none { color: var(--mid); }
+#running { border-left: 3px solid var(--ink); padding: 2px 0 2px 12px; }
+#running[hidden] { display: none; }

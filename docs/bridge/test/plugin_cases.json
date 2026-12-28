@@ -1,0 +1,1147 @@
+[
+{
+"k": "room",
+"what": "C diatonic, C M7",
+"data": {
+"scaleData": "c_diatonic",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+2,
+4,
+5,
+7,
+9,
+11
+],
+"root": 0,
+"name": "C diatonic"
+},
+"chordInfo": {
+"pitchClasses": [
+0,
+4,
+7,
+11
+],
+"name": "c_M7-0",
+"root": 0
+},
+"bpm": 96.0
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "A acoustic, D F A C, no tempo",
+"data": {
+"scaleData": "a_acoustic",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+9,
+11,
+1,
+3,
+4,
+6,
+7
+],
+"root": 9,
+"name": "A acoustic"
+},
+"chordInfo": {
+"pitchClasses": [
+2,
+5,
+9,
+0
+],
+"name": "d_m7-3",
+"root": 2
+}
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "Eb acoustic, a typed chord name",
+"data": {
+"scaleData": "ef_acoustic",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+3,
+5,
+7,
+9,
+10,
+0,
+1
+],
+"root": 3,
+"name": "E♭ acoustic"
+},
+"chordInfo": {
+"pitchClasses": [
+3,
+5,
+7,
+10,
+1
+],
+"name": "E♭ 9"
+},
+"bpm": 67.0
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "a chord of a type only (_m7-42)",
+"data": {
+"scaleData": "c_diatonic",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+2,
+4,
+5,
+7,
+9,
+11
+],
+"root": 0,
+"name": "C diatonic"
+},
+"chordInfo": {
+"pitchClasses": [
+9,
+0,
+4,
+7
+],
+"name": "_m7-42",
+"root": 9
+},
+"bpm": 120.0
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "octatonic 1 (no root), no chord",
+"data": {
+"scaleData": "octatonic_1",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+1,
+3,
+4,
+6,
+7,
+9,
+10
+],
+"root": 0,
+"name": "octatonic 1"
+},
+"chordInfo": {},
+"bpm": 133.3
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "whole tone 2 with a chord",
+"data": {
+"scaleData": "whole_tone_2",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+1,
+3,
+5,
+7,
+9,
+11
+],
+"root": 1,
+"name": "whole tone 2"
+},
+"chordInfo": {
+"pitchClasses": [
+1,
+5,
+9
+],
+"name": "D♭ aug"
+},
+"bpm": 60.0
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "hexatonic 3",
+"data": {
+"scaleData": "hexatonic_3",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+2,
+3,
+6,
+7,
+10,
+11
+],
+"root": 2,
+"name": "hexatonic 3"
+},
+"chordInfo": {
+"pitchClasses": [
+3,
+7,
+10
+],
+"name": "ef_M-1",
+"root": 3
+},
+"bpm": 88.5
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "Sorti q1: Db diatonic, Ab half-flat, Gb M9",
+"data": {
+"scaleData": "custom_q1",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+1,
+3,
+5,
+6,
+7.5,
+10
+],
+"root": 1,
+"name": "D♭ dia (A♭ ½♭)"
+},
+"chordInfo": {
+"pitchClasses": [
+6,
+8,
+10,
+1,
+5
+],
+"name": "F♯ M9"
+},
+"bpm": 72.0
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "Sorti q2: Ab diatonic, G half-sharp",
+"data": {
+"scaleData": "custom_q2",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+1,
+3,
+5,
+7.5,
+8,
+10
+],
+"root": 8,
+"name": "A♭ dia (G ½♯)"
+},
+"chordInfo": {
+"pitchClasses": [
+8,
+0,
+3,
+7
+],
+"name": "A♭ M7"
+},
+"bpm": 72.0
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "Again Fm7: Eb diatonic, G and D half-flat",
+"data": {
+"scaleData": "custom_again",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+1.5,
+3,
+5,
+6.5,
+8,
+10
+],
+"root": 3,
+"name": "Again Fm7"
+},
+"chordInfo": {
+"pitchClasses": [
+5,
+8,
+0,
+3
+],
+"name": "f_m7-2",
+"root": 5
+}
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "Sorti q3: F diatonic, D and A half-flat, a chord on a bent root",
+"data": {
+"scaleData": "custom_q3",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+1.5,
+4,
+5,
+7,
+8.5,
+10
+],
+"root": 5,
+"name": "F dia (D, A ½♭)"
+},
+"chordInfo": {
+"pitchClasses": [
+2,
+5,
+9,
+0
+],
+"name": "d_m7-0",
+"root": 2
+},
+"bpm": 54.0
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "a custom scale on the grid, not one of the 57",
+"data": {
+"scaleData": "custom_six",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+2,
+3,
+6,
+7,
+10
+],
+"root": 0,
+"name": "my six"
+},
+"chordInfo": {
+"pitchClasses": [
+0,
+3,
+7
+],
+"name": "c_m-0",
+"root": 0
+},
+"bpm": 100.0
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "nothing yet (no scale)",
+"data": {
+"scaleData": "",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [],
+"root": 0,
+"name": ""
+},
+"chordInfo": {},
+"bpm": 120.0
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "C diatonic, C M7, in LA Laptop Orchestra",
+"data": {
+"scaleData": "c_diatonic",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+2,
+4,
+5,
+7,
+9,
+11
+],
+"root": 0,
+"name": "C diatonic"
+},
+"chordInfo": {
+"pitchClasses": [
+0,
+4,
+7,
+11
+],
+"name": "c_M7-0",
+"root": 0
+},
+"bpm": 96.0
+},
+"title": "LA Laptop Orchestra"
+},
+{
+"k": "room",
+"what": "Sorti q1 in an ensemble named with a flat sign",
+"data": {
+"scaleData": "custom_q1",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+1,
+3,
+5,
+6,
+7.5,
+10
+],
+"root": 1,
+"name": "D♭ dia (A♭ ½♭)"
+},
+"chordInfo": {
+"pitchClasses": [
+6,
+8,
+10,
+1,
+5
+],
+"name": "F♯ M9"
+},
+"bpm": 72.0
+},
+"title": "E♭ Ensemble"
+},
+{
+"k": "room",
+"what": "a chord of a type only, in a name longer than twenty",
+"data": {
+"scaleData": "c_diatonic",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+2,
+4,
+5,
+7,
+9,
+11
+],
+"root": 0,
+"name": "C diatonic"
+},
+"chordInfo": {
+"pitchClasses": [
+9,
+0,
+4,
+7
+],
+"name": "_m7-42",
+"root": 9
+},
+"bpm": 120.0
+},
+"title": "The Very Long Named Laptop Orchestra"
+},
+{
+"k": "beat",
+"what": "4/4 playing, on a beat (the bar line)",
+"args": [
+4,
+4,
+1,
+0.0
+]
+},
+{
+"k": "beat",
+"what": "4/4 playing, half way through the third beat",
+"args": [
+4,
+4,
+1,
+2.5
+]
+},
+{
+"k": "beat",
+"what": "3/4 playing, a quarter into the second beat",
+"args": [
+3,
+4,
+1,
+1.25
+]
+},
+{
+"k": "beat",
+"what": "4/4 stopped on the second beat",
+"args": [
+4,
+4,
+0,
+1.0
+]
+},
+{
+"k": "beat",
+"what": "a jump: bar 1 to the line of bar 5",
+"args": [
+4,
+4,
+1,
+0.0
+]
+},
+{
+"k": "beat",
+"what": "6/8 playing, in the fourth eighth",
+"args": [
+6,
+8,
+1,
+3.5
+]
+},
+{
+"k": "beat",
+"what": "no signature: the place within the quarter",
+"args": [
+0,
+0,
+1,
+0.2999999999999998
+]
+},
+{
+"k": "beat",
+"what": "4/4 with no bar line said: bars from 0",
+"args": [
+4,
+4,
+1,
+1.5
+]
+},
+{
+"k": "beat",
+"what": "a hair before the bar line rounds onto it",
+"args": [
+4,
+4,
+1,
+3.9990000000000006
+]
+},
+{
+"k": "beat",
+"what": "carried on past the bar line since the block",
+"args": [
+4,
+4,
+1,
+0.09999999999999964
+]
+},
+{
+"k": "beat",
+"what": "7/8 playing, sixth eighth",
+"args": [
+7,
+8,
+1,
+5.5
+]
+},
+{
+"k": "next",
+"what": "next: G diatonic, D7",
+"args": [
+2741,
+7,
+581,
+2
+]
+},
+{
+"k": "next",
+"what": "next: a chord only",
+"args": [
+0,
+0,
+545,
+5
+]
+},
+{
+"k": "next",
+"what": "next: nothing (a hover ended)",
+"args": [
+0,
+0,
+0,
+0
+]
+},
+{
+"k": "room",
+"what": "from C diatonic C M7: G diatonic with D 7",
+"data": {
+"scaleData": "c_diatonic",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+2,
+4,
+5,
+7,
+9,
+11
+],
+"root": 0,
+"name": "C diatonic"
+},
+"chordInfo": {
+"pitchClasses": [
+0,
+4,
+7,
+11
+],
+"name": "c_M7-0",
+"root": 0
+},
+"hoverScale": "g_diatonic",
+"hoverScaleInfo": {
+"pitchClasses": [
+0,
+2,
+4,
+6,
+7,
+9,
+11
+],
+"root": 7
+},
+"hoverChord": "_7-12",
+"hoverChordInfo": {
+"pitchClasses": [
+0,
+2,
+6,
+9
+],
+"name": "_7-12",
+"root": 2
+}
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "from C diatonic C M7: a chord alone (A m7)",
+"data": {
+"scaleData": "c_diatonic",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+2,
+4,
+5,
+7,
+9,
+11
+],
+"root": 0,
+"name": "C diatonic"
+},
+"chordInfo": {
+"pitchClasses": [
+0,
+4,
+7,
+11
+],
+"name": "c_M7-0",
+"root": 0
+},
+"hoverScale": null,
+"hoverScaleInfo": null,
+"hoverChord": "_m7-42",
+"hoverChordInfo": {
+"pitchClasses": [
+0,
+4,
+7,
+9
+],
+"name": "_m7-42",
+"root": 9
+}
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "from C diatonic C M7: a scale alone (F diatonic)",
+"data": {
+"scaleData": "c_diatonic",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+2,
+4,
+5,
+7,
+9,
+11
+],
+"root": 0,
+"name": "C diatonic"
+},
+"chordInfo": {
+"pitchClasses": [
+0,
+4,
+7,
+11
+],
+"name": "c_M7-0",
+"root": 0
+},
+"hoverScale": "f_diatonic",
+"hoverScaleInfo": {
+"pitchClasses": [
+0,
+2,
+4,
+5,
+7,
+9,
+10
+],
+"root": 5
+},
+"hoverChord": null,
+"hoverChordInfo": null
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "from C diatonic C M7: nothing (the hover ended)",
+"data": {
+"scaleData": "c_diatonic",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+2,
+4,
+5,
+7,
+9,
+11
+],
+"root": 0,
+"name": "C diatonic"
+},
+"chordInfo": {
+"pitchClasses": [
+0,
+4,
+7,
+11
+],
+"name": "c_M7-0",
+"root": 0
+},
+"hoverScale": null,
+"hoverScaleInfo": null,
+"hoverChord": null,
+"hoverChordInfo": null
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "from C diatonic C M7: the same harmony again",
+"data": {
+"scaleData": "c_diatonic",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+2,
+4,
+5,
+7,
+9,
+11
+],
+"root": 0,
+"name": "C diatonic"
+},
+"chordInfo": {
+"pitchClasses": [
+0,
+4,
+7,
+11
+],
+"name": "c_M7-0",
+"root": 0
+},
+"hoverScale": "c_diatonic",
+"hoverScaleInfo": {
+"pitchClasses": [
+0,
+2,
+4,
+5,
+7,
+9,
+11
+],
+"root": 0
+},
+"hoverChord": "_M7-0",
+"hoverChordInfo": {
+"pitchClasses": [
+0,
+4,
+7,
+11
+],
+"name": "_M7-0",
+"root": 0
+}
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "from C diatonic C M7: the same chord alone",
+"data": {
+"scaleData": "c_diatonic",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+2,
+4,
+5,
+7,
+9,
+11
+],
+"root": 0,
+"name": "C diatonic"
+},
+"chordInfo": {
+"pitchClasses": [
+0,
+4,
+7,
+11
+],
+"name": "c_M7-0",
+"root": 0
+},
+"hoverScale": null,
+"hoverScaleInfo": null,
+"hoverChord": "_M7-0",
+"hoverChordInfo": {
+"pitchClasses": [
+0,
+4,
+7,
+11
+],
+"name": "_M7-0",
+"root": 0
+}
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "from C diatonic C M7: a chord of the player's own, no root",
+"data": {
+"scaleData": "c_diatonic",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+2,
+4,
+5,
+7,
+9,
+11
+],
+"root": 0,
+"name": "C diatonic"
+},
+"chordInfo": {
+"pitchClasses": [
+0,
+4,
+7,
+11
+],
+"name": "c_M7-0",
+"root": 0
+},
+"hoverScale": null,
+"hoverScaleInfo": null,
+"hoverChord": "My Cluster",
+"hoverChordInfo": {
+"pitchClasses": [
+0,
+2,
+5,
+9
+],
+"name": "My Cluster"
+}
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "from octatonic 1: whole tone 2 (no roots)",
+"data": {
+"scaleData": "octatonic_1",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+1,
+3,
+4,
+6,
+7,
+9,
+10
+],
+"root": 0,
+"name": "octatonic 1"
+},
+"chordInfo": {},
+"hoverScale": "whole_tone_2",
+"hoverScaleInfo": {
+"pitchClasses": [
+1,
+3,
+5,
+7,
+9,
+11
+],
+"root": 1
+},
+"hoverChord": null,
+"hoverChordInfo": null
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "from Sorti q1: Sorti q2 (G half-sharp) with Ab M7",
+"data": {
+"scaleData": "custom_q1",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+1,
+3,
+5,
+6,
+7.5,
+10
+],
+"root": 1,
+"name": "D♭ dia (A♭ ½♭)"
+},
+"chordInfo": {
+"pitchClasses": [
+6,
+8,
+10,
+1,
+5
+],
+"name": "F♯ M9"
+},
+"hoverScale": "custom_q2",
+"hoverScaleInfo": {
+"pitchClasses": [
+0,
+1,
+3,
+5,
+7.5,
+8,
+10
+],
+"root": 8
+},
+"hoverChord": "_M7-3",
+"hoverChordInfo": {
+"pitchClasses": [
+0,
+3,
+7,
+8
+],
+"name": "_M7-3",
+"root": 8
+}
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "from Sorti q2: a chord alone, fitted to the bent scale",
+"data": {
+"scaleData": "custom_q2",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+1,
+3,
+5,
+7.5,
+8,
+10
+],
+"root": 8,
+"name": "A♭ dia (G ½♯)"
+},
+"chordInfo": {
+"pitchClasses": [
+8,
+0,
+3,
+7
+],
+"name": "A♭ M7"
+},
+"hoverScale": null,
+"hoverScaleInfo": null,
+"hoverChord": "_m7-1",
+"hoverChordInfo": {
+"pitchClasses": [
+0,
+3,
+5,
+8
+],
+"name": "_m7-1",
+"root": 5
+}
+},
+"title": ""
+},
+{
+"k": "room",
+"what": "from Sorti q3: a chord alone on a bent root",
+"data": {
+"scaleData": "custom_q3",
+"chordData": null,
+"scaleInfo": {
+"pitchClasses": [
+0,
+1.5,
+4,
+5,
+7,
+8.5,
+10
+],
+"root": 5,
+"name": "F dia (D, A ½♭)"
+},
+"chordInfo": {
+"pitchClasses": [
+2,
+5,
+9,
+0
+],
+"name": "d_m7-0",
+"root": 2
+},
+"hoverScale": null,
+"hoverScaleInfo": null,
+"hoverChord": "_m7-0",
+"hoverChordInfo": {
+"pitchClasses": [
+0,
+2,
+5,
+9
+],
+"name": "_m7-0",
+"root": 2
+}
+},
+"title": ""
+}
+]
