@@ -40,7 +40,7 @@ The firmware follows the words printed on the FM-1 wherever it can.
 Installing replaces the FM-1's firmware; M-VAVE's own can be put back the same way (the manual's chapter 3, and
 `docs/RESEARCH.md` for the recovery paths).
 
-**In a browser:** open the [install page](https://nathanturczan.github.io/fm1-ensemble/install/) in Chrome or Edge
+**In a browser:** open the [install page](https://www.nathanturczan.com/fm1-ensemble/install/) in Chrome or Edge
 on a computer, plug the FM-1 in with a USB-C cable, switch it on, and follow the page. Nothing else is needed.
 
 **From a terminal:** you need Python 3 and git.
