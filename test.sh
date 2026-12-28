@@ -80,3 +80,5 @@ rm -rf app/build/host/home && mkdir -p app/build/host/home
 app/build/host/ensemble_host app/tests/home.txt app/build/host/home
 # the bridge's side of the beat and of what comes next: the messages, a DAW's MIDI clock, the room's next fields
 python3 tools/test_bridge.py
+# the browser bridge's encoder (docs/bridge) against tools/snstate.py, byte for byte
+node docs/bridge/test/run_node.mjs
