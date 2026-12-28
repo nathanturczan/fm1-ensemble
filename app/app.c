@@ -970,7 +970,7 @@ static int sounds_made(uint32_t lo, uint32_t hi)   /* places lo .. hi - 1 as mad
 static uint8_t sx_buf[SX_BANK] PLAT_POOL;
 static volatile uint32_t sx_n;
 static volatile uint8_t sx_on, sx_ready, sx_src, sx_long;
-static volatile uint32_t sx_at;          /* plat_ms() at the frame's last byte */
+static volatile uint32_t sx_heard_ms;          /* plat_ms() at the frame's last byte */
 #define SX_STALE_MS 500u                 /* a frame with nothing more for this long was cut short: another input's
                                           * F0 takes over (a cable pulled in the middle of a dump at the jack would
                                           * else shut out USB and Bluetooth for good) */
@@ -992,13 +992,13 @@ void app_wifi_store_dirty(void) {}
 static void sx_byte(uint8_t b, uint8_t src)   /* a byte of a frame from one input; another's meanwhile is left out */
 {
     if (b == 0xF0u) {
-        if (sx_on && sx_src != src && plat_ms() - sx_at < SX_STALE_MS)
+        if (sx_on && sx_src != src && plat_ms() - sx_heard_ms < SX_STALE_MS)
             return;
         sx_on = (uint8_t)!sx_ready;
         if (sx_on) {
             sx_n = 0;
             sx_src = src;
-            sx_at = plat_ms();
+            sx_heard_ms = plat_ms();
         }
     } else if (!sx_on || sx_src != src) {
         return;
@@ -1011,7 +1011,7 @@ static void sx_byte(uint8_t b, uint8_t src)   /* a byte of a frame from one inpu
         sx_on = 0;
     } else if (sx_n < SX_BANK) {
         sx_buf[sx_n++] = b;
-        sx_at = plat_ms();
+        sx_heard_ms = plat_ms();
     } else {
         sx_on = 0;
         if (sx_buf[0] == 0x43u && !(sx_buf[1] & 0x70u))
@@ -1272,57 +1272,57 @@ static volatile uint32_t act_in_seq;     /* notes from MIDI in started or ended:
 #define MO_BLOCK 24u
 #define MO_KEEP 8u                       /* room left for everything else that is sent */
 #define MO_STALL 50u
-static uint32_t mo_pkt[MO_N] PLAT_POOL;
-static uint8_t mo_to[MO_N] PLAT_POOL;
-static uint32_t mo_w, mo_r, mo_stall, mo_in_block;
-static uint8_t mo_live;                  /* room was seen lately: someone listens */
-static uint32_t mo_burst, mo_late;       /* (the tests) the most sent in one block, and messages that waited */
+static uint32_t nq_pkt[MO_N] PLAT_POOL;
+static uint8_t nq_to[MO_N] PLAT_POOL;
+static uint32_t nq_w, nq_r, nq_stall, nq_in_block;
+static uint8_t nq_live;                  /* room was seen lately: someone listens */
+static uint32_t nq_burst, nq_late;       /* (the tests) the most sent in one block, and messages that waited */
 
 static void note_out(uint32_t pkt, uint32_t to)   /* audio interrupt */
 {
     if (!to)
         return;
-    if (mo_w == mo_r) {
+    if (nq_w == nq_r) {
         const uint32_t room = plat_midi_out_room(to);
         if (room)
-            mo_live = 1;
-        if ((room > MO_KEEP && mo_in_block < MO_BLOCK) || (!room && !mo_live)) {
+            nq_live = 1;
+        if ((room > MO_KEEP && nq_in_block < MO_BLOCK) || (!room && !nq_live)) {
             plat_midi_send(pkt, to);
-            mo_burst = ++mo_in_block > mo_burst ? mo_in_block : mo_burst;
+            nq_burst = ++nq_in_block > nq_burst ? nq_in_block : nq_burst;
             return;
         }
     }
-    if (mo_w - mo_r >= MO_N) {           /* (more waiting than can be: a note-off is never the one left out) */
+    if (nq_w - nq_r >= MO_N) {           /* (more waiting than can be: a note-off is never the one left out) */
         if ((pkt & 15u) == 8u)
             plat_midi_send(pkt, to);
         return;
     }
-    mo_pkt[mo_w % MO_N] = pkt;
-    mo_to[mo_w % MO_N] = (uint8_t)to;
-    mo_w++;
-    mo_late++;
+    nq_pkt[nq_w % MO_N] = pkt;
+    nq_to[nq_w % MO_N] = (uint8_t)to;
+    nq_w++;
+    nq_late++;
 }
 
 static void note_out_run(void)           /* a block of audio begins: what waited goes on */
 {
-    mo_in_block = 0;
-    while (mo_w != mo_r) {
-        const uint32_t to = mo_to[mo_r % MO_N], room = plat_midi_out_room(to);
+    nq_in_block = 0;
+    while (nq_w != nq_r) {
+        const uint32_t to = nq_to[nq_r % MO_N], room = plat_midi_out_room(to);
         if (room) {
-            mo_live = 1;
-            mo_stall = 0;
-        } else if (++mo_stall >= MO_STALL) {   /* nobody listens (or a link that takes nothing): let go of it all */
-            for (; mo_w != mo_r; mo_r++)
-                plat_midi_send(mo_pkt[mo_r % MO_N], mo_to[mo_r % MO_N]);
-            mo_live = 0;
-            mo_stall = 0;
+            nq_live = 1;
+            nq_stall = 0;
+        } else if (++nq_stall >= MO_STALL) {   /* nobody listens (or a link that takes nothing): let go of it all */
+            for (; nq_w != nq_r; nq_r++)
+                plat_midi_send(nq_pkt[nq_r % MO_N], nq_to[nq_r % MO_N]);
+            nq_live = 0;
+            nq_stall = 0;
             return;
         }
-        if (room <= MO_KEEP || mo_in_block >= MO_BLOCK)
+        if (room <= MO_KEEP || nq_in_block >= MO_BLOCK)
             return;
-        plat_midi_send(mo_pkt[mo_r % MO_N], to);
-        mo_r++;
-        mo_burst = ++mo_in_block > mo_burst ? mo_in_block : mo_burst;
+        plat_midi_send(nq_pkt[nq_r % MO_N], to);
+        nq_r++;
+        nq_burst = ++nq_in_block > nq_burst ? nq_in_block : nq_burst;
     }
 }
 
@@ -7494,11 +7494,11 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "scopearm"))
         *got = scope.arm;                /* .. and whether the render is asked for one */
     else if (!strcmp(what, "noteburst"))     /* the most of the player's notes sent over MIDI in one block of audio */
-        *got = (int)mo_burst;
+        *got = (int)nq_burst;
     else if (!strcmp(what, "notelate"))  /* .. those that waited for a later block */
-        *got = (int)mo_late;
+        *got = (int)nq_late;
     else if (!strcmp(what, "notewait"))  /* .. and those waiting now */
-        *got = (int)(mo_w - mo_r);
+        *got = (int)(nq_w - nq_r);
     else if (!strcmp(what, "blockstruck"))   /* notes struck beside a key's own, in BLOCK */
         *got = (int)blk_struck;
     else if (!strcmp(what, "gates")) {    /* the player's notes sounding, the keys' and MIDI in's, each once */
