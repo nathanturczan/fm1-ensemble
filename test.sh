@@ -45,6 +45,9 @@ app/build/host/ensemble_host app/tests/beat.txt app/build/host/beat
 # bars with a half beat at their end: 7/8 and its kind, the player's own and a host's
 rm -rf app/build/host/odd && mkdir -p app/build/host/odd
 app/build/host/ensemble_host app/tests/odd.txt app/build/host/odd
+# the arp's pattern of the player's own
+rm -rf app/build/host/arpown && mkdir -p app/build/host/arpown
+app/build/host/ensemble_host app/tests/arpown.txt app/build/host/arpown
 # the chord's voicing from the host, and the VOICING key mode
 rm -rf app/build/host/voicing && mkdir -p app/build/host/voicing
 app/build/host/ensemble_host app/tests/voicing.txt app/build/host/voicing

@@ -1,0 +1,94 @@
+# The arp's pattern of the player's own (issue #4): ARP held and REC starts it from empty; the white keys 01 to 08
+# are places among the held notes from the lowest, SEL a rest; REC ends it. Kept with the settings. Quarters at 120:
+# a step every half second. From a first start of its own.
+wait 700
+listen
+wait 40
+press ARP
+wait 30
+turn K1 -1
+turn K1 -1
+wait 30
+tap REC
+wait 40
+release ARP
+wait 40
+said ARP PATTERN ENTER PLACES
+expect arprec 1
+expect arpmode 10
+expect arp 0
+# places 2, 0, a rest, 1 (the white keys A3, F3, SEL, G3); no key sounds while they are entered
+key 4 down
+wait 40
+expect note -1
+key 4 up
+wait 40
+said ARP STEP 1 PLACE 2
+key 0 down
+wait 40
+key 0 up
+wait 40
+tap SEL
+wait 40
+said ARP STEP 3 REST
+key 2 down
+wait 40
+key 2 up
+wait 40
+# (a black key and a white key past 08 enter nothing)
+key 1 down
+wait 40
+key 1 up
+wait 40
+key 16 down
+wait 40
+key 16 up
+wait 40
+expect arprec 5
+tap REC
+wait 40
+said ARP PATTERN 2 0 - 1 
+expect arprec 0
+expect arpown 4
+# three keys held: the top, the bottom, a rest, the middle, and round
+key 18 down
+wait 40
+key 14 down
+wait 40
+key 16 down
+wait 40
+tap ARP
+wait 250
+expect arp 1
+expect arpat 2
+wait 500
+expect arpat 0
+wait 500
+expect note -1
+wait 500
+expect arpat 1
+wait 500
+expect arpat 2
+key 18 up
+key 14 up
+key 16 up
+wait 30
+tap ARP
+wait 60
+# kept across a restart
+wait 6000
+reboot
+wait 700
+expect arpown 4
+expect arpmode 10
+# entered again from empty: ended at once it is empty, and the arp goes upward
+press ARP
+wait 30
+tap REC
+wait 40
+release ARP
+wait 40
+tap REC
+wait 40
+said ARP PATTERN EMPTY
+expect arpown 0

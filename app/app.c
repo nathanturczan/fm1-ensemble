@@ -332,6 +332,7 @@ static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "ST
 #define SQ_NSTEP 16u
 /* what PLAY runs: the accompaniment (as before there was a sequencer), the pattern with it, or the pattern alone */
 enum { SQ_OFF, SQ_WITH, SQ_ALONE, SQ_NMODE };
+#define ARP_OWN_MAX 16u
 #define DP_NPAT 8u
 #define DP_NSTEP 16u
 typedef struct {
@@ -414,6 +415,8 @@ typedef struct {
         uint8_t chain_on;                /* PLAY goes through the chain, a bar each */
         uint8_t chain[DP_NSTEP];         /* patterns 1..DP_NPAT; the first 0 ends it */
     } dq;
+    uint8_t arp_own[ARP_OWN_MAX];        /* the arp's pattern of the player's own (ARP_OWN): a step 1..8 a place in
+                                          * the held notes from the lowest, 9 a rest; the first 0 ends it */
 } settings_t;
 #define DIM_N 4u
 static const uint8_t DIM_MIN[DIM_N] = {0, 1, 5, 15};   /* minutes */
@@ -434,7 +437,7 @@ static uint32_t meter8_of(uint32_t v)    /* a bar length as kept (settings_t.acc
 }
 #define TRANSPOSE_MAX 12
 enum { ARP_UP, ARP_DOWN, ARP_UPDOWN, ARP_UPDOWN_ENDS, ARP_RANDOM, ARP_PLAYED, ARP_TWICE, ARP_IDX0, ARP_IDX1, ARP_IDX2,
-       ARP_NMODE };                      /* (new ones go at the end: the number is kept with the settings) */
+       ARP_OWN, ARP_NMODE };                      /* (new ones go at the end: the number is kept with the settings) */
 /* When the accompaniment takes a new harmony (issue #51), soonest first. NOW: in the block of audio it arrives in.
  * 32ND: half a step of the style's grid on (a thirty-second where the steps are sixteenths), or on the step if that
  * comes first. STEP, BEAT, BAR: on the grid's next. The keys and the arp always take it at once. */
@@ -1412,14 +1415,27 @@ static volatile uint8_t arp_cur, arp_on;
 static uint32_t arp_idx, arp_steps, arp_rng = 0x2545F491u, arp_last;
 static int32_t arp_note = -1;
 static const char *const ARP_MODE_NAME[ARP_NMODE] = {"UP", "DOWN", "UP DOWN", "UP DOWN ENDS", "RANDOM", "AS PLAYED",
-                                                     "EACH TWICE", "0 2 1 3", "0 1 0 2", "0 3 1 2"};
+                                                     "EACH TWICE", "0 2 1 3", "0 1 0 2", "0 3 1 2",
+                                                     "YOUR OWN"};
 /* The index patterns (issue #4): places in the list, lowest first, as the pattern's name spells them; a place past
  * the list's end wraps round it. */
 #define ARP_IDX_LEN 4u
 static const uint8_t ARP_IDX[3][ARP_IDX_LEN] = {{0, 2, 1, 3}, {0, 1, 0, 2}, {0, 3, 1, 2}};
 
+/* YOUR OWN (issue #4): a string of places the player entered (ARP held, REC; the white keys 01 to 08; SEL a rest),
+ * kept with the settings. Empty: as UP. */
+#define ARP_REST 0xFFu
+static uint32_t arp_own_len(void)
+{
+    uint32_t n = 0;
+    while (n < ARP_OWN_MAX && set.arp_own[n] >= 1u && set.arp_own[n] <= 9u)
+        n++;
+    return n;
+}
 static uint32_t arp_period(uint32_t mode, uint32_t total)   /* the steps after which the pattern comes round */
 {
+    if (mode == ARP_OWN && arp_own_len())
+        return arp_own_len();
     return total < 2u ? 1u : mode == ARP_UPDOWN ? 2u * total - 2u
         : mode == ARP_UPDOWN_ENDS || mode == ARP_TWICE ? 2u * total : mode >= ARP_IDX0 ? ARP_IDX_LEN : total;
 }
@@ -1428,6 +1444,10 @@ static uint32_t arp_period(uint32_t mode, uint32_t total)   /* the steps after w
 static uint32_t arp_place(uint32_t mode, uint32_t idx, uint32_t total)
 {
     uint32_t q, per;
+    if (mode == ARP_OWN && (per = arp_own_len()) != 0u) {
+        q = set.arp_own[idx % per];
+        return q == 9u ? ARP_REST : (q - 1u) % (total ? total : 1u);
+    }
     if (total < 2u)
         return 0;
     switch (mode) {
@@ -1517,6 +1537,11 @@ static void arp_strike(uint32_t step_fr)
         arp_idx %= per;                  /* (the list may have grown or shrunk: it goes on from where it is) */
         at = arp_place(mode, arp_idx, total);
         arp_idx = (arp_idx + 1u) % per;
+        if (at == ARP_REST) {            /* a rest in a pattern of the player's own */
+            arp_steps++;
+            arp_note = -1;
+            return;
+        }
         arp_last = at;
         arp_note = arp_list[cur][at % len] + 12 * (int32_t)(at / len);
         if (arp_note > 127)
@@ -2994,6 +3019,7 @@ static void settings_defaults(void)
     set.walk = 0;
     memset(&set.dp, 0, sizeof set.dp);
     memset(&set.dq, 0, sizeof set.dq);
+    memset(set.arp_own, 0, sizeof set.arp_own);
     set.transpose = 0;
     set.mono = 0;
     set.glide = 0;
@@ -3296,6 +3322,7 @@ static struct {
     uint8_t arp_mode_set;                /* .. and the pattern the list was made for */
     uint8_t arp_latch;
     uint8_t arp_held, arp_used;          /* ARP is down; a knob was turned under it (so letting go changes nothing) */
+    uint8_t arp_rec;                     /* the arp's own pattern is being entered: the steps so far + 1; 0: not */
     uint8_t lfo_held, lfo_used;          /* LFO the same: held, it is the vibrato; K1 and K3 under it set it */
     uint32_t lfo_t;                      /* .. and when it went down */
     uint8_t oct_held;                    /* bit 0 OCT- is down, bit 1 OCT+; bit 2: it was used held (no octave step) */
@@ -3953,7 +3980,7 @@ static void lights(uint32_t btn, uint32_t keys)
         | (ui.page == PG_ROOMS ? 1u << B_SEL : 0u) | (ui.page == PG_ENV ? 1u << B_ENV : 0u)
         | (ui.page == PG_LFO ? 1u << B_LFO : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u)
         | (ui.page == PG_STYLES || ui.page == PG_SEQ || ui.page == PG_DPAT ? 1u << B_SEQ : 0u) | (acc_want ? 1u << B_PLAY : 0u)
-        | (ui.sq_rec ? 1u << B_REC : 0u)
+        | (ui.sq_rec || ui.arp_rec ? 1u << B_REC : 0u)
         | (ui.page == PG_MENU || ui.page == PG_SCOPE ? 1u << B_HOME : 0u) | (ui.page == PG_MENU ? 1u << B_SEL : 0u) | (ui.page == PG_SETUP ? 1u << B_GLO : 0u)
         | (ui.page == PG_FILTER ? 1u << B_FX : 0u) | (ui.page == PG_DESIGN ? 1u << B_SEL : 0u)
         | (ui.reset_arm ? 1u << B_SEL : 0u);
@@ -4235,6 +4262,40 @@ static void page_open(uint32_t pg)
     if (pg == PG_SEQ)
         ui.sq_cur = 0;
     ui.page = (uint8_t)pg;
+}
+
+static void arp_own_end(void)            /* the entering is over: the pattern as it stands, said */
+{
+    char t[40] = "";
+    uint32_t i, n = arp_own_len();
+    for (i = 0; i < n && i < 12u; i++) {
+        char d[3] = {(char)(set.arp_own[i] == 9u ? '-' : '0' + set.arp_own[i] - 1u), ' ', 0};
+        text_cat(t, d);
+    }
+    ui.arp_rec = 0;
+    app_say("ARP PATTERN", n ? t : "EMPTY");
+}
+static void arp_own_enter(uint32_t v)    /* a place 1..8, or 9 a rest, to the next step */
+{
+    const uint32_t at = ui.arp_rec - 1u;
+    char a[16] = "ARP STEP ", n[8];
+    if (!ui.arp_rec || at >= ARP_OWN_MAX)
+        return;
+    set.arp_own[at] = (uint8_t)v;
+    ui.arp_rec++;
+    changed();
+    int_text((int32_t)at + 1, n);
+    text_cat(a, n);
+    if (v == 9u) {
+        app_say(a, "REST");
+    } else {
+        char t[12] = "PLACE ";
+        int_text((int32_t)v - 1, n);
+        text_cat(t, n);
+        app_say(a, t);
+    }
+    if (ui.arp_rec > ARP_OWN_MAX)
+        arp_own_end();
 }
 
 static void drum_hear(void)              /* the drum under the cursor, once */
@@ -4551,6 +4612,18 @@ static void input(void)
             ui.redraw = 1;
             continue;
         }
+        if (ui.arp_rec) {                    /* the arp's own pattern is entered: the white keys 01 to 08 are the
+                                              * places, and no key sounds */
+            static const uint8_t WHITE[12] = {1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1};
+            if ((keys & bit) && !(ui.keys & bit) && WHITE[(53u + k) % 12u]) {
+                uint32_t j, w = 0;
+                for (j = 0; j < k; j++)
+                    w += WHITE[(53u + j) % 12u];
+                if (w < 8u)
+                    arp_own_enter(w + 1u);
+            }
+            continue;
+        }
         if (ui.page == PG_DPAT) {            /* a pattern's page: the white keys are the steps, 01 to 16 as they are
                                               * printed, of the row under the cursor. A drum's and the chords':
                                               * none, a hit, an accent, and round. The bass's: the note K4 chose,
@@ -4750,6 +4823,21 @@ static void input(void)
             } else {
                 page_open(PG_STYLES);
             }
+        } else if (k == B_REC && (ui.arp_held || ui.arp_rec)) {   /* ARP held, REC: the arp's own pattern is entered
+                                                                 * from its start (the white keys 01 to 08 are places
+                                                                 * in the held notes, SEL a rest); REC again ends it */
+            if (ui.arp_rec) {
+                arp_own_end();
+            } else {
+                ui.arp_used = 1;
+                ui.arp_rec = 1;
+                memset(set.arp_own, 0, sizeof set.arp_own);
+                set.arp_mode = ARP_OWN;
+                changed();
+                app_say("ARP PATTERN", "ENTER PLACES");
+            }
+        } else if (k == B_SEL && ui.arp_rec) {
+            arp_own_enter(9);
         } else if (k == B_REC && ui.page == PG_SEQ) {   /* REC on the sequencer's page: acts when let go (steps are
                                                          * entered, or no longer); held a second, the pattern is cleared */
             ui.sq_rec_dn = 1;
@@ -6978,6 +7066,10 @@ int app_expect(const char *what, int *got)
         *got = (int)scope_peak;          /* .. the last one's loudest point */
     else if (!strcmp(what, "scopearm"))
         *got = scope.arm;                /* .. and whether the render is asked for one */
+    else if (!strcmp(what, "arpown"))    /* the steps of the arp's own pattern */
+        *got = (int)arp_own_len();
+    else if (!strcmp(what, "arprec"))
+        *got = ui.arp_rec;
     else if (!strcmp(what, "voicing"))   /* the notes of the chord's voicing in force; 0: none */
         *got = vc_n;
     else if (!strcmp(what, "voicingbad"))

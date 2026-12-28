@@ -4230,9 +4230,10 @@ turn K3 1
 turn K3 1
 wait 20
 release ARP
-expect arpmode 9
+expect arpmode 10
 press ARP
 wait 20
+turn K3 -1
 turn K3 -1
 turn K3 -1
 turn K3 -1
