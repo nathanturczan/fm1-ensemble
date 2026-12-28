@@ -23,6 +23,13 @@ enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BLE, OBJ_BANK_A, OBJ_BANK_B, OBJ_SND0, OBJ_S
 #define APP_SYSEX_BYTE                   /* a DX7's voices from the computer (app.c sysex_take) */
 void app_sysex_byte(uint8_t b);
 
+#if FM1B_WIFI_OWN                        /* the measuring build (./build.sh --wifi, issue #53): the networks it joins
+                                          * are kept in RAM only, gone at power-off (app.c app_wifi_store) */
+#define APP_WIFI_STORE
+uint8_t *app_wifi_store(void);
+void app_wifi_store_dirty(void);
+#endif
+
 #define APP_OVERLOAD                     /* a block of audio took over 90 % of its time: a voice is given up (app.c) */
 void app_overload(void);
 

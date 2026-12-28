@@ -54,6 +54,10 @@ app/build/host/ensemble_host app/tests/sounds.txt app/build/host/sounds
 # the full DX7 voice on EDIT: every operator row, the pitch envelope, the voice's own under GLO, the LFO's wave
 rm -rf app/build/host/edit && mkdir -p app/build/host/edit
 app/build/host/ensemble_host app/tests/edit.txt app/build/host/edit
+# SysEx at the TRS jack: fm1-base's reader with this project's patch, a bank and a voice in reads of every size
+cc -std=gnu99 -O1 -w -Ibase/bsp/chip -Ibase/bsp/boards/fm1 -Ibase/device -o app/build/host/test_trs_sysex \
+    app/tests/test_trs_sysex.c
+app/build/host/test_trs_sysex
 # twelve notes at once, the accompaniment's place among them, and the voice given up when the audio runs short
 rm -rf app/build/host/voices && mkdir -p app/build/host/voices
 app/build/host/ensemble_host app/tests/voices.txt app/build/host/voices

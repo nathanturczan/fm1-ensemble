@@ -21,6 +21,8 @@ jobs:
         run: ./test.sh
       - name: Toolchain (pinned and hash-checked by fm1-base)
         run: sh base/tools/setup_toolchain.sh --only jieli,ac79-sdk
+      - name: The Wi-Fi measuring build (issue #53)
+        run: ./build.sh --wifi
       - name: Firmware
         run: ./build.sh
       - uses: actions/upload-artifact@v4

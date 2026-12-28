@@ -313,7 +313,7 @@ choosing it with PRESET brings back its effects as well. A short press of SAVE k
 SOUND or ALL SOUNDS, then <b class="k">SEL</b>. A built-in sound returns to its place, and any other place is empty
 again.</p>
 <h3>Your own DX7 sounds</h3>
-<p>The synthesizer reads DX7 voices, sent as SysEx over USB or Bluetooth by any DX7 librarian, or from the computer
+<p>The synthesizer reads DX7 voices, sent as SysEx over USB, Bluetooth, or the MIDI jack by any DX7 librarian or another synthesizer, or from the computer
 with <code>python3 tools/dx7_bank.py BANK.syx</code>. The places are four banks of 32: A is 1 to 32 (the built-in
 sounds are its first sixteen), B 33 to 64, C 65 to 96, and D 97 to 128. When a bank of 32 voices arrives the screen
 asks where it goes: any knob chooses A to D, <b class="k">SEL</b> keeps it there in place of what those 32 places
@@ -964,8 +964,6 @@ carry a tempo and no beat, and no time signature. <span class="via">#5</span></t
 <tr><th>The next chord, everywhere</th><td>The bass leads into a change when the ensemble announces it (the
 Dashboard's pointer over a target, a prewritten piece). The bridge sees that as often as it reads the ensemble, so
 a short hover is missed, and the plugin and the iPhone app do not say it. <span class="via">#31</span></td></tr>
-<tr><th>DX7 data at the MIDI jack</th><td>Banks and voices are taken over USB and Bluetooth. The platform under
-the firmware drops SysEx at the TRS jack, so none arrives from there. <span class="via">#47</span></td></tr>
 <tr><th>More effects</th><td>There is a chorus, a delay, and a reverb, in that order and in mono. Distortion beyond
 the filter's drive, a phaser, and choosing the order are not there. <span class="via">#42</span></td></tr>
 <tr><th>More in the sequencer</th><td>Steps hold one note each, at one loudness, with no ties and no swing; a
