@@ -288,6 +288,7 @@ static int32_t sa_bent[NTRK][NVOICE];    /* what each voice is bent by, on its w
 static uint32_t sa_vib_ph, sa_vib_inc = 17140913u;   /* 5.5 Hz: Hz * 2^32 * SA_CTL / SA_FS */
 static int32_t sa_vib_want, sa_vib_depth;            /* 0..127 << 8 */
 static int32_t sa_vib_now;                           /* what it adds in this block */
+static int32_t sa_bend_more;                         /* pitch bend past the engine's twelve semitones (below) */
 
 static void sa_vib_block(void)
 {
@@ -368,7 +369,7 @@ static void sa_block(track_t *t, int32_t *out)
             int32_t *b = &sa_bent[t - trk][i], d = sa_tune[v->note % 12u] - *b;
             if (d)                           /* an eighth of the way a block (0.7 ms), the last 2 cents at once */
                 *b += d > 32768 || d < -32768 ? d / 8 : d;
-            m.plog = *b + (t == T ? sa_vib_now : 0);
+            m.plog = *b + (t == T ? sa_vib_now + sa_bend_more : 0);
         }
         fm6_render(t, v, out, CTL, &m);   /* (batch: queued) */
         nr++;
@@ -554,7 +555,28 @@ int32_t sa_synth_bent(uint32_t part, uint32_t note)
     return 0;
 }
 
-void sa_synth_bend(int32_t bend) { T->bend_raw = clamp(bend, -8192, 8191); }
+/* Pitch bend past the engine's twelve semitones: the engine has the range up to twelve (its own function), and what
+ * is over is added here to part 0's pitch with the keys' tuning (Q24 octaves, as the engine's own bend: all the
+ * way at twelve semitones is 8191 * 2048). */
+static uint8_t sa_bend_up = 2, sa_bend_dn = 2;
+static void sa_bend_set(void)
+{
+    const int32_t raw = T->bend_raw, r = raw > 0 ? sa_bend_up : sa_bend_dn;
+    sa_bend_more = r > 12 ? (int32_t)((int64_t)raw * 2048 * (r - 12) / 12) : 0;
+}
+void sa_synth_bend_range(uint32_t up, uint32_t down)
+{
+    sa_bend_up = (uint8_t)(up > 24u ? 24u : up);
+    sa_bend_dn = (uint8_t)(down > 24u ? 24u : down);
+    fm6_fn_set(0, FN_PBUP, sa_bend_up > 12u ? 12 : sa_bend_up);
+    fm6_fn_set(0, FN_PBDN, sa_bend_dn > 12u ? 12 : sa_bend_dn);
+    sa_bend_set();
+}
+void sa_synth_bend(int32_t bend)
+{
+    T->bend_raw = clamp(bend, -8192, 8191);
+    sa_bend_set();
+}
 void sa_synth_vibrato(uint32_t depth, uint32_t tenths_hz)
 {
     sa_vib_want = (int32_t)(depth > 127u ? 127u : depth) << 8;
@@ -577,6 +599,7 @@ void sa_synth_cc(uint32_t cc, uint32_t value)
     case 121:                                                 /* reset: the wheel, the controllers, bend, pedal */
         T->mw = T->breath = T->foot = T->at = T->porta = 0;
         T->bend_raw = 0;
+        sa_bend_set();
         sa_pedal(0);
         break;
     case 123: sa_synth_all_notes_off(); break;

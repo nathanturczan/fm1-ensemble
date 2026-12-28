@@ -35,7 +35,7 @@ enum { SA_LEAD, SA_BASS, SA_CHORDS };
 #define SA_VMEM_LEN 128u                 /* a DX7 voice, packed (VMEM: one of a 32-voice bank's records) */
 
 /* the DX7's function settings (saadet fm6_core.c FN_*; Dexed's defaults at sa_synth_init): bend range up and down
- * (0..12 semitones), bend step (0 smooth, else 12 / step semitones), portamento mode (1: always; else while CC 65 is
+ * (0..24 semitones), bend step (0 smooth, else 12 / step semitones), portamento mode (1: always; else while CC 65 is
  * down), its time (0..127, CC 5), glissando, then range (0..99) and target (bit 0 pitch, 1 amplitude, 2 EG bias) of
  * the wheel, the foot, breath and aftertouch, velocity scaled to the DX7's range (0 / 1) */
 enum { SA_FN_PBUP, SA_FN_PBDN, SA_FN_PBSTEP, SA_FN_PMODE, SA_FN_PTIME, SA_FN_GLISS, SA_FN_MWR, SA_FN_MWA, SA_FN_FCR,
@@ -65,6 +65,8 @@ void sa_synth_tune(uint32_t key, int32_t tenths);      /* key 0..11 (C = 0) bent
 int32_t sa_synth_bent(uint32_t part, uint32_t note);   /* what a sounding note is bent by now, Q24 octaves (0: none) */
 void sa_synth_bend(int32_t bend);                      /* -8192..8191 (the 14-bit value - 8192): part 0's, by the
                                                         * range of SA_FN_PBUP / PBDN, added to a key's tuning */
+void sa_synth_bend_range(uint32_t up, uint32_t down);   /* .. and that range, in semitones each way, 0..24 (in place
+                                                        * of SA_FN_PBUP / PBDN, which stop at twelve) */
 void sa_synth_vibrato(uint32_t depth, uint32_t tenths_hz);   /* part 0's pitch up and down by a sine: depth 0..127
                                                         * (127: 50 cents either way; it comes in and goes out over
                                                         * some blocks), at tenths of a hertz (10..150). With the render */

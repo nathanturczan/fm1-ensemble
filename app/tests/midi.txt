@@ -87,6 +87,83 @@ expect hz10 >8785
 wait 700
 expect hz10 <8815
 shot settings_midi.png
+# past a DX7's twelve: to 24 semitones, two octaves up from A4 with the bend all the way (1759.8 Hz)
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+spin K1 1
+wait 40
+said BEND UP 24
+expect bendup 24
+spin K1 1
+wait 40
+expect bendup 24
+wait 300
+midi 80 45 00
+midi 90 45 64
+wait 150
+expect hz10 >0
+wait 700
+expect hz10 >17570
+wait 700
+expect hz10 <17630
+# .. half the way is an octave (879.9 Hz); and back to twelve
+midi E0 00 60
+wait 300
+midi 80 45 00
+midi 90 45 64
+wait 150
+expect hz10 >0
+wait 700
+expect hz10 >8785
+wait 700
+expect hz10 <8815
+midi E0 7F 7F
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+spin K1 -1
+wait 40
+said BEND UP 12
+expect bendup 12
 # the bend adds to a key's tuning: A a quarter tone flat (50 cents), half the bend up (6 semitones): 604.5 Hz,
 # where the bend alone gives 622.3
 midi E0 00 60
@@ -302,7 +379,7 @@ wait 60
 ble connect
 wait 40
 out
-expect thru 13
+expect thru 15
 midi E0 00 50
 midi D0 30 00
 midi B0 01 40

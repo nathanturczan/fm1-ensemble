@@ -322,7 +322,7 @@ typedef struct {
     uint8_t listen;                      /* which input the harmony is taken from: LS_* (the settings' LISTEN TO) */
     uint8_t channel;                     /* the notes' MIDI channel, 1..16, sent on and listened to; 0: sent on 1,
                                           * every channel listened to that is not another part's (MIDI CHANNEL) */
-    uint8_t bend_up, bend_dn;            /* pitch bend's range in semitones + 1, up and down: 1..13; 0: 2 semitones
+    uint8_t bend_up, bend_dn;            /* pitch bend's range in semitones + 1, up and down: 1..25; 0: 2 semitones
                                           * (BEND UP, BEND DOWN) */
     uint8_t vib_depth;                   /* the played vibrato's depth, 1..127; 0: 64 (LFO held, K3) */
     uint8_t vib_rate;                    /* .. and its speed, tenths of a hertz, 30..90; 0: 5.5 Hz (LFO held, K1) */
@@ -350,7 +350,7 @@ static const uint8_t DIM_MIN[DIM_N] = {0, 1, 5, 15};   /* minutes */
 #define VIB_RATE_LO 30u
 #define VIB_RATE_HI 90u
 #define GLISS_MAX 9
-#define BEND_MAX 12                      /* (the engine's most: a DX7's) */
+#define BEND_MAX 24                      /* (a DX7's most is 12: what is over is added beside the engine's, sa_synth.c) */
 #define LFO_TAP_MS 300u                  /* LFO let go sooner is a tap (its page) */
 #define LFO_HOLD_MS 150u                 /* .. and held this long, the vibrato begins */
 #define PRESS_REST 24u                   /* a key's pressure up to here is a hand at rest: no vibrato */
@@ -953,8 +953,7 @@ static void voice_mode(void)             /* main loop: MONO / POLY, the glide, a
 {
     sa_synth_function(SA_FN_PTIME, set.glide * 127 / 99);
     sa_synth_function(SA_FN_PMODE, set.glide > 0u);
-    sa_synth_function(SA_FN_PBUP, bend_range(0));
-    sa_synth_function(SA_FN_PBDN, bend_range(1));
+    sa_synth_bend_range((uint32_t)bend_range(0), (uint32_t)bend_range(1));
     mode_seq++;
 }
 
@@ -4125,8 +4124,7 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
     } else if (row == ST_BEND_UP || row == ST_BEND_DN) {
         uint8_t *b = row == ST_BEND_DN ? &set.bend_dn : &set.bend_up;
         *b = (uint8_t)(clamp(bend_range(row == ST_BEND_DN) + (e > 0 ? 1 : -1), 0, BEND_MAX) + 1);
-        sa_synth_function(SA_FN_PBUP, bend_range(0));    /* (the notes sound on) */
-        sa_synth_function(SA_FN_PBDN, bend_range(1));
+        sa_synth_bend_range((uint32_t)bend_range(0), (uint32_t)bend_range(1));   /* (the notes sound on) */
     } else if (row == ST_PRESSURE) {
         set.pressure = (uint8_t)(e > 0);
     } else if (row == ST_FOLLOW) {
