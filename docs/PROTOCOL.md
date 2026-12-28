@@ -108,8 +108,8 @@ it into line (`app/app.c`, "the host's beat"), as far as its FOLLOW HOST setting
 - **BEAT**: its beat falls with the host's; its bar is its own.
 - **BAR** (as made): its bar line is the host's too, and its bar has the host's number of beats. A bar length the
   player has chosen (PLAY held, SELECT) stands against the host's; then only the beat is the host's. The bar may be any
-  whole number of eighth notes from two to nine quarters' worth (3/4, 6/8, 7/8, 5/8, 9/4), except that a bar with
-  a half beat at its end (7/8) cannot be taken by a style in triplets. A signature outside that (12/4, 7/16) is not
+  whole number of eighth notes from two to nine quarters' worth (3/4, 6/8, 7/8, 5/8, 9/4); in a style in triplets
+  a half beat at the bar's end (7/8) is one step as long as an eighth. A signature outside that (12/4, 7/16) is not
   followed to the bar, and one with a half beat is followed only where its bar is taken: its beat alone would be
   half a beat out every other bar.
 - **PLAY**: and the host's start and stop are PLAY's.

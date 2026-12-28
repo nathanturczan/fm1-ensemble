@@ -1,7 +1,8 @@
 # Bars with a half beat at their end: 5/8, 7/8 .. 17/8. The player's own (PLAY held, SELECT, past 9 beats), and a
 # host's (the beat message with a lower number of 8; FOLLOW HOST at BAR, as made). ROCK at 120, sixteen steps a bar:
-# a bar of 7/8 is fourteen steps and 1.75 s. A triplet style has no step on the half beat: the player's bar loses it
-# there, and a host's bar is not taken. From a first start of its own (./test.sh).
+# a bar of 7/8 is fourteen steps and 1.75 s. A triplet style has no step at the half beat's end: its half beat is
+# one step as long as an eighth (ten steps, the same 1.75 s), and a host's bar is taken there too. From a first start
+# of its own (./test.sh).
 wait 700
 listen
 wait 40
@@ -60,7 +61,7 @@ expect bars >0
 wait 7000
 expect bars 4
 expect barsame 1
-# SWING, in triplets: the half beat has no step, so the bar is three beats there; back on ROCK it is 7/8 again
+# SWING, in triplets: the half beat is one step as long as an eighth, so the bar is ten steps and still 1.75 s
 tap SEQ
 wait 60
 turn SELECT 1
@@ -71,8 +72,13 @@ turn SELECT 1
 wait 60
 expect style 3
 wait 4000
-expect meter8now 6
-expect barsteps 9
+expect meter8now 7
+expect barsteps 10
+expect bars >0
+wait 7000
+expect bars 4
+expect barsame 1
+expect accflam 0
 turn SELECT -1
 wait 60
 turn SELECT -1
@@ -146,5 +152,33 @@ expect meter8now 5
 expect barsteps 10
 expect hbin 1
 expect accflam 0
+tap PLAY
+wait 200
+expect accrun 0
+# the host in 7/8 again, with SWING: followed there too
+tap SEQ
+wait 60
+turn SELECT 1
+wait 60
+turn SELECT 1
+wait 60
+turn SELECT 1
+wait 60
+expect style 3
+tap HOME
+wait 60
+midi BF 2E 07
+midi BF 2F 08
+midi BF 30 01
+midi BF 31 00
+midi BF 32 00
+midi BF 33 24
+wait 40
+tap PLAY
+wait 4000
+expect accrun 1
+expect meter8now 7
+expect barsteps 10
+expect hbin 1
 tap PLAY
 wait 200

@@ -1974,17 +1974,19 @@ static uint32_t hb_following(void)       /* FH_*: how far the host is followed n
 
 /* The bar's length in eighths as it should be now, and what has it: the player's own choice, else the host's bar
  * while it is followed to the bar, else the style's own (0). A bar with a half beat at its end (7/8) is a whole
- * number of steps where the style has two or four steps to a beat; a triplet style has no step there, so on one
- * the player's choice loses its half beat and the host's bar is not taken (its beat still is). */
+ * number of steps where the style has two or four steps to a beat. A triplet style has no step at the half beat's
+ * end: there the bar's last half beat is one step, as long as an eighth (three swung beats and an eighth: bar_steps
+ * counts it, bar_ticks is the true length, and acc_tick leaves out the step that would fall inside it). That needs
+ * the clock's own bar, so where only some layers have the bar (not ALL) a triplet style's loses its half beat. */
 static uint32_t meter_eff(uint32_t *tgt)
 {
     const uint32_t odd = acc.style->steps_per_beat & 1u;
     *tgt = mtgt_want % PT_N;
     if (!meter_want && hb_q && follow_mode() >= FH_BAR) {
         *tgt = PT_ALL;
-        return (hb_q & 1u) && odd ? 0u : hb_q;
+        return hb_q;
     }
-    return (meter_want & 1u) && odd ? meter_want - 1u : meter_want;
+    return (meter_want & 1u) && odd && *tgt != PT_ALL ? meter_want - 1u : meter_want;
 }
 
 /* What comes next (docs/PROTOCOL.md "What comes next"; issue #31): the harmony the host is about to move to, as
@@ -2014,9 +2016,16 @@ static void nx_commit(uint32_t v)        /* audio interrupt */
     nx_croot = nx_rx[5];
 }
 
-static uint32_t bar_steps(void)          /* the clock's bar, in the style's steps */
+static uint32_t half_lines;              /* bar lines of bars with a half beat (the clock counted again from each) */
+static uint32_t bar_steps(void)          /* the clock's bar, in the style's steps (a half beat at the end of a
+                                          * triplet style's: one step, rounded down here) */
 {
     return meter_now && mtgt_now == PT_ALL ? (uint32_t)meter_now * acc.style->steps_per_beat / 2u : acc.style->steps;
+}
+static uint32_t bar_ticks(void)          /* .. and in the clock's ticks: its true length */
+{
+    return meter_now && mtgt_now == PT_ALL ? (uint32_t)meter_now * (CLK_PPQ / 2u)
+                                           : CLK_PPQ * acc.style->steps / acc.style->steps_per_beat;
 }
 
 static void meter_take(void)             /* audio interrupt: what was asked for is in effect from here (a bar line) */
@@ -2191,6 +2200,8 @@ static int acc_tick(uint32_t t, uint32_t layers)   /* audio interrupt */
 {
     if (!acc_running || !layers || t % (CLK_PPQ / acc.style->steps_per_beat))
         return 0;
+    if (layers == ACC_L_ALL && t % bar_ticks() / (CLK_PPQ / acc.style->steps_per_beat) >= bar_steps())
+        return 0;                        /* (inside the half beat that ends a triplet style's bar: no step) */
     acc_step_layers(&acc, layers);
     style_stepped();
     chg_stepped(layers);
@@ -2340,7 +2351,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         rg_frames = 0;
         sq_pos = 0;
     }
-    bar = CLK_PPQ * bar_steps() / acc.style->steps_per_beat;
+    bar = bar_ticks();
     per = CLK_PPQ / acc.style->steps_per_beat;
     hb_want = 0;
     hb_err = 0;
@@ -2378,6 +2389,13 @@ static void beat_run(uint32_t n)         /* audio interrupt */
     while (clk_advance(&clk, fb, ck, &t)) {
         int line = 0;
         fb = 0;
+        if (bar % CLK_PPQ && t && t % bar == 0) {   /* a bar with a half beat: the clock counts from each bar line,
+                                                    * so its beats are the bar's own and not half a beat off in
+                                                    * every other bar */
+            clk_phase(&clk, 1, clk.acc);
+            t = 0;
+            half_lines++;
+        }
         if (hb_want && t % per == 0) {       /* the step of ours nearest the host's line: a bar's first from here */
             const int32_t d = hb_wrap(hb_place(), (int32_t)(hb_want == 2 ? bar : CLK_PPQ) * HB_U);
             if (d <= (int32_t)per * (HB_U / 2) && d > -(int32_t)per * (HB_U / 2)) {
@@ -2434,7 +2452,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
                 clk_phase(&clk, 1, clk.acc);     /* (this bar line is tick 0 of a bar that may be another length) */
                 t = 0;
                 sq_pos = 0;
-                bar = CLK_PPQ * bar_steps() / acc.style->steps_per_beat;
+                bar = bar_ticks();
                 rg_next = 0;
             } else if (poly_layers() && acc_running && t && pfeel_now == PF_SNAPPED) {   /* the bar's steps are all
                                                                                          * sounded by now */
@@ -6838,7 +6856,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "bars"))      /* bar lines passed, since asked last */
         *got = (int)rg_bars, rg_bars = 0;
     else if (!strcmp(what, "barsame")) { /* the last bar was as long as the tempo makes it, to two blocks of audio */
-        long long ideal = (long long)(CLK_PPQ * bar_steps() / acc.style->steps_per_beat) * CLK_FULL
+        long long ideal = (long long)bar_ticks() * CLK_FULL
             / ((long long)(hs_bpm10 ? hs_bpm10 : 1200u) * CLK_PPQ), d = (long long)rg_bar_frames - ideal;
         *got = d <= 2 * (int)APP_BLOCK && d >= -2 * (int)APP_BLOCK;
     }
@@ -7022,7 +7040,7 @@ int app_expect(const char *what, int *got)
     } else if (!strcmp(what, "hbtick"))    /* the host's tick of its bar */
         *got = (int)hb_tick;
     else if (!strcmp(what, "clktick"))   /* the clock's next tick of its bar */
-        *got = (int)(clk.tick % (CLK_PPQ * bar_steps() / acc.style->steps_per_beat));
+        *got = (int)(clk.tick % bar_ticks());
     else if (!strcmp(what, "nextseq"))   /* nexts that changed something; refused */
         *got = (int)nx_seq;
     else if (!strcmp(what, "nextrefused"))

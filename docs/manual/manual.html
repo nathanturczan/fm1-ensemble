@@ -646,8 +646,8 @@ apart.</p>
 <h3>Bar length: PLAY held, SELECT</h3>
 <p>The bar's length is counted in the style's own beats: STYLE'S OWN first, then 2 to 9. Past 9 come the bars with
 a half beat at their end, named as time signatures: 5/8, 7/8, 9/8, 11/8, 13/8, 15/8, and 17/8 (7/8 is three and a
-half beats). The triplet styles (SWING, SLOW ROCK, LATIN SWING) have no step on a half beat, so there such a bar
-loses its half beat. A shorter bar leaves off
+half beats). On the triplet styles (SWING, SLOW ROCK, LATIN SWING) the half beat is one
+step as long as an eighth, so 7/8 is three swung beats and an eighth. A shorter bar leaves off
 the end of the pattern. A longer one goes on from the bar's start. Beat 1 always starts the pattern, and the fill-in
 and each bar of a four-bar bass line follow the same rule.</p>
 <p><b class="k">PLAY</b> held with <b class="k">ALGO</b> chooses what has that length. With ALL the metre of the
@@ -780,7 +780,7 @@ still play.</p>
 <p><b>FOLLOW HOST</b> matters when the host says where its beat is (the bridge with <code>--clock</code> or
 <code>--own-beat</code>, chapter 4). It starts at BAR: the FM-1's beat and bar line fall with the host's, and its bar
 has the host's number of beats, shown beside the tempo (3/4). A host in 5/8, 7/8, and the like is followed the same
-way (a triplet style cannot take such a bar, and then plays in its own time). A bar length of your own (PLAY held, SELECT) stands
+way. A bar length of your own (PLAY held, SELECT) stands
 against the host's, and then only the beat is shared. BEAT shares the beat alone. PLAY also makes the host's start
 and stop the FM-1's PLAY; it is not where the setting starts, so that a player can sit out. OFF leaves the clock to
 itself. While a host is followed, PLAY waits for the host's next bar line. The clock is brought into line by running
