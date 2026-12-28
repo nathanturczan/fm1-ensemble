@@ -122,8 +122,8 @@ def script():
     add(state(), home(5), spin("SELECT", 1), "wait 1800", "shot drums.png", spin("SELECT", -1), "wait 400", "tap HOME",
         "wait 200")
     add("tap GLO", "wait 1800", "shot settings.png")
-    add(*spin("SELECT", 16), "wait 60", *spin("K1", 1), "wait 1800", "shot settings_reset.png")
-    add(*spin("K1", -1), "wait 60", *spin("SELECT", -13), "tap HOME", "wait 200")
+    add(*spin("SELECT", 17), "wait 60", *spin("K1", 1), "wait 1800", "shot settings_reset.png")
+    add(*spin("K1", -1), "wait 60", *spin("SELECT", -14), "tap HOME", "wait 200")
     # the oscilloscope, with a chord held
     add(state(), spin("PRESET", 1), "wait 1800", home(8), "key 9 down", "key 13 down", "key 16 down", "wait 400",
         "shot scope.png", "key 9 up", "key 13 up", "key 16 up", "wait 80", "tap HOME", "wait 200", spin("PRESET", -1),
@@ -139,6 +139,14 @@ def script():
         spin("K2", -12), "wait 1800", "shot sequencer.png")
     add(spin("K2", 12), "press REC", "wait 1100", "release REC", "wait 100", spin("ALGO", -1), "wait 100",
         "tap HOME", "wait 200", "tap PLAY", "wait 200")
+    # a drum pattern of the player's own: a kick on every beat, the first an accent, a snare on two and four, playing
+    # (PLAY is running from the sequencer's picture; then emptied, and off again)
+    def step(k):
+        return ["key %d down" % k, "wait 60", "key %d up" % k, "wait 60"]
+    add(state(), "tap SEQ", "wait 100", "tap SEQ", "wait 100", "tap SEQ", "wait 200", *step(0), *step(7), *step(14),
+        *step(21), *step(0), spin("SELECT", 1), "wait 100", *step(7), *step(21), spin("ALGO", 1), "wait 100",
+        "wait 2300", "shot drum_pattern.png", spin("ALGO", -1), "tap SEL",
+        "wait 100", spin("SELECT", -1), "wait 100", "tap SEL", "wait 100", "tap HOME", "wait 200")
     # a polyrhythm and a bar of seven beats, beside the tempo
     add(state(), held("PLAY", ("K3", 2), ("SELECT", 6)))
     add("wait 4200", state(), "key 16 down", "wait 300", "shot harmony_poly.png", "key 16 up", "wait 80")

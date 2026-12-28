@@ -5640,7 +5640,7 @@ static void draw(void)
         }
         for (r = 0; r < 6u; r++) {
             const uint32_t d = top + r;
-            const int32_t y = 24 + (int32_t)r * 11;
+            const int32_t y = 26 + (int32_t)r * 11;
             cv_text(4, y, &FONT_XS, dr_name(d), d == ui.drum ? C_WHITE : C_GRAY);
             if (d == ui.drum)
                 cv_rect(0, y + 1, 2, 9, C_WHITE);
@@ -5657,21 +5657,21 @@ static void draw(void)
         }
         if (at >= 0)
             cv_rect(62 + at * 11, 22, 9, 2, C_WHITE);
-        cv_text(4, 91, &FONT_XS, "K1", C_DIM);
-        cv_text(22, 91, &FONT_XS, "PATTERN", C_GRAY);
-        cv_text(76, 91, &FONT_XS, num, C_WHITE);
-        cv_text(96, 91, &FONT_XS, "K2", C_DIM);
-        cv_text(114, 91, &FONT_XS, "LENGTH", C_GRAY);
+        cv_text(4, 93, &FONT_XS, "K1", C_DIM);
+        cv_text(22, 93, &FONT_XS, "PATTERN", C_GRAY);
+        cv_text(76, 93, &FONT_XS, num, C_WHITE);
+        cv_text(96, 93, &FONT_XS, "K2", C_DIM);
+        cv_text(114, 93, &FONT_XS, "LENGTH", C_GRAY);
         int_text((int32_t)len, num);
-        cv_text(160, 91, &FONT_XS, num, C_WHITE);
-        cv_text(180, 91, &FONT_XS, "K3", C_DIM);
-        cv_text(198, 91, &FONT_XS, set.dp.grid[pt] ? "TRIP" : "16THS", C_WHITE);
-        cv_text(4, 102, &FONT_XS, "SELECT", C_DIM);
-        cv_text(50, 102, &FONT_XS, "DRUM", C_GRAY);
-        cv_text(96, 102, &FONT_XS, "ALGO", C_DIM);
-        cv_text(130, 102, &FONT_XS, "PLAY USES IT", C_GRAY);
-        cv_text(214, 102, &FONT_XS, set.dp.use == pt + 1u ? "ON" : "OFF", C_WHITE);
-        cv_text(4, 114, &FONT_XS, "keys 01-16: steps   SEL: clear row", C_GRAY);
+        cv_text(160, 93, &FONT_XS, num, C_WHITE);
+        cv_text(180, 93, &FONT_XS, "K3", C_DIM);
+        cv_text(198, 93, &FONT_XS, set.dp.grid[pt] ? "TRIP" : "16THS", C_WHITE);
+        cv_text(4, 104, &FONT_XS, "SELECT", C_DIM);
+        cv_text(50, 104, &FONT_XS, "DRUM", C_GRAY);
+        cv_text(96, 104, &FONT_XS, "ALGO", C_DIM);
+        cv_text(130, 104, &FONT_XS, "PLAY USES IT", C_GRAY);
+        cv_text(214, 104, &FONT_XS, set.dp.use == pt + 1u ? "ON" : "OFF", C_WHITE);
+        cv_text(4, 115, &FONT_XS, "keys 01-16: steps   SEL: clear row", C_GRAY);
     } else if (ui.page == PG_DRUMS) {    /* a drum: SELECT or a white key chooses it; K1 to K4 over its four values */
         static const char *const KN[4] = {"K1", "K2", "K3", "K4"}, *const PN[4] = {"TUNE HZ", "DECAY MS", "TONE", "SNAP"};
         const dr_par_t *d = &set.drum[ui.drum % DR_N];
@@ -6315,6 +6315,14 @@ void app_frame(void)
     }
     if (ui.page != PG_SCOPE || ui.title)
         scope.arm = 0;                       /* (off its page the render takes no pictures) */
+    if (ui.page == PG_DPAT && !ui.title) {   /* a drum pattern's page: the line over the step playing moves */
+        static int32_t shown = -1;
+        const int32_t at = dp_at();
+        if (at != shown) {
+            shown = at;
+            ui.redraw = 1;
+        }
+    }
     if (ui.redraw) {
         ui.redraw = 0;
         draw();
