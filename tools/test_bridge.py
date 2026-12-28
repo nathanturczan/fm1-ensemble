@@ -156,6 +156,53 @@ def main():
     check(h.gone(29.0) == [] and h.gone(30.5) == ["FM1-3B9C went quiet"] and h.names() == ["FM1-FFFF"], "not heard for 20 s: gone")
     said = [l for _, c, v in snstate.encode_here(None) for l in h.feed("x", c, v, 31.0)]
     check(said == ["an FM-1 with no ID is there (x)"], "one with no ID: %r" % said)
+    # the review of 240fabe. Finding 5: the FM-1's "I am here" over Bluetooth, sent with running status
+    here = snstate.encode_here(0x3B9C)
+    pkt = bytes([0x80, 0x81, here[0][0], here[0][1], here[0][2]] + [b for m in here[1:] for b in m[1:]])
+    check(rb.ble_messages(pkt) == [tuple(m) for m in here], "running status: %r" % (rb.ble_messages(pkt),))
+    pkt = bytes([0x80, 0x81, here[0][0], here[0][1], here[0][2]] + [b for m in here[1:] for b in (0x82,) + tuple(m[1:])])
+    check(rb.ble_messages(pkt) == [tuple(m) for m in here], "running status with timestamps between")
+    pkt = bytes([0x80] + [b for m in here for b in (0x85,) + tuple(m)])
+    check(rb.ble_messages(pkt) == [tuple(m) for m in here], "a status on every message, as before")
+    pkt = bytes([0x80, 0x81, 0xBF, 61, 1, 0x81, 0xF8, 62, 2, 0x82, 0xC0, 5, 0x83, 0xBF, 63, 3, 64])
+    check(rb.ble_messages(pkt) == [(0xBF, 61, 1), (0xBF, 62, 2), (0xBF, 63, 3)],
+          "a clock tick between, a program change, a message cut short: %r" % (rb.ble_messages(pkt),))
+    check(rb.ble_messages(b"") == [] and rb.ble_messages(bytes([0x80, 5, 6])) == [], "no status yet: nothing")
+    # finding 6: a room document that cannot be read ends nothing
+    good = {"scaleData": "c_diatonic", "bpm": 96, "roomName": "R"}
+    d = rb.doc_of(good, ({}, {}), "id")
+    check(d and d[0][:2] == (0xAB5, 0) and d[2] == "R" and d[3] == 96, "a room as it should be: %r" % (d,))
+    for bad in ({"scaleInfo": "oops"}, {"scaleData": "c_diatonic", "chordInfo": {"pitchClasses": 5}},
+                {"scaleData": {"id": "c_diatonic"}}, {"scaleData": "c_diatonic", "hoverScale": {"id": 1}},
+                {"scaleData": "c_diatonic", "chordInfo": "G7"}, {"scaleData": ["c_diatonic"]}, "oops", None, [1]):
+        try:
+            d = rb.doc_of(bad, ({}, {}), "id")
+            check(d is None or d[0] is None or d[0][0] == 0xAB5, "a malformed room %r: %r" % (bad, d))
+        except Exception as e:
+            check(False, "a malformed room %r raised %r" % (bad, e))
+    for bad in ({"scaleData": "c_diatonic", "bpm": 1e308}, {"scaleData": "octatonic_\u00b2"},
+                {"scaleData": "c_diatonic", "bpm": float("nan")}, {"scaleData": "c_diatonic", "bpm": float("inf")}):
+        try:
+            d = rb.doc_of(bad, ({}, {}), "id")
+            if d and d[0]:
+                snstate.encode(d[0][0], d[0][1], d[0][2], d[0][3], bpm=d[0][4], name=d[0][5], room=d[2])
+            check(True, "")
+        except Exception as e:
+            check(False, "a room with %r raised %r" % (bad, e))
+    check(snstate.scale_from_id("octatonic_\u00b2") is None and snstate.scale_from_id(5) is None, "an id that is none")
+    # finding 12a: a tempo of 0 or below is "the tempo stays", not the slowest there is
+
+    def bpm10(b):
+        m = {c: v for _, c, v in snstate.encode(0xAB5, 0, bpm=b)}
+        return m[snstate.CC_FIRST + 6] << 7 | m[snstate.CC_FIRST + 7]
+    check([bpm10(b) for b in (None, 0, -1, -120.5, float("nan"))] == [0] * 5, "no tempo, 0 or below: unchanged")
+    check([bpm10(b) for b in (0.001, 0.14, 96, 1e308, float("inf"))] == [1, 1, 960, 16383, 16383],
+          "tiny, usual and huge: %r" % ([bpm10(b) for b in (0.001, 0.14, 96, 1e308, float("inf"))],))
+    # finding 12c: whatever goes wrong in what an FM-1 asked for is said, and the bridge goes on
+    import contextlib, io
+    with contextlib.redirect_stderr(io.StringIO()) as err:
+        check(rb.tried(lambda: [][1], "x") == 0 and rb.tried(lambda: None, "x") == 1 and "x: " in err.getvalue(),
+              "an error of any kind is caught and said")
     print("bridge: the beat, what comes next, the voicing, who is there, and the ports, %d failures" % fails)
     return 1 if fails else 0
 

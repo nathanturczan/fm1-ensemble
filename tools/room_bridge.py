@@ -143,15 +143,7 @@ class Ble:
 
     def heard(self, _, data):
         """A Bluetooth MIDI packet: a header, then timestamped messages. The three-byte ones are kept."""
-        i = 1
-        while i < len(data):
-            if data[i] & 0x80 and i + 1 < len(data) and data[i + 1] & 0x80:
-                i += 1                       # a timestamp before the status
-            if i + 2 < len(data) and data[i] & 0x80:
-                self.inbox.append(tuple(data[i:i + 3]))
-                i += 3
-            else:
-                i += 1
+        self.inbox += ble_messages(data)
 
     def pending(self):
         got, self.inbox = self.inbox, []
@@ -319,6 +311,56 @@ def next_of(data, tables):
     return None
 
 
+def ble_messages(data):
+    """The three-byte messages of one Bluetooth MIDI packet: a header, then messages, each with a timestamp before it
+    and its status, or with the status left out when it is the one before's (running status: the FM-1 sends its
+    five control changes of "I am here" that way, with or without a timestamp between them)."""
+    out, status, i = [], None, 1
+    while i < len(data):
+        if data[i] & 0x80:                   # a timestamp, and after it a status or the next message's data
+            i += 1
+            if i < len(data) and data[i] & 0x80:
+                if data[i] < 0xF8:           # (real-time bytes come between messages and change nothing)
+                    status = data[i] if data[i] < 0xF0 else None
+                i += 1
+                if i < len(data) and data[i] & 0x80:
+                    continue
+        if i >= len(data):
+            break
+        need = 0 if status is None else 1 if 0xC0 <= status < 0xE0 else 2
+        if need and i + need <= len(data) and not any(b & 0x80 for b in data[i:i + need]):
+            if need == 2:
+                out.append((status, data[i], data[i + 1]))
+            i += need
+        else:
+            i += 1
+    return out
+
+
+def doc_of(data, tables, rid):
+    """(state, next, title, bpm) of a room document, or None for one that cannot be read (a field of another kind
+    than it should be: a room is anyone's to write)."""
+    try:
+        if not isinstance(data, dict):
+            raise TypeError("not a document")
+        seen = data.get("bpm")
+        seen = seen if isinstance(seen, (int, float)) and not isinstance(seen, bool) and seen == seen else None
+        return (state_of(data, tables), next_of(data, tables),
+                data.get("roomName") if isinstance(data.get("roomName"), str) else rid, seen)
+    except Exception:
+        return None
+
+
+def tried(do, what):
+    """do(), whatever goes wrong in it said and left behind: 1 if it went through"""
+    try:
+        do()
+        return 1
+    except Exception as e:
+        print("%s: %s" % (what, e), file=sys.stderr, flush=True)
+        return 0
+
+
 def numbers(pcs):
     return [p for p in pcs if isinstance(p, (int, float)) and not isinstance(p, bool)]
 
@@ -447,6 +489,7 @@ def main():
             rid = slug(rid)
     except (urllib.error.URLError, TimeoutError):
         pass
+    unread = 0
     ins, offered = {}, []                    # the FM-1s' inputs, open; the list they were last sent
     ble = Ble(a.port) if a.ble else None
 
@@ -533,7 +576,7 @@ def main():
                 fresh = local.changed()
                 if fresh:
                     near = fresh
-                    near_st = state_of(dict(near, bpm=bpm_seen), tables)
+                    near_st = (doc_of(dict(near, bpm=bpm_seen), tables, rid) or (near_st,))[0]
                     if told_local != "on":
                         told_local = "on"
                         print(time.strftime("%H:%M:%S"), "the Dashboard plugin on this computer leads", flush=True)
@@ -555,15 +598,18 @@ def main():
                 if told != "down":
                     told = "down"
                     print("no connection (%s); the FM-1s keep the last harmony" % e, file=sys.stderr, flush=True)
+            elif doc_of(data, tables, rid) is None:
+                if not unread:               # (the last harmony stays; said once until one can be read again)
+                    unread = 1
+                    print("the room's document cannot be read: the FM-1s keep the last harmony", file=sys.stderr,
+                          flush=True)
             else:
-                cur = state_of(data, tables)
-                nxt = next_of(data, tables)
-                title = data.get("roomName") if isinstance(data.get("roomName"), str) else rid
-                seen = data.get("bpm") if isinstance(data.get("bpm"), (int, float)) else None
+                cur, nxt, title, seen = doc_of(data, tables, rid)
+                unread = 0
                 if seen != bpm_seen:
                     bpm_seen = seen
                     if near is not None:
-                        near_st = state_of(dict(near, bpm=bpm_seen), tables)
+                        near_st = (doc_of(dict(near, bpm=bpm_seen), tables, rid) or (near_st,))[0]
                 if cur is None and told != "empty":
                     told = "empty"
                     print("%r has no scale yet: waiting for its host" % title, file=sys.stderr, flush=True)
@@ -576,17 +622,17 @@ def main():
             place = own.poll(st[4])
             if place is not None:
                 send(snstate.encode_beat(num, den, snstate.PLAY_UNKNOWN, place), None if ble else list(known))
-        if st and (st[:8] + st[9:] != last or now - sent_at >= a.repeat):
+        if st and (st[:8] + st[9:] + (title or rid,) != last or now - sent_at >= a.repeat):
             known[:] = [] if ble else outs()
             names = send(snstate.encode(st[0], st[1], st[2], st[3], bpm=st[4], name=st[5], room=title or rid, tuning=st[6],
                                         scale_name=st[7], voicing=st[9])
                          + snstate.encode_next(*(nxt if nxt and nxt != st[:4] else ())), None if ble else list(known))
             nxt_sent = nxt
-            if st[:8] + st[9:] != last or told != tuple(names):
+            if st[:8] + st[9:] + (title or rid,) != last or told != tuple(names):
                 print(time.strftime("%H:%M:%S"), title or rid, "|", st[8], "->", ", ".join(names) or "no FM-1 found",
                       flush=True)
                 told = tuple(names)
-            last, sent_at = st[:8] + st[9:], now
+            last, sent_at = st[:8] + st[9:] + (title or rid,), now
         elif st and nxt != nxt_sent:         # what comes next changed, the harmony did not
             send(snstate.encode_next(*(nxt if nxt and nxt != st[:4] else ())), None if ble else list(known))
             nxt_sent = nxt
@@ -612,7 +658,8 @@ def main():
         for line in here.gone(now):
             print(time.strftime("%H:%M:%S"), line + "; %d there" % len(here.names()), flush=True)
         for value in asked:                  # what the FM-1s ask for (SEL)
-            try:
+            def pick(value=value):
+                nonlocal offered, rid, last, cur, looked_at
                 if value == 0:
                     offered = listed()
                     ids = [r[0] for r in offered]
@@ -620,13 +667,14 @@ def main():
                     print(time.strftime("%H:%M:%S"), "an FM-1 asked for the ensembles: %d sent" % len(offered),
                           flush=True)
                 elif value <= len(offered):
-                    rid = offered[value - 1][0]
+                    chosen = offered[value - 1]
                     CHOICE.parent.mkdir(parents=True, exist_ok=True)
-                    CHOICE.write_text(rid + "\n")
+                    CHOICE.write_text(chosen[0] + "\n")
+                    rid = chosen[0]
                     last, cur, looked_at = None, None, 0.0      # its state at once
-                    print(time.strftime("%H:%M:%S"), "an FM-1 chose", offered[value - 1][1], flush=True)
-            except (urllib.error.URLError, TimeoutError) as e:
-                print("no connection (%s): no list" % e, file=sys.stderr, flush=True)
+                    print(time.strftime("%H:%M:%S"), "an FM-1 chose", chosen[1], flush=True)
+            tried(pick, "an FM-1's choice did not go through")   # (no connection, a list of another shape, a file
+                                                                # that cannot be written: the bridge goes on)
         time.sleep(0.002 if near is not None or own else 0.03)
 
 

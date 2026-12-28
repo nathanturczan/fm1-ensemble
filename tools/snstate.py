@@ -101,11 +101,13 @@ ROOT_PC = {"c": 0, "cs": 1, "df": 1, "d": 2, "ds": 3, "ef": 3, "e": 4, "f": 5, "
 
 def scale_from_id(scale_id):
     """(pitch classes, root) of one of the 57 scales from its id alone ("ef_acoustic", "octatonic_2"), or None."""
-    head, _, tail = (scale_id or "").partition("_")
+    if not isinstance(scale_id, str):
+        return None
+    head, _, tail = scale_id.partition("_")
     if head in ROOT_PC and tail in CLASS_PCS:
         return sorted((p + ROOT_PC[head]) % 12 for p in CLASS_PCS[tail]), ROOT_PC[head]
     name, _, num = (scale_id or "").rpartition("_")
-    if name in LIMITED and num.isdigit() and 1 <= int(num) <= LIMITED[name][1]:
+    if name in LIMITED and num.isascii() and num.isdigit() and 1 <= int(num) <= LIMITED[name][1]:
         t = int(num) - 1
         return sorted((p + t) % 12 for p in LIMITED[name][0]), t
     return None
@@ -175,7 +177,9 @@ def encode(scale_mask, scale_root, chord_mask=0, chord_root=0, bpm=None, name=""
            scale_name="", voicing=None):
     """The control changes of one state, as (status, cc, value): the bent keys and the scale's name if there are
     any, the chord's voicing if there is one, the eight values, the chord's name, the commit."""
-    bpm10 = 0 if bpm is None else max(1, min(16383, round(bpm * 10)))
+    # (no tempo, or one of 0 or below, or no number at all: 0, "the tempo stays as it is")
+    bpm10 = max(1, round(min(bpm, 2000.0) * 10)) if isinstance(bpm, (int, float)) and bpm > 0 else 0
+    bpm10 = min(16383, bpm10)
     vals = [scale_mask & 0x7F, scale_mask >> 7, scale_root % 12, chord_mask & 0x7F, chord_mask >> 7,
             chord_root % 12, bpm10 >> 7, bpm10 & 0x7F]
     chars = [ord(c) for c in ascii_name(name or "")]

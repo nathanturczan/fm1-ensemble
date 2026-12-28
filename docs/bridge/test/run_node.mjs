@@ -54,7 +54,8 @@ const scaleId = () => (rnd() < 0.75 ? pick(ROOTS) + "_" + pick(CLASSES)
   : pick(["octatonic_1", "octatonic_2", "octatonic_3", "octatonic_4", "hexatonic_1", "hexatonic_4", "whole_tone_2", "whole_tone_3", "custom_7", "", "c_lydian"]));
 const NAMES = ["_m7-42", "_7\u266d9-62", "_M7-0", "F\u266f M9", "E\u266d 9", "B\u266d m7\u266d5", "G\u00bd\u266d sus", "my chord", "_dim", "", "Bbb aug \ue280", "_7#11-3\n"];
 const SNAMES = ["c_diatonic", "D\u266d dia (A\u266d \u00bd\u266d)", "A\u266d dia (G \u00bd\u266f)", "a scale of mine with a long name", "\ud834\udd33 odd", ""];
-const BPMS = [null, 60, 96, 120, 162, 96.25, 96.35, 100.05, 0.04, 1700, 33.3, "fast", 120.5];
+const BPMS = [null, 60, 96, 120, 162, 96.25, 96.35, 100.05, 0.04, 1700, 33.3, "fast", 120.5, 0, -1, -120.5, 0.001, 0.05, 0.14,
+              1e308];       // (0 or below: the tempo stays as it is, sent as 0; a tiny one is the least there is)
 const scaleInfo = (id) => {
   const known = sn.scaleFromId(id);
   let pcs = known ? known[0].slice() : Array.from({ length: 5 + int(4) }, () => int(12));

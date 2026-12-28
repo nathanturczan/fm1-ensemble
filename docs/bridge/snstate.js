@@ -290,7 +290,7 @@ export function encodeVoicing(voicing) {
 // values, the chord's name, the ensemble's name, the commit.
 export function encode(scaleMask, scaleRoot, chordMask = 0, chordRoot = 0, bpm = null, name = "", room = "",
                        tuning = null, scaleName = "", voicing = null) {
-  const bpm10 = bpm === null || bpm === undefined ? 0 : Math.max(1, Math.min(16383, pyround(bpm * 10)));
+  const bpm10 = typeof bpm === "number" && bpm > 0 ? Math.max(1, Math.min(16383, pyround(Math.min(bpm, 2000) * 10))) : 0;
   const vals = [scaleMask & 0x7f, scaleMask >> 7, mod(scaleRoot, 12), chordMask & 0x7f, chordMask >> 7,
                 mod(chordRoot, 12), bpm10 >> 7, bpm10 & 0x7f];
   const chars = codes(asciiName(name || "")), rchars = codes(asciiName(room || ""));
