@@ -86,9 +86,11 @@ function applyBeat() {
 }
 
 async function follow(text) {
+  if (!running) return false;
   say("Looking for " + text + " ...");
   let found;
-  try { found = await rooms.find(text); } catch (e) { say("No connection to the ensembles (" + (e.message || e) + ")."); return false; }
+  try { found = await rooms.find(text); } catch (e) { if (running) say("No connection to the ensembles (" + (e.message || e) + ")."); return false; }
+  if (!running) return false;                              // (stopped while it was looked for)
   if (!found) { say(`No ensemble called "${text}". Use the name it has in the Dashboard, or the last part of its link.`); return false; }
   if (unwatch) unwatch();
   following = found;
@@ -99,7 +101,12 @@ async function follow(text) {
   mark();
   unwatch = rooms.watch(found.id, (data) => {
     if (!following || following.id !== found.id) return;
-    if (data === null) { say(`"${found.name}" is no longer there.`); return; }
+    if (data === null) {                                   // deleted: nothing more is sent, and it is said
+      bridge.gone();
+      say(`"${found.name}" is no longer there. Nothing is being sent; the FM-1s keep the last harmony and say LOST after 15 seconds. If it comes back this page goes on; or follow another ensemble.`);
+      fact("f-when", "stopped: the ensemble is gone", true);
+      return;
+    }
     bridge.room(data);
     if (!bridge.cur) say(`"${found.name}" has no scale yet: waiting for its host.`);
     else say("Following " + (bridge.title || found.name) + ".");
@@ -122,9 +129,14 @@ async function start() {
       midi.onstatechange = () => { bridge.listen(); ports(); };
       window.__bridge = bridge;
     }
+    const was = running;
     running = true;
+    bridge.run(true);
     applyBeat();
-    if (!(await follow($("room").value.trim() || "LA Laptop Orchestra"))) { running = !!unwatch; return; }
+    if (!(await follow($("room").value.trim() || "LA Laptop Orchestra"))) {
+      if (!was) { running = false; bridge.run(false); }      // (nothing was being followed: still stopped)
+      return;
+    }
     if (!ticker) ticker = startTicker(() => bridge.tick(performance.now() / 1000));
     store.set("on", "1");
     $("running").hidden = false; $("stop").hidden = false;
@@ -142,7 +154,7 @@ function stop() {
   if (unwatch) unwatch();
   if (ticker) ticker();
   unwatch = ticker = null; running = false; following = null;
-  if (bridge) { bridge.here.seen.clear(); who(); }
+  if (bridge) { bridge.run(false); bridge.gone(); bridge.here.seen.clear(); who(); }
   if (lock) { lock.release().catch(() => {}); lock = null; }
   store.set("on", "");
   $("running").hidden = true; $("stop").hidden = true;

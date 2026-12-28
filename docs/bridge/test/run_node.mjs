@@ -88,6 +88,27 @@ for (let i = 0; i < 3000; i++) {
   if (rnd() < 0.1) data.nextChordData = "g_7-0";
   cases.push({ k: "room", what: "made here " + i, data, title: pick(["LA Laptop Orchestra", "Caf\u00e9 \u266d Band", "", "an ensemble whose name is too long to fit"]) });
 }
+// numbers that are not finite. A room can hold NaN and the infinities; they reach the Python as the texts "NaN",
+// "Infinity", and "-Infinity" (Firestore's JSON), and this page as the numbers themselves. Each case is given to
+// the Python with the texts and to the JavaScript with the numbers (`odd` marks them), and neither may take one for
+// a number.
+const ODD = ["NaN", "Infinity", "-Infinity"];
+const revive = (v) => (ODD.includes(v) ? Number(v) : Array.isArray(v) ? v.map(revive)
+  : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, revive(x)])) : v);
+for (let i = 0; i < 400; i++) {
+  const id = scaleId(), si = scaleInfo(id), ci = chordInfo(si), data = { scaleData: id, scaleInfo: si, chordInfo: ci, bpm: pick(BPMS) };
+  const spoil = (list) => { if (Array.isArray(list) && list.length) list[int(list.length)] = pick(ODD); };
+  const where = int(7);
+  if (where === 0) spoil(si.pitchClasses);
+  if (where === 1) si.root = pick(ODD);
+  if (where === 2) spoil(ci.pitchClasses || ci.voicing);
+  if (where === 3) ci.root = pick(ODD);
+  if (where === 4) data.bpm = pick(ODD);
+  if (where === 5) ci.voicing = [60, pick(ODD), 67].slice(0, 1 + int(3));
+  if (where === 6) { si.pitchClasses = [pick(ODD)]; ci.pitchClasses = [pick(ODD), pick(ODD)]; }
+  if (rnd() < 0.3) { data.hoverChord = "x"; data.hoverChordInfo = { pitchClasses: [7, pick(ODD), 2], root: pick([7, pick(ODD)]), name: "_7-0" }; }
+  cases.push({ k: "room", what: "not finite " + i, odd: true, data, title: "LA Laptop Orchestra" });
+}
 // the messages themselves
 for (let i = 0; i < 600; i++) {
   const tuning = rnd() < 0.5 ? null : Array.from({ length: 12 }, () => (rnd() < 0.6 ? 0 : int(16383) - 8191));
@@ -159,7 +180,8 @@ const mine = (c) => {
     case "scaleid": return sn.scaleFromId(c.id);
     case "own": { const own = new sn.OwnBeat(c.num, c.den); return c.times.map((t) => own.poll(c.bpm, t)); }
     case "room": {
-      const st = sn.stateOf(c.data), nxt = sn.nextOf(c.data);
+      const data = c.odd ? revive(c.data) : c.data;
+      const st = sn.stateOf(data), nxt = sn.nextOf(data);
       if (!st) return { st: null, nxt };
       const bytes = sn.encode(st[0], st[1], st[2], st[3], st[4], st[5], c.title, st[6], st[7], st[9])
         .concat(sn.encodeNext(...(nxt && J(nxt) !== J(st.slice(0, 4)) ? nxt : [])));
@@ -169,7 +191,7 @@ const mine = (c) => {
 };
 const ref = JSON.parse(execFileSync("python3", [path.join(HERE, "ref.py")], { input: J(cases), maxBuffer: 1 << 28 }).toString("utf8"));
 const count = {};
-let bytes = 0, withBytes = 0, bent = 0, voiced = 0, said = 0;
+let bytes = 0, withBytes = 0, bent = 0, voiced = 0, said = 0, odd = 0;
 cases.forEach((c, i) => {
   const got = JSON.parse(J(mine(c)));
   count[c.k] = (count[c.k] || 0) + 1;
@@ -179,13 +201,14 @@ cases.forEach((c, i) => {
     check(got.words === ref[i].words.replace(/(\d)\.0 bpm/, "$1 bpm"), `${c.what}: words "${got.words}" / "${ref[i].words}"`);
     delete got.words; delete ref[i].words;
   }
+  if (c.odd) { odd++; check(!/undefined|NaN|Infinity/.test(J(got.st)), `${c.what}: a number that is not finite got through: ${J(got.st)}`); }
   if (c.k === "here") said += ref[i].lines.flat().length;
   const b = c.k === "room" ? got.bytes : Array.isArray(got) && Array.isArray(got[0]) ? got : null;
   if (b) { withBytes++; bytes += 3 * b.length; }
   check(J(got) === J(ref[i]), `${c.k} ${c.what || ""} ${J(c).slice(0, 300)}\n   here:   ${J(got).slice(0, 400)}\n   python: ${J(ref[i]).slice(0, 400)}`);
 });
 console.log(`the same as the Python: ${cases.length} cases (${nPlugin} the plugin's; ${Object.entries(count).map(([k, n]) => n + " " + k).join(", ")}), ` +
-  `${withBytes} of them messages, ${bytes} bytes; ${bent} rooms with bent keys, ${voiced} with a voicing;\n   who is there: ${hereMsgs} whole messages begun among the spoiled ones, ${said} lines said alike`);
+  `${withBytes} of them messages, ${bytes} bytes; ${bent} rooms with bent keys, ${voiced} with a voicing, ${odd} with a number that is not finite;\n   who is there: ${hereMsgs} whole messages begun among the spoiled ones, ${said} lines said alike`);
 
 // the list of ensembles: the house ensemble first, rehearsal rooms left out, twelve at most
 const rooms = [{ id: "newest", roomName: "Newest" }, { id: "rehearse-abc", roomName: "x" }, { id: "p", roomName: "Private Rehearsal" },
@@ -227,23 +250,30 @@ const ROOM = { ...cdia, roomName: "LA Laptop Orchestra", bpm: 96, chordInfo: { p
   br.room(ROOM);
   br.tick(15.24);
   check(a.states.length === 6 && a.states[5].voicing === null, "a voicing taken away is a change too");
+  // the ensemble renamed: a change, sent at once
+  br.room({ ...ROOM, roomName: "LALORK Tuesday" });
+  br.tick(15.26);
+  check(a.states.length === 7 && a.states[6].room === "LALORK Tuesday", "the ensemble's name changing alone is sent at once: " + J(a.states[6] && a.states[6].room));
+  br.room(ROOM);
+  br.tick(15.28);
+  check(a.states.length === 8 && a.states[7].room === "LA Laptop Orchestra", "and back");
   // a hover: what comes next alone
   let n = a.raw.length;
   br.room({ ...ROOM, hoverChord: "g_7-0", hoverChordInfo: { pitchClasses: [7, 11, 2, 5], root: 7, name: "_7-0" } });
   br.tick(15.3);
-  check(a.states.length === 6 && a.nexts.length === 7 && a.nexts[6].chordRoot === 7 && a.nexts[6].chordMask === sn.maskOf([7, 11, 2, 5]) && a.raw.length - n === 7,
+  check(a.states.length === 8 && a.nexts.length === 9 && a.nexts[8].chordRoot === 7 && a.nexts[8].chordMask === sn.maskOf([7, 11, 2, 5]) && a.raw.length - n === 7,
     "a hover is sent as what comes next, alone");
   br.room(ROOM);
   br.tick(15.32);
-  check(a.nexts.length === 8 && a.nexts[7].scaleMask === 0 && a.nexts[7].chordMask === 0, "the hover ending is said too");
+  check(a.nexts.length === 10 && a.nexts[9].scaleMask === 0 && a.nexts[9].chordMask === 0, "the hover ending is said too");
   // a change of harmony goes at once
   br.room({ ...ROOM, ...{ scaleData: "g_diatonic", scaleInfo: gdia.hoverScaleInfo } });
   br.tick(15.34);
-  check(a.states.length === 7 && a.states[6].scaleRoot === 7, "a change goes on the next tick");
+  check(a.states.length === 9 && a.states[8].scaleRoot === 7, "a change goes on the next tick");
   // a second FM-1 plugged in gets the state without waiting for the repeat
   const b = fake.plug("ENSEMBLE FM-1");
   br.tick(15.36);
-  check(b.states.length === 1 && b.states[0].scaleRoot === 7 && a.states.length === 8, "an FM-1 plugged in later has the state at once");
+  check(b.states.length === 1 && b.states[0].scaleRoot === 7 && a.states.length === 10, "an FM-1 plugged in later has the state at once");
   check(sent[sent.length - 1].to.length === 2, "both FM-1s are named to the page");
   // SEL: the list, then a choice
   await a.say([0xbf, 113, 0]);
@@ -271,6 +301,37 @@ const ROOM = { ...cdia, roomName: "LA Laptop Orchestra", bpm: 96, chordInfo: { p
   br.tick(21.04);
   check(b.states[b.states.length - 1].scaleMask === sn.maskOf(sn.scaleFromId("octatonic_3")[0]) && a.states.length === n + 1, "an FM-1 unplugged: the other goes on");
   check(a.dropped === 0 && b.dropped === 0, "no message was dropped by a pretend FM-1");
+}
+{ // stopped, and an ensemble that is gone
+  const fake = FakeMidi.make(["ENSEMBLE FM-1"]), a = fake.fm1s[0];
+  let chosen = null, lists = 0;
+  a.devId = 0x3b9c;
+  const br = new Bridge({ midi: fake.access, list: async () => { lists++; return [["la-laptop-orchestra", "LA Laptop Orchestra"], ["other", "Other"]]; },
+    onChoose: (id) => { chosen = id; } });
+  br.follow("la-laptop-orchestra");
+  br.room(ROOM);
+  br.tick(0);
+  await a.say([0xbf, 113, 0]);
+  check(a.states.length === 1 && a.lists.length === 1, "running: a state, and SEL answered");
+  br.run(false);
+  let n = a.raw.length;
+  for (let t = 0.02; t < 12; t += 0.02) br.tick(t);
+  await a.say([0xbf, 113, 0]);
+  await a.say([0xbf, 113, 2]);
+  for (const m of a.here(0x0a01, 1)) await a.say(m);
+  check(a.raw.length === n && lists === 1 && chosen === null && J(br.here.names()) === J(["FM1-3B9C"]),
+    "stopped: nothing is sent, SEL is not answered, a choice is not taken, and no one new is listed");
+  br.run(true);
+  br.tick(12);
+  check(a.states.length === 2, "started again: the state goes at once");
+  br.gone();
+  n = a.raw.length;
+  for (let t = 12.02; t < 33; t += 0.02) br.tick(t);
+  check(a.raw.length === n, "the ensemble gone: its last harmony is not repeated (the FM-1s say LOST after their 15 seconds)");
+  check(br.here.names().length === 0, "and the FM-1s, hearing nothing, are dropped from who is there");
+  br.room(ROOM);
+  br.tick(33);
+  check(a.states.length === 3, "the ensemble back: sent again at once");
 }
 { // who is there
   const fake = FakeMidi.make(["ENSEMBLE FM-1", "ENSEMBLE FM-1", "ENSEMBLE FM-1"]), [a, b, c] = fake.fm1s, told = [];

@@ -34,8 +34,10 @@ const ROOT_PC = { c: 0, cs: 1, df: 1, d: 2, ds: 3, ef: 3, e: 4, f: 5, fs: 6, gf:
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const mod = (a, n) => ((a % n) + n) % n;
-// isinstance(v, (int, float)): a number, and (as Python has it) true and false too
-const isNum = (v) => typeof v === "number" || typeof v === "boolean";
+// isinstance(v, (int, float)): a number, and (as Python has it) true and false too. A number that is not finite
+// (NaN, an infinity: a room can hold them) is no number here. The Python never meets one as a number either: the
+// room reaches it as JSON, where such a value is the text "NaN" or "Infinity", and text is not a number.
+const isNum = (v) => (typeof v === "number" && Number.isFinite(v)) || typeof v === "boolean";
 const isStr = (v) => typeof v === "string";
 
 // Python's round(): a half goes to the even number.
@@ -384,7 +386,7 @@ export class Here {
 
 // ---- reading a room (tools/room_bridge.py) ---------------------------------------------------------------------
 
-const numbers = (pcs) => (Array.isArray(pcs) ? pcs : []).filter((p) => typeof p === "number");
+const numbers = (pcs) => (Array.isArray(pcs) ? pcs : []).filter((p) => typeof p === "number" && Number.isFinite(p));
 const get = (o, k) => (o && typeof o === "object" && has(o, k) ? o[k] : undefined);
 const gnum = (x) => String(+x.toPrecision(6));           // Python's "%g", for the numbers a room holds
 

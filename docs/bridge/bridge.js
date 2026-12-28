@@ -16,7 +16,7 @@ export class Bridge {
   // onHere(lines): the FM-1s that say they are there changed (this.here has them).
   constructor({ midi, list, onChoose = () => {}, onSent = () => {}, onHere = () => {}, match = "FM-1", repeat = 5 }) {
     Object.assign(this, { midi, list, onChoose, onSent, onHere, match: match.toLowerCase(), repeat });
-    this.here = new sn.Here(); this.now = 0;
+    this.here = new sn.Here(); this.now = 0; this.active = true;
     this.rid = ""; this.title = null; this.cur = null; this.nxt = null;
     this.last = null; this.nxtSent = null; this.sentAt = -Infinity; this.own = null; this.bar = [4, 4];
     this.offered = []; this.heard = new Map(); this.seen = "";
@@ -55,6 +55,13 @@ export class Bridge {
     this.rid = rid; this.title = title; this.cur = null; this.nxt = null; this.last = null; this.nxtSent = null;
   }
 
+  // The ensemble is gone (deleted, or its room closed): nothing more is sent, so the FM-1s say LOST after their 15
+  // seconds, as they do when tools/room_bridge.py stops at a room that is not there. If it comes back, room() again.
+  gone() { this.cur = null; this.nxt = null; this.last = null; this.nxtSent = null; }
+
+  // Stopped (active false), the bridge sends nothing and answers nothing; started again, the state goes at once.
+  run(on) { this.active = !!on; this.last = null; }
+
   // The room's fields, as they are now.
   room(data) {
     this.cur = sn.stateOf(data);
@@ -73,6 +80,7 @@ export class Bridge {
   // Call often (every 20 ms or so) with the time in seconds.
   tick(now) {
     this.now = now;
+    if (!this.active) return;
     const quiet = this.here.gone(now);
     if (quiet.length) this.onHere(quiet);
     const st = this.cur;
@@ -81,7 +89,7 @@ export class Bridge {
       const place = this.own.poll(st[4], now);
       if (place !== null) this.send(sn.encodeBeat(this.bar[0], this.bar[1], sn.PLAY_UNKNOWN, place));
     }
-    const key = JSON.stringify(st.slice(0, 8).concat([st[9]]));
+    const key = JSON.stringify(st.slice(0, 8).concat([st[9], this.title || this.rid]));   // (the ensemble renamed is a change too)
     if (key !== this.last || now - this.sentAt >= this.repeat) {
       const names = this.send(sn.encode(st[0], st[1], st[2], st[3], st[4], st[5], this.title || this.rid, st[6], st[7], st[9])
         .concat(sn.encodeNext(...this.nextArgs(st))));
@@ -99,7 +107,7 @@ export class Bridge {
   // A message from an FM-1: that it is there (docs/PROTOCOL.md "Who is there"), or SEL: it asks for the list (0),
   // then names its choice (1 and up).
   async fromFm1(d, source = "") {
-    if (!d || d.length !== 3 || d[0] !== sn.STATUS) return;
+    if (!this.active || !d || d.length !== 3 || d[0] !== sn.STATUS) return;
     if (d[1] >= sn.CC_HERE && d[1] <= sn.CC_HERE_END) {
       const lines = this.here.feed(source, d[1], d[2], this.now);
       if (lines.length) this.onHere(lines);
@@ -109,10 +117,12 @@ export class Bridge {
     const value = d[2];
     try {
       if (value === 0) {
-        this.offered = await this.list();
+        const offered = await this.list();
+        if (!this.active) return;                          // (stopped while the list was fetched)
+        this.offered = offered;
         const ids = this.offered.map((r) => r[0]);
         this.send(sn.encodeList(this.offered.map((r) => r[1]), ids.includes(this.rid) ? ids.indexOf(this.rid) : null));
-      } else if (value <= this.offered.length) {
+      } else if (this.active && value <= this.offered.length) {
         const [id, name] = this.offered[value - 1];
         this.onChoose(id, name);
       }

@@ -17,10 +17,10 @@ async (given) => {
                 chordInfo: { pitchClasses: [7,10,2,5], root: 7, name: "_m7-1" } };
     const docs = { "la-laptop-orchestra": C, "other": { scaleData: "octatonic_2", roomName: "Other \\u266d" }, "empty": { roomName: "Empty" } }, subs = {};
     const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-    return { docs, C,
+    return { docs, C, lists: 0,
       async find(t) { for (const id of [t, slug(t)]) if (docs[id]) return { id, name: docs[id].roomName }; return null; },
       watch(id, onData, onHow) { onHow("listening"); subs[id] = onData; setTimeout(() => subs[id] && onData(docs[id] || null), 0); return () => { delete subs[id]; }; },
-      async list() { return [["la-laptop-orchestra", "LA Laptop Orchestra"], ["other", "Other \\u266d"]]; },
+      async list() { this.lists++; return [["la-laptop-orchestra", "LA Laptop Orchestra"], ["other", "Other \\u266d"]]; },
       push(id, data) { docs[id] = data; if (subs[id]) subs[id](data); } };
   })() };`;
   await page.setViewportSize({ width: 900, height: 1300 });
@@ -71,6 +71,12 @@ async (given) => {
   await until(() => window.__fake.fm1s[0].states.length >= 3, null, 6000);
   check(true, "the state is repeated while nothing changes (every second in this test; five in use)");
 
+  // the ensemble renamed: on the FM-1s and the page at once, not at the next repeat
+  await page.evaluate(() => { window.__bridge.repeat = 60; const r = window.__bridgeTest.rooms; r.push("la-laptop-orchestra", { ...r.C, roomName: "LALORK Tuesday" }); });
+  await until(() => window.__fake.fm1s[0].states.slice(-1)[0].room === "LALORK Tuesday", null, 2000);
+  check(await text("f-ens") === "LALORK Tuesday" && /^Following LALORK Tuesday/.test(await text("status")), "the ensemble renamed is sent and shown at once");
+  await page.evaluate(() => { window.__bridge.repeat = 1; const r = window.__bridgeTest.rooms; r.push("la-laptop-orchestra", r.C); });
+
   // a hover, then a change
   await page.evaluate(() => { const r = window.__bridgeTest.rooms; r.push("la-laptop-orchestra", { ...r.C, hoverScale: "g_diatonic", hoverScaleInfo: { pitchClasses: [0,2,4,6,7,9,11], root: 7 }, hoverChord: "d_7-0", hoverChordInfo: { pitchClasses: [2,6,9,0], root: 2, name: "_7-0" } }); });
   await until(() => document.getElementById("f-next").textContent !== "nothing");
@@ -117,6 +123,21 @@ async (given) => {
   await page.waitForTimeout(1300);
   check((await fm(0)).states.length === n, "an ensemble with no scale yet: said, and nothing is sent");
 
+  // an ensemble deleted while it is followed
+  await page.fill("#room", "LA Laptop Orchestra");
+  await page.click("#go");
+  await until(() => /^Following/.test(document.getElementById("status").textContent));
+  await page.evaluate(() => { const r = window.__bridgeTest.rooms; r.kept = r.docs["la-laptop-orchestra"]; r.push("la-laptop-orchestra", null); });
+  await until(() => /no longer there/.test(document.getElementById("status").textContent));
+  n = (await fm(0)).raw;
+  await page.waitForTimeout(2300);
+  check((await fm(0)).raw === n && /Nothing is being sent/.test(await text("status")) && /gone/.test(await text("f-when")),
+    "an ensemble deleted: said, and its last harmony is not repeated: " + await text("status"));
+  await page.evaluate(() => { const r = window.__bridgeTest.rooms; r.push("la-laptop-orchestra", r.kept); });
+  await until(() => /^Following/.test(document.getElementById("status").textContent));
+  await page.waitForTimeout(300);
+  check((await fm(0)).raw > n, "the ensemble back: followed again without a press");
+
   // the bar counted here
   await page.fill("#room", "LA Laptop Orchestra");
   await page.click("#go");
@@ -140,6 +161,15 @@ async (given) => {
   await page.waitForTimeout(1500);
   check((await fm(0)).raw === n && /^Stopped/.test(await text("status")), "Stop: nothing more is sent");
   check(await text("f-here") === "no FM-1 has answered yet", "Stop: the list of who is there is cleared");
+  const before = await page.evaluate(() => window.__bridgeTest.rooms.lists);
+  await page.evaluate(() => { window.__fake.fm1s[0].say([0xbf, 113, 0]); window.__fake.fm1s[0].say([0xbf, 113, 2]); });
+  await page.waitForTimeout(600);
+  check((await fm(0)).raw === n && await page.evaluate(() => window.__bridgeTest.rooms.lists) === before && /^Stopped/.test(await text("status")),
+    "stopped: SEL on an FM-1 is not answered, a choice is not followed, and the page does not say Following");
+  await page.click("#go");
+  await until((was) => window.__fake.fm1s[0].raw.length > was && /^Following/.test(document.getElementById("status").textContent), n);
+  check(true, "Follow after Stop: it goes on");
+  await page.click("#stop");
   check((await fm(0)).dropped === 0 && (await fm(1)).dropped === 0, "no pretend FM-1 dropped a message");
 
   // ---- the page as it is: the real rooms, read as a guest
