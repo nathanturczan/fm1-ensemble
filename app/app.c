@@ -340,6 +340,8 @@ typedef struct {
                                           * build kept), else FH_* + 1 (the settings' FOLLOW HOST) */
     uint8_t dim;                         /* the screen dims when nothing is touched: 0 never (also for what an earlier
                                           * build kept), else DIM_MIN[] (the settings' DIM SCREEN) */
+    uint8_t walk;                        /* how much the walking bass's rhythm is varied: 0 SOME (also for what an
+                                          * earlier build kept), else ACC_WALK_* + 1 (the settings' WALK RHYTHM) */
 } settings_t;
 #define DIM_N 4u
 static const uint8_t DIM_MIN[DIM_N] = {0, 1, 5, 15};   /* minutes */
@@ -361,6 +363,10 @@ enum { ARP_UP, ARP_DOWN, ARP_UPDOWN, ARP_UPDOWN_ENDS, ARP_RANDOM, ARP_PLAYED, AR
 enum { CH_NOW, CH_32ND, CH_STEP, CH_BEAT, CH_BAR, CH_N };
 #define CH_GUARD 1024u                   /* frames (23 ms): NOW and 32ND strike nothing this near a step either side */
 static settings_t set;
+static uint32_t walk_mode(void)          /* ACC_WALK_*: SOME until it is set */
+{
+    return set.walk >= 1u && set.walk <= 3u ? set.walk - 1u : ACC_WALK_SOME;
+}
 enum { CV_NORMAL, CV_VIVID, CV_MORE, CV_MOST, CV_N };
 static uint32_t col_mode(void)           /* CV_*: VIVID until it is set */
 {
@@ -1528,6 +1534,7 @@ static const uint8_t ACC_TRIM[SA_PARTS] = {0, 125, 60};   /* (the drums' own lev
 static acc_t acc;
 static volatile uint8_t acc_want, acc_style_want, acc_pat_want;   /* main loop: running; the style; the chord pattern */
 static volatile uint8_t acc_move_want;   /* a contour bass's steps */
+static volatile uint8_t acc_walk_want;   /* the walking bass's rhythm: ACC_WALK_* */
 static volatile uint8_t acc_bass_want, acc_chroma_want, acc_boct_want;   /* the bass line, the chromatic setting, the octave */
 static volatile uint8_t acc_bottom_want, acc_bottom_seq;          /* the bottom note chosen: 0 none, else the note + 1 */
 static uint32_t acc_bass_ons;            /* bass notes sounded (the tests) */
@@ -1899,6 +1906,10 @@ static int acc_ready(int hold)           /* audio interrupt */
                                           * twelve-tone note among them, so the bass keeps to the scale and chord */
         acc.chroma = ACC_CHROMA_OFF;
     acc.move = (uint8_t)(acc_move_want % 4u);
+    if (acc.walk_rhythm != acc_walk_want % 3u) {
+        acc.walk_rhythm = (uint8_t)(acc_walk_want % 3u);
+        acc.walk_dirty = 1;
+    }
     acc.bass_lo = (uint8_t)ACC_BASS_LO(boct);
     acc.bottom_bass = (int8_t)(12 * ((int32_t)boct - 1));   /* by a key: the key's own note at octave 1 (as the
                                                              * bass voices sound, an octave under the chord's bottom) */
@@ -2678,6 +2689,7 @@ static void settings_defaults(void)
     set.vib_depth = set.vib_rate = set.pressure = set.gliss = 0;
     set.follow = 0;
     set.dim = 0;
+    set.walk = 0;
     set.transpose = 0;
     set.mono = 0;
     set.glide = 0;
@@ -2725,6 +2737,7 @@ static void settings_apply(void)         /* main loop: the settings as they are,
     acc_chroma_want = set.acc_chroma;
     acc_boct_want = set.acc_boct;
     acc_move_want = set.acc_move;
+    acc_walk_want = (uint8_t)walk_mode();
     poly_want = set.acc_ratio;
     ptgt_want = set.acc_ptgt;
     meter_want = set.acc_meter;
@@ -2830,6 +2843,8 @@ void app_init(void)
         set.follow = 0;
     if (set.dim >= DIM_N)
         set.dim = 0;
+    if (set.walk > 3u)
+        set.walk = 0;
     if (set.gliss > GLISS_MAX)
         set.gliss = 0;
     if (set.transpose < -TRANSPOSE_MAX || set.transpose > TRANSPOSE_MAX)
@@ -3829,13 +3844,14 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"FILTER AND FX", "FX", PG_FILTER},  /* the filter's rows, then the effects' (SELECT) */
 };
 enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_ARP_RATE, ST_ARP_OCT, ST_ARP_MODE, ST_CHANGE, ST_LISTEN, ST_CHANNEL,
-       ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_FOLLOW, ST_DIM, ST_FACTORY, ST_RESET, ST_N };
+       ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_FOLLOW, ST_WALK, ST_DIM, ST_FACTORY, ST_RESET, ST_N };
 static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "ARP RATE", "ARP OCTAVES",
                                          "ARP PATTERN", "CHANGE ON", "LISTEN TO", "MIDI CHANNEL", "BEND UP",
-                                         "BEND DOWN", "PRESSURE", "FOLLOW HOST", "DIM SCREEN", "FACTORY SOUNDS",
+                                         "BEND DOWN", "PRESSURE", "FOLLOW HOST", "WALK RHYTHM", "DIM SCREEN", "FACTORY SOUNDS",
                                          "RESET EVERYTHING"};
 static const char *const FACT_NAME[3] = {"NO", "THIS SOUND", "ALL SOUNDS"};
 static const char *const FH_NAME[FH_N] = {"OFF", "BEAT", "BAR", "PLAY"};
+static const char *const WALK_NAME[3] = {"PLAIN", "SOME", "BUSY"};
 static const char *const DIM_NAME[DIM_N] = {"NEVER", "1 MIN", "5 MIN", "15 MIN"};
 static const char *const LS_NAME[LS_N] = {"ANY", "USB", "BLUETOOTH", "TRS", "NONE"};
 static const char *const CH_NAME[CH_N] = {"NOW", "32ND", "STEP", "BEAT", "BAR"};
@@ -3937,6 +3953,8 @@ static void setup_text(uint32_t row, char *t)   /* 16 bytes: a setting's value a
         text_cat(t, set.pressure ? "VIBRATO" : "OFF");
     else if (row == ST_FOLLOW)
         text_cat(t, FH_NAME[follow_mode()]);
+    else if (row == ST_WALK)
+        text_cat(t, WALK_NAME[walk_mode()]);
     else if (row == ST_DIM)
         text_cat(t, DIM_NAME[set.dim % DIM_N]);
     else if (row == ST_FACTORY)
@@ -4081,6 +4099,9 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
         set.pressure = (uint8_t)(e > 0);
     } else if (row == ST_FOLLOW) {
         set.follow = (uint8_t)(clamp((int32_t)follow_mode() + (e > 0 ? 1 : -1), 0, (int32_t)FH_N - 1) + 1);
+    } else if (row == ST_WALK) {
+        set.walk = (uint8_t)(clamp((int32_t)walk_mode() + (e > 0 ? 1 : -1), 0, 2) + 1);
+        acc_walk_want = (uint8_t)walk_mode();
     } else if (row == ST_DIM) {
         set.dim = (uint8_t)clamp((int32_t)set.dim + (e > 0 ? 1 : -1), 0, (int32_t)DIM_N - 1);
     }
@@ -6374,6 +6395,8 @@ int app_expect(const char *what, int *got)
         *got = (int)scope_peak;          /* .. the last one's loudest point */
     else if (!strcmp(what, "scopearm"))
         *got = scope.arm;                /* .. and whether the render is asked for one */
+    else if (!strcmp(what, "walkrhythm"))   /* WALK RHYTHM: ACC_WALK_* */
+        *got = (int)walk_mode();
     else if (!strcmp(what, "dim"))
         *got = set.dim;
     else if (!strcmp(what, "dimmed"))

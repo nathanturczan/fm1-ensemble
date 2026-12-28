@@ -2378,7 +2378,9 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
-expect setrow 16
+spin SELECT 1
+wait 40
+expect setrow 17
 expect resetarm 0
 spin K1 1
 wait 40
@@ -2433,7 +2435,9 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
-expect setrow 16
+spin SELECT 1
+wait 40
+expect setrow 17
 # SEL without YES: nothing
 tap SEL
 wait 100
@@ -2459,7 +2463,7 @@ expect page 0
 tap GLO
 wait 60
 expect resetarm 0
-expect setrow 16
+expect setrow 17
 expect octave 1
 expect ratio 6
 # YES and back to NO, then SEL: nothing

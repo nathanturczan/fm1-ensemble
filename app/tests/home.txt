@@ -84,3 +84,27 @@ expect dimmed 1
 master 3000
 wait 60
 expect dimmed 0
+# WALK RHYTHM, the row above DIM SCREEN (issue #49): SOME as made, PLAIN and BUSY either side
+tap GLO
+wait 60
+turn SELECT 20
+wait 60
+turn SELECT -3
+wait 60
+said SETTING WALK RHYTHM
+expect walkrhythm 1
+turn K1 1
+wait 60
+said WALK RHYTHM BUSY
+expect walkrhythm 2
+turn K1 -1
+wait 60
+turn K1 -1
+wait 60
+said WALK RHYTHM PLAIN
+expect walkrhythm 0
+turn K1 1
+wait 60
+expect walkrhythm 1
+tap HOME
+wait 60

@@ -640,6 +640,46 @@ static void walk_plan(acc_t *a, unsigned from, const acc_harmony_t *now, const a
         a->walk[hs[i]] = (uint8_t)note;
         cur = note;
     }
+    /* the rhythm's figures (accomp.h, ACC_WALK_*): in the gaps between the notes just chosen */
+    for (st = from; st < bar; st++)
+        a->walk_soft[st >> 3] &= (uint8_t)~(1u << (st & 7u));
+    if (!a->walk_rhythm || a->walk_for)
+        return;
+    for (i = i0; i < n; i++) {
+        const unsigned at = hs[i], nx = i + 1 < n ? hs[i + 1] : bar, gap = nx - at;
+        const int ni = a->walk[at], nn = i + 1 < n ? a->walk[hs[i + 1]] : tend;
+        const uint32_t roll = rnd(a) % 16u, kind = rnd(a) % 8u;
+        const uint16_t tones = now->chord ? now->chord : in;
+        int x, y;
+        if (gap < 2u || roll >= (a->walk_rhythm >= ACC_WALK_BUSY ? 8u : 4u) || ni == 0xFF)
+            continue;
+        if (kind < 3u) {                                     /* a skip */
+            if (in >> mod12(ni) & 1u) {
+                a->walk[nx - 1u] = (uint8_t)ni;
+                a->walk_soft[(nx - 1u) >> 3] |= (uint8_t)(1u << ((nx - 1u) & 7u));
+            }
+        } else if (kind < 5u) {                              /* two for one */
+            x = mask_step(in, ni, nn >= ni);
+            if (x == nn)
+                x = mask_step(in, ni, nn < ni);
+            if (in)
+                a->walk[s->steps_per_beat == 3 ? nx - 1u : at + gap / 2u] = (uint8_t)clamp_note(x);
+        } else if (kind < 6u && s->steps_per_beat == 3 && gap == 3u) {   /* a triplet drop */
+            x = mask_step(tones, ni, 0);
+            y = mask_step(tones, x, 0);
+            if (y < lo - 7) {                                /* (no room under it: up through the chord) */
+                x = mask_step(tones, ni, 1);
+                y = mask_step(tones, x, 1);
+            }
+            if (tones) {
+                a->walk[at + 1u] = (uint8_t)clamp_note(x);
+                a->walk[at + 2u] = (uint8_t)clamp_note(y);
+            }
+        } else if (i + 2 < n && i + 1 != m) {                /* a long note */
+            a->walk[hs[i + 1]] = 0xFF;
+            i++;
+        }
+    }
 }
 
 void acc_step(acc_t *a) { acc_step_layers(a, ACC_L_ALL); }
@@ -762,7 +802,7 @@ void acc_step_layers(acc_t *a, unsigned layers)
     acc_harmony_t now, tgt;
     const acc_harmony_t *target = 0;
     uint8_t i;
-    int h, f, note = -1, blen = -1, rs_chord = -1;
+    int h, f, note = -1, blen = -1, rs_chord = -1, bvel = 0;
     const acc_fillpart_t *fp;
     const unsigned lead = layers & ACC_L_BASS ? 0 : layers & ACC_L_CHORD ? 1 : 2;
     const uint8_t step = a->pos[0];          /* the bass's place: its steps and its rows */
@@ -811,9 +851,17 @@ void acc_step_layers(acc_t *a, unsigned layers)
             a->walk_dirty = 0;
         }
         h = walk_on(a, step);
-        if (h && a->walk[step] != 0xFF)
+        if (a->walk[step] != 0xFF) {     /* (a figure's note may fall between the rhythm's hits, and a hit may be
+                                          * passed over for a long note) */
             note = a->walk[step];
-        else
+            if (!h)
+                h = 1;
+            if (a->walk_soft[step >> 3] >> (step & 7u) & 1u)
+                bvel = 58;
+            else if (a->walk_rhythm && !on && h == 1 && bar_of(a, 0) == 4u * s->steps_per_beat
+                     && step % (2u * s->steps_per_beat) == s->steps_per_beat)
+                bvel = 98;               /* (the second and fourth beats lean) */
+        } else
             h = 0;
     } else if (b) {
         f = b == s->bass ? 1 : acc_fit(s, b->steps_per_beat);
@@ -868,9 +916,9 @@ void acc_step_layers(acc_t *a, unsigned layers)
         a->bass_note = a->last_bass = (int16_t)note;
         a->bass_left = (uint8_t)(blen >= 0 ? blen : !b || b->walk ? 0 : b->len * f);
         if (a->grp)
-            a->g_bass = (uint8_t)(h > 1 ? 108 : 90);   /* (sounded when the group is whole) */
+            a->g_bass = (uint8_t)(h > 1 ? 108 : bvel ? bvel : 90);   /* (sounded when the group is whole) */
         else
-            a->emit(a->user, ACC_PART_BASS, (uint8_t)note, h > 1 ? 108 : 90, 1);
+            a->emit(a->user, ACC_PART_BASS, (uint8_t)note, (uint8_t)(h > 1 ? 108 : bvel ? bvel : 90), 1);
     }
 
     advance(a, 0u);

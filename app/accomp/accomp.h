@@ -177,6 +177,8 @@ typedef struct {
     uint8_t walk_f;                          /* .. and the style's steps to a step of it */
     uint8_t move_was;                        /* a->move when the plan was made */
     int16_t walk_next;                       /* the note the bar's last approach was aimed at, or -1 */
+    uint8_t walk_rhythm;                     /* setting: ACC_WALK_*, how much the walk's own rhythm is varied */
+    uint8_t walk_soft[ACC_MAX_STEPS / 8];    /* bit per step of the plan: that note is a ghost (played softly) */
     int16_t bass_note;                       /* sounding bass note, or -1 */
     int16_t last_bass;                       /* the last bass note sounded, or -1 */
     uint8_t bass_left;
@@ -308,6 +310,20 @@ int acc_contour_note(const acc_harmony_t *h, int c, int last, int base, int move
  * The notes before those walk by step (now and then by a chord tone) toward it. a->chroma gates the recipes: OFF,
  * the scale's neighbours and the dominant approach when it lies in the scale or chord; LIGHT, also the semitone
  * from below (alone, doubled, or with a scale neighbour); FULL, all thirteen. */
+/* The walk's rhythm (a->walk_rhythm; the walk on its own rhythm only, not on a line's with ACC_MOVE_WALK). PLAIN: a
+ * note on every hit of its rhythm, as it was. SOME and BUSY: after the notes are chosen, some of the gaps between
+ * two of them (of two steps or more) get one of the figures a walking bassist plays, drawn by chance, about one gap
+ * in four (SOME) or one in two (BUSY):
+ *   a skip          the note again, softly, on the last step before the next (the swung pickup in triplets);
+ *   two for one     a second note halfway (in triplets, on the last triplet): the scale's or chord's next note on
+ *                   the way to the note after;
+ *   a triplet drop  in a triplet style only: the beat's three triplets, falling through the chord's tones;
+ *   a long note     the next hit is passed over and this note lasts through it (never the bar's first note, the
+ *                   strong beat's chord tone, or the last note before the bar line).
+ * The second and fourth beats of a bar of four lean a little (velocity), and a skip is soft. Every figure's notes
+ * are in the scale or the chord whatever the chromatic setting, and a skip is not hung on a note outside them, so an
+ * approach note still arrives. */
+enum { ACC_WALK_PLAIN, ACC_WALK_SOME, ACC_WALK_BUSY };
 enum { ACC_R_LOWER_CHROMATIC, ACC_R_UPPER_CHROMATIC, ACC_R_LOWER_DOMINANT, ACC_R_UPPER_DOMINANT, ACC_R_LOWER_SCALAR,
        ACC_R_UPPER_SCALAR, ACC_R_DOUBLE_LOWER_CHROMATIC, ACC_R_DOUBLE_UPPER_CHROMATIC,
        ACC_R_LOWER_CHROMATIC_UPPER_SCALAR, ACC_R_UPPER_SCALAR_LOWER_CHROMATIC, ACC_R_LOWER_SCALAR_UPPER_CHROMATIC,

@@ -414,6 +414,72 @@ int main(void)
         acc_step(&a);
     CHECK("walk on triplets: a note a beat", bass_on_at(7) >= 0 && bass_on_at(8) < 0, 1);
     acc_stop(&a);
+    /* the walk's rhythm (issue #49), SOME and BUSY, in sixteenths and in triplets, over seeds: notes fall off the
+     * beat and beats are passed over (BUSY more than SOME), each bar still starts on the bottom note, every note is
+     * in the scale or the chord with the chromatic setting off, a skip is soft, and with the setting full a note
+     * outside the harmony is followed by one inside it within a tone */
+    {
+        static const acc_style_t *const ST[2] = {&SIXTEEN, &TRIPLETS};
+        int w, sty, seed, counts[3] = {0, 0, 0};
+        for (w = ACC_WALK_PLAIN; w <= ACC_WALK_BUSY; w++)
+            for (sty = 0; sty < 2; sty++)
+                for (seed = 1; seed <= 6; seed++) {
+                    const int spb = ST[sty]->steps_per_beat, steps = ST[sty]->steps;
+                    int off = 0, passed = 0, wrong_start = 0, soft_on_beat = 0, unresolved = 0, last_out = -1, chroma;
+                    for (chroma = ACC_CHROMA_OFF; chroma <= ACC_CHROMA_FULL; chroma += 2) {
+                        bad = 0;
+                        bal_[ACC_PART_BASS] = 0;
+                        acc_init(&a, ST[sty], emit, 0);
+                        acc_seed(&a, (uint32_t)seed * 77u);
+                        a.bass = &WALK;
+                        a.walk_rhythm = (uint8_t)w;
+                        a.chroma = (uint8_t)chroma;
+                        acc_set_harmony(&a, &C_MAJ, 0);
+                        for (i = 0; i < steps * 16; i++) {
+                            int j, got = -1, vel = 0;
+                            nlog = 0;
+                            acc_step(&a);
+                            for (j = 0; j < nlog; j++)
+                                if (log_[j].part == ACC_PART_BASS && log_[j].on)
+                                    got = log_[j].note, vel = log_[j].vel;
+                            if (got < 0) {
+                                passed += i % spb == 0;
+                                continue;
+                            }
+                            off += i % spb != 0;
+                            if (i % steps == 0 && got % 12 != 0)
+                                wrong_start++;
+                            if (vel < 70 && i % spb == 0)
+                                soft_on_beat++;
+                            if (!((C_DIATONIC | 0x091u) >> (got % 12) & 1u)) {
+                                bad++;
+                                if (last_out >= 0)
+                                    unresolved++;        /* (two outside running: the double approaches) */
+                                last_out = got;
+                            } else {
+                                if (last_out >= 0 && (got - last_out > 2 || last_out - got > 2))
+                                    unresolved += 2;
+                                last_out = -1;
+                            }
+                        }
+                        acc_stop(&a);
+                        CHECK("walk rhythm: nothing left sounding", bal_[ACC_PART_BASS], 0);
+                        if (chroma == ACC_CHROMA_OFF)
+                            CHECK("walk rhythm: in the scale or the chord with the setting off", bad, 0);
+                        else
+                            CHECK("walk rhythm: an approach note still arrives", unresolved > 16 * 2, 0);
+                        last_out = -1;
+                        unresolved = 0;
+                    }
+                    CHECK("walk rhythm: each bar starts on the bottom note", wrong_start, 0);
+                    CHECK("walk rhythm: a soft note is never on the beat", soft_on_beat, 0);
+                    if (w == ACC_WALK_PLAIN)
+                        CHECK("walk rhythm: PLAIN is a note a beat and no more", off + passed, 0);
+                    counts[w] += off + passed;
+                }
+        CHECK("walk rhythm: SOME varies it", counts[ACC_WALK_SOME] > 40, 1);
+        CHECK("walk rhythm: BUSY varies it more", counts[ACC_WALK_BUSY] > counts[ACC_WALK_SOME] * 3 / 2, 1);
+    }
 
     /* the bottom note as a note: of the twelve keys of the lowest octave (53..64), a higher one never gives a lower
      * chord or a lower bass, in any chord here; and a chord tone on the bottom stays the same tone, as near as it

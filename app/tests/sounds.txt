@@ -122,9 +122,9 @@ turn SELECT 4
 wait 30
 turn SELECT 4
 wait 30
-turn SELECT 3
+turn SELECT 4
 wait 30
-expect setrow 15
+expect setrow 16
 said SETTING FACTORY SOUNDS
 tap SEL
 wait 40
