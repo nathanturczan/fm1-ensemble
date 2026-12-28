@@ -1,0 +1,75 @@
+diff --git a/device/midi_uart.c b/device/midi_uart.c
+index 5c6619a..25388ac 100644
+--- a/device/midi_uart.c
++++ b/device/midi_uart.c
+@@ -5,7 +5,7 @@
+  * RX, 31250 baud, RX DMA into a 128-byte ring, polled from the TIMER5 ISR outside the render, the
+  * same context as usb_poll. Channel messages and Clock / Start / Continue / Stop go into midi_in_q
+  * beside USB's, as USB-MIDI packets (CIN = status >> 4) on cable 1, which tells them apart from USB's
+- * (plat_midi_in's port); other system messages and SysEx are ignored (no SysEx -> UBOOT from the jack).
++ * (plat_midi_in's port); SysEx as SysEx packets on cable 1 (um_sx_put); other system messages are ignored.
+  * The slots the parser has taken hold UM_MARK, so a slot that does not is a byte come in: um_lost finds the bytes the
+  * DMA's count missed by it.
+  * FELUCCA_MIDI_STAMP (usb.c): each message's landing time in midi_in_t24. uart_midi_peek(t), from the same fast tick as
+@@ -73,6 +73,20 @@ static void uart_midi_peek(uint32_t t)
+ 
+ static uint32_t um_len(uint32_t s) { return (s & 0xE0u) == 0xC0u ? 1u : 2u; }   /* Cx Dx: 1, else 2 */
+ 
++/* SysEx goes into the queue too, as USB-MIDI's SysEx packets on cable 1 (CIN 4: three bytes of it; 5, 6, 7: its last
++ * one, two, three, F7 among them), for the app to put together: nothing of the platform reads them (the update's
++ * SysEx is taken in the USB interrupt, never from this queue, so still no SysEx -> UBOOT from the jack) */
++static uint8_t um_sx[3], um_sxn;
++static void um_sx_put(uint32_t cin)
++{
++    if (um_put(cin | (uint32_t)um_sx[0] << 8 | (uint32_t)(um_sxn > 1u ? um_sx[1] : 0u) << 16
++               | (uint32_t)(um_sxn > 2u ? um_sx[2] : 0u) << 24))
++        um.msgs++;
++    else
++        um.drops++;
++    um_sxn = 0;
++}
++
+ static void um_byte(uint32_t b)
+ {
+     if (b >= 0xF8u) {                              /* real time: any time, keeps running status */
+@@ -84,15 +98,30 @@ static void um_byte(uint32_t b)
+         }
+         return;
+     }
++    if (b == 0xF7u && um.sysex) {                  /* SysEx's end: its last one to three bytes (CIN 5, 6, 7) */
++        um_sx[um_sxn++] = 0xF7u;
++        um_sx_put(4u + um_sxn);
++        um.sysex = um.st = 0;
++        return;
++    }
+     if (b & 0x80u) {
+         um.sysex = b == 0xF0u;
++        um_sxn = 0;                                /* (a status inside a SysEx ends it: what was held is left out) */
++        if (um.sysex)
++            um_sx[um_sxn++] = 0xF0u;
+         um.st = b < 0xF0u || b == 0xF2u ? (uint8_t)b : 0;   /* system common / SysEx end running status (Song Position
+                                                    * Pointer, F2: its two bytes taken, then none) */
+         um.need = (uint8_t)um_len(b);
+         um.got = 0;
+         return;
+     }
+-    if (um.sysex || !um.st)
++    if (um.sysex) {                                /* SysEx's bytes, three to a packet (CIN 4) */
++        um_sx[um_sxn++] = (uint8_t)b;
++        if (um_sxn == 3u)
++            um_sx_put(4u);
++        return;
++    }
++    if (!um.st)
+         return;
+     if (um.need == 2u && !um.got) {
+         um.d0 = (uint8_t)b;
+@@ -118,7 +147,7 @@ static void uart_midi_take(uint32_t n)
+         um.drops += um.pend - UM_RING;
+         um.rd = (um.rd + um.pend - UM_RING) & (UM_RING - 1u);
+         um.pend = UM_RING;
+-        um.st = um.got = um.sysex = 0;
++        um.st = um.got = um.sysex = um_sxn = 0;
+ #if FELUCCA_MIDI_STAMP
+         um_ahead = 0;                              /* (the stamps were for the bytes overwritten) */
+ #endif

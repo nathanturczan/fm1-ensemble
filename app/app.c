@@ -754,8 +754,8 @@ static int sounds_made(uint32_t lo, uint32_t hi)   /* places lo .. hi - 1 as mad
  * places, asked for on the screen (a bank of zeros empties it); one voice (43 0n 00 01 1B, 155 bytes, a checksum)
  * is loaded to play now, and SAVE held keeps it; a parameter change (43 1n, as a DX7 editor sends while a knob is
  * turned) edits the loaded voice. A dump that is too long, too short, or fails its checksum is refused, and said.
- * From USB (its interrupt gives the bytes) and from Bluetooth (the MIDI input's SysEx packets); the main loop takes a
- * whole frame. The platform's reader of the TRS jack leaves SysEx out, so none comes from there. */
+ * From USB (its interrupt gives the bytes), and from Bluetooth and the TRS jack (the MIDI input's SysEx packets; the
+ * jack's by patches/base-trs-sysex.patch); the main loop takes a whole frame. */
 #define SX_BANK (5u + 4096u + 1u)
 #define SX_VOICE (5u + 155u + 1u)
 static uint8_t sx_buf[SX_BANK] PLAT_POOL;
@@ -801,11 +801,12 @@ void app_sysex_byte(uint8_t b)           /* USB interrupt */
     sx_byte(b, 0);
 }
 
-static void sx_packet(uint32_t pkt)      /* audio interrupt: a SysEx packet of the MIDI input (Bluetooth's) */
+static void sx_packet(uint32_t pkt, uint8_t src)   /* audio interrupt: a SysEx packet of the MIDI input (src 1
+                                                    * Bluetooth's, 2 the TRS jack's) */
 {
     uint32_t cin = pkt & 15u, k = cin == 4u || cin == 7u ? 3u : cin - 4u, i;
     for (i = 0; i < k; i++)
-        sx_byte((uint8_t)(pkt >> (8u + 8u * i)), 1);
+        sx_byte((uint8_t)(pkt >> (8u + 8u * i)), src);
 }
 
 static void bank_take(uint32_t b)        /* main loop: the bank in sx_buf into bank b's 32 places */
@@ -2303,9 +2304,13 @@ static void midi_in(void)                /* audio interrupt */
         if ((pkt & 15u) >= 4u && (pkt & 15u) <= 7u) {   /* SysEx: a DX7's voices over Bluetooth (USB's come by its
                                                          * interrupt: app_sysex_byte) */
             if (plat_midi_in_from() & TO_BLE)
-                sx_packet(pkt);
+                sx_packet(pkt, 1);
+            else if (port == PORT_TRS)
+                sx_packet(pkt, 2);
             continue;
         }
+        if (port == PORT_TRS && st < 0xF0u && sx_on && sx_src == 2u)
+            sx_on = 0;                   /* the jack's SysEx was cut short by another message: let it go */
         if (st == HS_STATUS) {
             /* LISTEN TO: the harmony from one input only (or none: the last one stays). Notes still play. */
             uint32_t from = plat_midi_in_from(), ls = set.listen;
@@ -6581,14 +6586,15 @@ int app_expect(const char *what, int *got)
         *got = !plat_store_save(OBJ_BANK_A, sx_buf + 5, 2048) && !plat_store_save(OBJ_BANK_B, sx_buf + 5 + 2048, 2048);
         for (i = 0; i < SLOT_N / SLOT_OBJ; i++)
             plat_store_save(OBJ_SND0 + i, &none, 1);
-    } else if (!strncmp(what, "sxpkt", 5)) {   /* sxpktCCB0B1B2: a SysEx packet as Bluetooth's MIDI input gives it
-                                                * (CIN, then its three bytes, hex); answers 1 */
+    } else if (!strncmp(what, "sxpkt", 5) || !strncmp(what, "sxtrs", 5)) {   /* sxpktCCB0B1B2: a SysEx packet as
+                                                * Bluetooth's MIDI input gives it (CIN, then its three bytes, hex);
+                                                * sxtrs: as the TRS jack's; answers 1 */
         uint32_t b[4] = {0, 0, 0, 0};
         for (i = 0; i < 8u && what[5u + i]; i++) {
             char c = what[5u + i];
             b[i / 2u] = b[i / 2u] << 4 | (uint32_t)(c <= '9' ? c - '0' : (c | 32) - 'a' + 10);
         }
-        sx_packet(b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24);
+        sx_packet(b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24, what[2] == 't' ? 2 : 1);
         *got = 1;
     }
     else if (!strcmp(what, "inheld")) {
