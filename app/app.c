@@ -6734,7 +6734,7 @@ void app_frame(void)
     }
     if (ann_on() && ann_where()) {           /* a screen reader asks: the whole screen (a page, and what its cursor is
                                               * on, before the harmony) */
-        char t[320], s[56];
+        char t[400], s[56];
         t[0] = 0;
         text_cat(t, APP_NAME);
         if (ui.title)
@@ -6742,7 +6742,7 @@ void app_frame(void)
         if (ui.page) {
             static const char *const PAGE[] = {"", "ENSEMBLES", "ENVELOPE", "LFO", "EDIT", "ACCOMPANIMENT", "HOME", "SOUNDS",
                                                "DRUMS", "SETTINGS", "FILTER", "SOUND DESIGN", "SEQUENCER", "BANK RECEIVED",
-                                               "OSCILLOSCOPE"};
+                                               "OSCILLOSCOPE", "PATTERNS"};
             text_cat(t, ". PAGE ");
             text_cat(t, ui.page == PG_FILTER && ui.frow >= 2u ? "EFFECTS" : PAGE[ui.page]);
             s[0] = 0;
@@ -6787,6 +6787,14 @@ void app_frame(void)
             }
             else if (ui.page == PG_DRUMS)
                 text_cat(s, dr_name(ui.drum));
+            else if (ui.page == PG_DPAT) {   /* the pattern shown and the row under the cursor */
+                char v[8];
+                text_cat(s, "PATTERN ");
+                int_text((int32_t)set.dp.pat % (int32_t)DP_NPAT + 1, v);
+                text_cat(s, v);
+                text_cat(s, " ROW ");
+                text_cat(s, dp_row_name(ui.dprow));
+            }
             else if (ui.page == PG_SETUP) {
                 char v[16];
                 text_cat(s, ST_NAME[ui.setrow]);
@@ -6814,6 +6822,15 @@ void app_frame(void)
         if (acc_want) {
             text_cat(t, ". PLAY ");
             text_cat(t, ACC_STYLES[set.acc_style].name);
+        }
+        if (set.acc_meter) {             /* a bar of another length than the style's own */
+            text_cat(t, ". BAR ");
+            meter_text(s);
+            text_cat(t, s);
+        }
+        if (arp_on) {                    /* the arp, and the notes it plays */
+            text_cat(t, ui.arp_latch ? ". ARP LATCH " : ". ARP ON ");
+            text_cat(t, ARPS_NAME[set.arp_src % ARPS_N]);
         }
         if (set.sq.mode != SQ_OFF) {     /* the sequencer's pattern goes with PLAY (or alone) */
             text_cat(t, set.sq.mode == SQ_ALONE ? ". SEQ ALONE PATTERN " : ". SEQ PATTERN ");

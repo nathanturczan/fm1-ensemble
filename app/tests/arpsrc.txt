@@ -28,6 +28,8 @@ expect arpnote -1
 tap ARP
 wait 40
 said ARP SCALE
+where
+said ARP ON SCALE. CPU
 expect arplen 7
 expect arpl0 60
 expect arpl1 62

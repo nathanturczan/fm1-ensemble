@@ -23,6 +23,9 @@ tap SEQ
 wait 60
 expect page 15
 said PATTERNS
+# a screen reader asking where it is hears the page, the pattern, and the row
+where
+said PAGE PATTERNS: PATTERN 1 ROW KICK
 expect dpuse 0
 expect dppat 0
 expect dplen 16
