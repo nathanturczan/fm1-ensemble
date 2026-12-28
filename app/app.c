@@ -1624,15 +1624,20 @@ static void in_remap(void)               /* the harmony or the mapping changed: 
  * go ends its pulse; a change of mode or of harmony ends a pulse whose note is no longer the key's (in_remap).
  * Notes from MIDI in pulse as the keys do; the sequencer's steps sound as written. All in the audio interrupt. */
 #define RY_VOICES 12u
-static uint64_t ry_prev;                 /* the clock's place in the cycle at the last block's end */
+#define RY_SUB 256u                      /* the clock's place is counted in this many parts of a tick (32-bit sums: the
+                                          * device's toolchain has no 64-bit division) */
+static uint32_t ry_prev;                 /* the clock's place in the cycle at the last block's end */
 static uint32_t ry_cyc, ry_unit;         /* cycles and units since the clock's start */
 static uint8_t ry_start = 1;             /* the clock was started: this block's place is a first */
 static uint32_t ry_struck, ry_waited;    /* (the tests) pulses struck, and pulses left out for want of a voice */
 
 static void ry_tune(void);
-static void ry_block(uint32_t n, uint64_t place, uint64_t cycle, uint32_t bpm)
+/* n frames; the clock's tick in the bar and how far it is toward the next (of CLK_FULL); the bar in ticks */
+static void ry_block(uint32_t n, uint32_t tick, uint32_t acc, uint32_t bar, uint32_t bpm)
 {
-    const uint64_t unit = (uint64_t)(CLK_PPQ >> (set.arp_rate & 3u)) * CLK_FULL;
+    const uint32_t sub = acc / (CLK_FULL / RY_SUB), place = tick * RY_SUB + (sub < RY_SUB ? sub : RY_SUB - 1u);
+    const uint32_t cycle = bar * RY_SUB, unit = (CLK_PPQ >> (set.arp_rate & 3u)) * RY_SUB;
+    const uint32_t tick_fr = bpm ? CLK_FULL / (bpm * CLK_PPQ) : 0u;   /* a tick in frames */
     const int wrap = ry_start || place < ry_prev;
     const int edge = wrap || place / unit != ry_prev / unit;
     uint32_t i, on = 0;
@@ -1665,7 +1670,7 @@ static void ry_block(uint32_t n, uint64_t place, uint64_t cycle, uint32_t bpm)
         for (i = 0; i < NACT; i++) {
             act_t *a = &act[i];
             const int32_t k = a->orig - 59;      /* 1: middle C */
-            uint64_t span;                       /* the pulse's interval, in the clock's units */
+            uint32_t span;                       /* the pulse's interval, in parts of a tick */
             int fire;
             if (a->orig < 0 || a->src == 2u)
                 continue;
@@ -1700,7 +1705,8 @@ static void ry_block(uint32_t n, uint64_t place, uint64_t cycle, uint32_t bpm)
             on++;
             ry_struck++;
             a->ry = 1;
-            a->ry_left = set.arp_gate >= 100u ? 0u : (uint32_t)(span / ((uint64_t)bpm * CLK_PPQ)) * set.arp_gate / 100u;
+            a->ry_left = set.arp_gate >= 100u ? 0u : span / RY_SUB * tick_fr / 100u * set.arp_gate
+                                                     + span % RY_SUB * tick_fr / RY_SUB * set.arp_gate / 100u;
             if (set.arp_gate < 100u && a->ry_left < n)
                 a->ry_left = n;                  /* (a block of audio at the least) */
         }
@@ -3175,7 +3181,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         chg_off = chg_took;
     }
     chg_wait = acc_running && acc.has_pending ? chg_wait + 1u : 0u;
-    ry_block(n, (uint64_t)(clk.tick % bar ? clk.tick % bar - 1u : bar - 1u) * CLK_FULL + clk.acc, (uint64_t)bar * CLK_FULL, bpm);
+    ry_block(n, clk.tick % bar ? clk.tick % bar - 1u : bar - 1u, clk.acc, bar, bpm);
 }
 
 static void midi_in(void)                /* audio interrupt */
