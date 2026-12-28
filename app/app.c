@@ -11,6 +11,17 @@
 #include "clock.h"
 #include "drums.h"
 #include "filter.h"
+/* The analogue measuring build (issue #36; ./build.sh --analog, which makes an_on.h for the time of the build): the
+ * player's own notes are the analogue engine's twelve voices (an.h) in place of the FM engine's, through the same
+ * filter and effects, so the FM-1's CPU reading with them can be taken. The accompaniment stays FM. Not in it: the
+ * bend, the vibrato, MONO, and glide. The sound's number chooses what a voice is: an even number all four waves, an
+ * odd one the sawtooth and the pulse alone. The plain build has none of this. */
+#if __has_include("an_on.h")
+#include "an.h"
+#define EN_ANALOG 1
+#else
+#define EN_ANALOG 0
+#endif
 #include "fx.h"
 #include "names.h"
 
@@ -258,6 +269,9 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
             diff |= t != hs_tune[i];
             hs_tune[i] = (int16_t)t;
             sa_synth_tune(i, t);
+#if EN_ANALOG
+            an_tune(i, t);
+#endif
             bent |= t != 0;
         }
         hs_bent = (uint8_t)bent;
@@ -1090,13 +1104,24 @@ static void voice_on(int32_t note, uint32_t vel)   /* audio interrupt */
     snd_gate[(note >> 5) & 3] |= 1u << (note & 31);
     if (vel)
         flt_note((uint32_t)note);
+#if EN_ANALOG
+    if (vel)
+        an_note_on((uint32_t)note, vel);
+    else
+        an_note_off((uint32_t)note);
+#else
     sa_synth_note_on((uint32_t)note, vel);
+#endif
 }
 
 static void voice_off(int32_t note)
 {
     snd_gate[(note >> 5) & 3] &= ~(1u << (note & 31));
+#if EN_ANALOG
+    an_note_off((uint32_t)note);
+#else
     sa_synth_note_off((uint32_t)note);
+#endif
 }
 
 /* ------------------------------------------------------------- the notes --- */
@@ -2924,6 +2949,26 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     fx_live = fx_on() != 0u;
     fx_lead_n = 0;
     sa_synth_render_mono(snd_mono, n);
+#if EN_ANALOG
+    {
+        static const an_par_t FOUR = {90, 60, 70, 40, 0, 40, 8, 8, 5, 40, 80, 30};
+        static const an_par_t TWO = {90, 60, 0, 0, 0, 40, 8, 8, 5, 40, 80, 30};
+        static int32_t an_buf[SA_CTL];
+        static uint8_t waves;
+        uint32_t a;
+        if (waves != (set.sound & 1u) + 1u) {
+            waves = (uint8_t)((set.sound & 1u) + 1u);
+            an_set(waves == 1u ? &FOUR : &TWO);
+        }
+        for (a = 0; a + SA_CTL <= n; a += SA_CTL) {
+            memset(an_buf, 0, sizeof an_buf);
+            an_render(an_buf, SA_CTL);
+            lead_fx(an_buf, SA_CTL);
+            for (i = 0; i < SA_CTL; i++)
+                snd_mono[a + i] += an_buf[i];
+        }
+    }
+#endif
 #ifdef PLAT_HOST
     for (i = 0; i < n; i++) {                /* the pitch that sounds: where the wave goes up through 0 */
         if (hz_was < 0 && snd_mono[i] >= 0) {
@@ -2992,6 +3037,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 void app_panic(void)
 {
     sa_synth_all_sound_off();
+#if EN_ANALOG
+    an_all_off();
+#endif
     memset(snd_gate, 0, sizeof snd_gate);
 }
 
@@ -3116,9 +3164,16 @@ void app_init(void)
     uint32_t i;
     int n;
     sa_synth_init();
+#if EN_ANALOG
+    an_init();
+#endif
     flt_init();
     fx_init();
+#if EN_ANALOG
+    sa_synth_lead_fx(0);                 /* (the filter and the sends take the analogue voices: app_render) */
+#else
     sa_synth_lead_fx(lead_fx);
+#endif
     dr_init();
     for (i = 0; i < NACT; i++)
         act[i].orig = -1;
@@ -6630,6 +6685,12 @@ void app_frame(void)
         text_cat(t, " VOICES ");
         int_text((int32_t)sa_synth_voices(), s);
         text_cat(t, s);
+#if EN_ANALOG
+        text_cat(t, " ANALOGUE ");       /* the measuring build: its voices, and what each is made of */
+        int_text((int32_t)an_voices(), s);
+        text_cat(t, s);
+        text_cat(t, set.sound & 1u ? " OF 2 WAVES" : " OF 4 WAVES");
+#endif
         if (ovl_lim < SA_TOTAL) {        /* the engine's limit, while the load has it down */
             text_cat(t, " OF ");
             int_text((int32_t)ovl_lim, s);
@@ -7204,6 +7265,10 @@ int app_expect(const char *what, int *got)
         *got = gl.a != 0;
     else if (!strcmp(what, "glstruck"))  /* the notes runs struck, since asked last */
         *got = (int)gl_struck, gl_struck = 0;
+#if EN_ANALOG
+    else if (!strcmp(what, "analogue"))  /* (the measuring build) its voices sounding */
+        *got = (int)an_voices();
+#endif
     else if (!strcmp(what, "bright"))    /* what pressure adds to the brightness now */
         *got = bri_now;
     else if (!strcmp(what, "vibdepth"))  /* the played vibrato's depth and speed, as set */

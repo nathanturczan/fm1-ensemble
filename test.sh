@@ -2,6 +2,10 @@
 # Build the host simulator and run the app's checks in it.
 set -e
 cd "$(dirname "$0")"
+# the analogue measuring build's simulator first (issue #36), then the plain one, which the rest is run in
+./build.sh --analog --host
+rm -rf app/build/host/analog && mkdir -p app/build/host/analog
+app/build/host/ensemble_host app/tests/analog.txt app/build/host/analog
 ./build.sh --host
 # the accompaniment's engine and styles, by themselves
 cc -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_accomp app/accomp/accomp.c app/accomp/styles.c \

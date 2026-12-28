@@ -1,0 +1,36 @@
+# The analogue measuring build (issue #36; ./build.sh --analog --host): the player's notes are the analogue engine's
+# voices, at the right pitch, twelve of them at most, and let go when the keys are. The accompaniment is still FM.
+# From a first start of its own.
+wait 700
+expect analogue 0
+key 16 down
+wait 100
+expect analogue 1
+expect hz10 >0
+wait 1000
+expect hz10 >4395
+expect hz10 <4405
+key 16 up
+wait 1500
+expect analogue 0
+# thirteen notes from MIDI in: as many voices as VOICES allows (8 as made; 12 on the settings page for the measure)
+midi 90 30 64
+midi 90 31 64
+midi 90 32 64
+midi 90 33 64
+midi 90 34 64
+midi 90 35 64
+midi 90 36 64
+midi 90 37 64
+midi 90 38 64
+midi 90 39 64
+midi 90 3A 64
+midi 90 3B 64
+midi 90 3C 64
+wait 200
+expect analogue 8
+where
+wait 100
+midi B0 78 00
+wait 1500
+expect analogue 0

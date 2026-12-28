@@ -9,7 +9,7 @@
 static const uint32_t TOP[13] = {815363807u, 863847862u, 915214929u, 969636441u, 1027294024u, 1088380105u, 1153098554u, 1221665363u, 1294309365u, 1371273005u, 1452813141u, 1539201906u, 1630727614u};
 
 typedef struct {
-    uint32_t ph1, ph2, inc1, inc2, rinc1, rinc2;   /* phases, their steps, and 2^47 / step (the edges' rounding) */
+    uint32_t ph1, ph2, inc1, inc2, rinc1, rinc2;   /* phases, their steps, and 2^44 / step (the edges' rounding) */
     int32_t env, env_to;                 /* the envelope now and at the block's end, Q23 */
     uint8_t note, vel, stage, on;        /* stage: 1 attack, 2 decay and sustain, 3 release */
     uint8_t sub;                         /* the square an octave down: which half it is in */
@@ -27,7 +27,7 @@ static uint32_t step_of(int32_t q24)     /* a pitch in octaves * 2^24 above MIDI
     uint32_t f, a, b;
     if (q24 < 0)
         q24 = 0;
-    semi_q8 = (int32_t)(((int64_t)q24 * 12) >> 16);   /* semitones, with eight bits under */
+    semi_q8 = ((q24 >> 4) * 12) >> 12;   /* semitones, with eight bits under (no long multiply: q24 < 2^31) */
     s = semi_q8 >> 8;
     f = (uint32_t)semi_q8 & 255u;
     if (s > 131)
@@ -35,7 +35,7 @@ static uint32_t step_of(int32_t q24)     /* a pitch in octaves * 2^24 above MIDI
     oct = 10 - s / 12;                   /* octaves under the table's */
     a = TOP[s % 12];
     b = TOP[s % 12 + 1];
-    a += (uint32_t)(((uint64_t)(b - a) * f) >> 8);
+    a += ((b - a) >> 8) * f;
     return oct > 0 ? a >> oct : a;
 }
 
@@ -115,15 +115,16 @@ uint32_t an_voices(void)
     return n;
 }
 
-/* a sawtooth -2^15 .. 2^15 at phase p (step inc, rinc = 2^47 / inc), its edge rounded over a sample each side */
+/* a sawtooth -2^15 .. 2^15 at phase p (step inc, rinc = 2^44 / inc), its edge rounded over a sample each side.
+ * The long multiply is at an edge only: twice a cycle. */
 static inline int32_t saw(uint32_t p, uint32_t inc, uint32_t rinc)
 {
     int32_t s = (int32_t)(p >> 16) - 32768;
     if (p < inc) {                       /* just past the edge */
-        int32_t x = (int32_t)(((uint64_t)p * rinc) >> 32);       /* 0 .. 2^15 */
+        int32_t x = (int32_t)(((uint64_t)p * rinc) >> 29);       /* 0 .. 2^15 */
         s -= ((x + x) - ((x * x) >> 15)) - 32768;
     } else if (p > 0u - inc) {           /* just before it */
-        int32_t x = (int32_t)(((uint64_t)(0u - p) * rinc) >> 32);
+        int32_t x = (int32_t)(((uint64_t)(0u - p) * rinc) >> 29);
         s += ((x + x) - ((x * x) >> 15)) - 32768;
     }
     return s;
@@ -148,11 +149,11 @@ void an_render(int32_t *out, uint32_t n)
             if (!x->on)
                 continue;
             /* the pitch, and what goes with it, once a block */
-            pitch = (int32_t)(((int64_t)x->note << 24) / 12) + tune_q24[x->note % 12u] + pitch_q24;
+            pitch = (int32_t)x->note * 1398101 + (int32_t)x->note / 3 + tune_q24[x->note % 12u] + pitch_q24;   /* 2^24 / 12 a semitone */
             x->inc1 = step_of(pitch);
             x->inc2 = step_of(pitch + (int32_t)par.detune * 13981);          /* a cent: 2^24 / 1200 */
-            x->rinc1 = (uint32_t)((1ull << 47) / (x->inc1 ? x->inc1 : 1u));
-            x->rinc2 = (uint32_t)((1ull << 47) / (x->inc2 ? x->inc2 : 1u));
+            x->rinc1 = 0xFFFFFFFFu / ((x->inc1 >> 12) + 1u);   /* (a 32-bit division: the step is 2^20 at least) */
+            x->rinc2 = 0xFFFFFFFFu / ((x->inc2 >> 12) + 1u);
             /* the envelope's next level */
             x->env = x->env_to;
             if (x->stage == 1u) {
@@ -166,8 +167,8 @@ void an_render(int32_t *out, uint32_t n)
                 int32_t d = x->env_to - to;
                 uint32_t r = rate_of(x->stage == 2u ? par.decay : par.release) << 2;
                 /* toward the level by a part of what is left (an exponential: all but a fiftieth in the time set) */
-                d -= (int32_t)(((int64_t)d * (r > (1u << 23) ? 1u << 23 : r)) >> 23);
-                if (d < 64 && d > -64)
+                d -= ((d >> 8) * (int32_t)((r > (1u << 23) ? 1u << 23 : r) >> 8)) >> 7;
+                if (d < 512 && d > -512)
                     d = 0;
                 x->env_to = to + d;
                 if (x->stage == 3u && x->env_to <= 0 && x->env <= 0) {
@@ -175,8 +176,8 @@ void an_render(int32_t *out, uint32_t n)
                     continue;
                 }
             }
-            g = (int32_t)(((int64_t)x->env * x->vel) >> 7);
-            dg = ((int32_t)(((int64_t)x->env_to * x->vel) >> 7) - g) / (int32_t)AN_BLOCK;
+            g = (x->env >> 7) * x->vel;
+            dg = ((x->env_to >> 7) * x->vel - g) / (int32_t)AN_BLOCK;
             ph1 = x->ph1, ph2 = x->ph2, inc1 = x->inc1, inc2 = x->inc2, r1 = x->rinc1, r2 = x->rinc2;
             for (i = 0; i < AN_BLOCK; i++) {
                 int32_t a = saw(ph1, inc1, r1), s = 0;

@@ -23,6 +23,8 @@ jobs:
         run: sh base/tools/setup_toolchain.sh --only jieli,ac79-sdk
       - name: The Wi-Fi measuring build (issue #53)
         run: ./build.sh --wifi
+      - name: The analogue measuring build (issue #36)
+        run: ./build.sh --analog
       - name: Firmware
         run: ./build.sh
       - uses: actions/upload-artifact@v4
