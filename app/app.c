@@ -306,7 +306,9 @@ typedef struct {
     uint8_t acc_ratio;                   /* the polyrhythm: POLY[] (PLAY held, K3); POLY_ONE: none */
     uint8_t acc_ptgt;                    /* .. and what it is over: PT_* (PLAY held, K4) */
     dr_par_t drum[DR_N];                 /* the drums as shaped on their page (ENS6 ends before it) */
-    uint8_t acc_meter;                   /* the bar's length in beats, 2..9 (PLAY held, SELECT); 0: the style's own */
+    uint8_t acc_meter;                   /* the bar's length (PLAY held, SELECT): 0 the style's own; 2..9 beats; then
+                                          * METER_ODD_LO..METER_ODD_HI, a bar with a half beat at its end: 5/8, 7/8,
+                                          * .. 17/8 (meter8_of) */
     uint8_t acc_mtgt;                    /* .. and what has it: PT_* (PLAY held, ALGO) */
     uint8_t acc_pfeel;                   /* how a polyrhythm is made: PF_* (PLAY held, PRESET) */
     int8_t transpose;                    /* -12 .. +12 semitones on what the player's part sounds (OCT held, ALGORITHM) */
@@ -354,6 +356,12 @@ static const uint8_t DIM_MIN[DIM_N] = {0, 1, 5, 15};   /* minutes */
 #define PRESS_REST 24u                   /* a key's pressure up to here is a hand at rest: no vibrato */
 #define METER_LO 2u
 #define METER_HI 9u
+#define METER_ODD_LO 10u                 /* 5/8 */
+#define METER_ODD_HI 16u                 /* 17/8 */
+static uint32_t meter8_of(uint32_t v)    /* a bar length as kept (settings_t.acc_meter), in eighths; 0: the style's own */
+{
+    return v >= METER_ODD_LO ? 2u * (v - METER_ODD_LO) + 5u : 2u * v;
+}
 #define TRANSPOSE_MAX 12
 enum { ARP_UP, ARP_DOWN, ARP_UPDOWN, ARP_UPDOWN_ENDS, ARP_RANDOM, ARP_PLAYED, ARP_TWICE, ARP_IDX0, ARP_IDX1, ARP_IDX2,
        ARP_NMODE };                      /* (new ones go at the end: the number is kept with the settings) */
@@ -1259,8 +1267,8 @@ static uint32_t poly_layers(void)        /* the accompaniment's layers that go o
  * acc_set_bar). A change waits for the next bar line, and every layer starts there together. With a polyrhythm as
  * well, the layers on the new grid are put on it as the polyrhythm is made (EVEN or SNAPPED), their own bar lines
  * among the rest. */
-static volatile uint8_t meter_want, mtgt_want;   /* main loop: set.acc_meter, set.acc_mtgt */
-static uint8_t meter_now, mtgt_now;              /* in effect */
+static volatile uint8_t meter_want, mtgt_want;   /* main loop: set.acc_meter in eighths (meter8_of), set.acc_mtgt */
+static uint8_t meter_now, mtgt_now;              /* in effect: the bar in eighths (0: the style's own), and what has it */
 static volatile uint32_t clk_bar_at;     /* plat_ms() at the last bar line: PLAY's light stays on longer for beat 1 */
 static uint32_t arp_on_step, arp_off_step;   /* (the tests) */
 static uint8_t acc_running;              /* the accompaniment sounds (below) */
@@ -1672,7 +1680,8 @@ static uint32_t hb_age = HB_STALE, hb_seen = HB_STALE;   /* frames since a place
 static uint8_t hb_live;                  /* the host is giving its place (it plays, or does not say) */
 static uint8_t hb_known;                 /* .. and its bar's length with it */
 static uint8_t hb_play = 2;              /* its transport as last said: 0 stopped, 1 playing, 2 not said */
-static volatile uint8_t hb_q;            /* its bar in quarters when that is a whole number METER_LO..METER_HI, else 0 */
+static volatile uint8_t hb_q;            /* its bar in eighths when that is a whole number of them, two to nine beats'
+                                          * worth (7/8: 7; 4/4: 8), else 0 */
 static volatile uint8_t hb_num, hb_den;  /* its time signature as said (0: not said) */
 static uint8_t hb_at_bar, hb_at_beat;    /* this block of audio: the host's bar line, its beat, falls due */
 static uint8_t hb_want;                  /* the clock is further out than it can be run in: wait for the host's line */
@@ -1712,8 +1721,8 @@ static void hb_commit(uint32_t v)        /* audio interrupt: a beat message whol
     bar = num ? num * bt : CLK_PPQ;
     hb_num = (uint8_t)num;
     hb_den = (uint8_t)(num ? (den ? den : 4u) : 0u);
-    hb_q = (uint8_t)(num && bar % CLK_PPQ == 0u && bar / CLK_PPQ >= METER_LO && bar / CLK_PPQ <= METER_HI
-                     ? bar / CLK_PPQ : 0u);
+    hb_q = (uint8_t)(num && bar % (CLK_PPQ / 2u) == 0u && bar >= METER_LO * CLK_PPQ && bar <= METER_HI * CLK_PPQ
+                     ? bar / (CLK_PPQ / 2u) : 0u);
     if (follow_mode() == FH_PLAY) {          /* the host's start and stop are PLAY's */
         if (play == 1u && hb_play != 1u)
             acc_want = 1;
@@ -1721,8 +1730,8 @@ static void hb_commit(uint32_t v)        /* audio interrupt: a beat message whol
             acc_want = 0;
     }
     hb_play = (uint8_t)play;
-    if (play == 0u || (num && bar % CLK_PPQ)) {   /* stopped, or a bar that is not whole beats of ours (7/8): its
-                                                   * place is not followed */
+    if (play == 0u || (num && bar % (CLK_PPQ / 2u))) {   /* stopped, or a bar that is not whole eighths (7/16): its
+                                                          * place is not followed */
         hb_live = 0;
         return;
     }
@@ -1788,16 +1797,19 @@ static uint32_t hb_following(void)       /* FH_*: how far the host is followed n
     return hb_live ? follow_mode() : FH_OFF;
 }
 
-/* The bar's length in the style's beats as it should be now, and what has it: the player's own choice, else the
- * host's bar while it is followed to the bar, else the style's own (0). */
+/* The bar's length in eighths as it should be now, and what has it: the player's own choice, else the host's bar
+ * while it is followed to the bar, else the style's own (0). A bar with a half beat at its end (7/8) is a whole
+ * number of steps where the style has two or four steps to a beat; a triplet style has no step there, so on one
+ * the player's choice loses its half beat and the host's bar is not taken (its beat still is). */
 static uint32_t meter_eff(uint32_t *tgt)
 {
+    const uint32_t odd = acc.style->steps_per_beat & 1u;
     *tgt = mtgt_want % PT_N;
     if (!meter_want && hb_q && follow_mode() >= FH_BAR) {
         *tgt = PT_ALL;
-        return hb_q;
+        return (hb_q & 1u) && odd ? 0u : hb_q;
     }
-    return meter_want;
+    return (meter_want & 1u) && odd ? meter_want - 1u : meter_want;
 }
 
 /* What comes next (docs/PROTOCOL.md "What comes next"; issue #31): the harmony the host is about to move to, as
@@ -1829,7 +1841,7 @@ static void nx_commit(uint32_t v)        /* audio interrupt */
 
 static uint32_t bar_steps(void)          /* the clock's bar, in the style's steps */
 {
-    return meter_now && mtgt_now == PT_ALL ? (uint32_t)meter_now * acc.style->steps_per_beat : acc.style->steps;
+    return meter_now && mtgt_now == PT_ALL ? (uint32_t)meter_now * acc.style->steps_per_beat / 2u : acc.style->steps;
 }
 
 static void meter_take(void)             /* audio interrupt: what was asked for is in effect from here (a bar line) */
@@ -1839,7 +1851,7 @@ static void meter_take(void)             /* audio interrupt: what was asked for 
     mtgt_now = (uint8_t)tgt;
     acc_set_bar(&acc, ACC_L_ALL, 0);
     if (meter_now)
-        acc_set_bar(&acc, PT_LAYERS[mtgt_now], (uint32_t)meter_now * acc.style->steps_per_beat);
+        acc_set_bar(&acc, PT_LAYERS[mtgt_now], (uint32_t)meter_now * acc.style->steps_per_beat / 2u);
 }
 
 static void acc_harmony(void)            /* audio interrupt: the ensemble's harmony as the engine takes it */
@@ -2075,7 +2087,7 @@ static void acc_even_step(uint32_t s)    /* audio interrupt */
 static uint32_t style_bar(uint32_t style)   /* the clock's bar with that style, in ticks */
 {
     const acc_style_t *s = &ACC_STYLES[style % ACC_NSTYLES];
-    return meter_now && mtgt_now == PT_ALL ? (uint32_t)meter_now * CLK_PPQ : CLK_PPQ * s->steps / s->steps_per_beat;
+    return meter_now && mtgt_now == PT_ALL ? (uint32_t)meter_now * (CLK_PPQ / 2u) : CLK_PPQ * s->steps / s->steps_per_beat;
 }
 
 static int style_waits(void)             /* audio interrupt: a style asked for while it plays */
@@ -2109,6 +2121,14 @@ static void beat_run(uint32_t n)         /* audio interrupt */
     const uint32_t takes0 = acc.takes;
     hb_run(n, n * bpm * CLK_PPQ);
     fh = hb_following();
+    if (fh != FH_OFF && hb_known && hb_bar % CLK_PPQ) {   /* the host's bar has a half beat at its end (7/8): its
+                                                           * place is followed only where the bar here is, or is
+                                                           * about to be, that bar (its beat alone would be half a
+                                                           * beat out every other bar) */
+        uint32_t tg, m = meter_eff(&tg);
+        if (fh < FH_BAR || !m || tg != PT_ALL || m * (CLK_PPQ / 2u) != hb_bar)
+            fh = FH_OFF;
+    }
     /* PLAY with a host followed: on its next bar line (its beat, where only the beat is followed or it says no bar) */
     start = acc_ready(fh != FH_OFF && !(fh >= FH_BAR && hb_known ? hb_at_bar : hb_at_beat));
     arp = arp_ready();
@@ -2740,7 +2760,7 @@ static void settings_apply(void)         /* main loop: the settings as they are,
     acc_walk_want = (uint8_t)walk_mode();
     poly_want = set.acc_ratio;
     ptgt_want = set.acc_ptgt;
-    meter_want = set.acc_meter;
+    meter_want = (uint8_t)meter8_of(set.acc_meter);
     pfeel_want = set.acc_pfeel;
     mtgt_want = set.acc_mtgt;
     acc_sounds();
@@ -2779,7 +2799,7 @@ void app_init(void)
         set.acc_pfeel = PF_EVEN;
         set_dirty = 1;
     }
-    if ((set.acc_meter && (set.acc_meter < METER_LO || set.acc_meter > METER_HI)) || set.acc_mtgt >= 4u)
+    if ((set.acc_meter && (set.acc_meter < METER_LO || set.acc_meter > METER_ODD_HI)) || set.acc_mtgt >= 4u)
         set.acc_meter = set.acc_mtgt = 0;    /* (where the record was as long with nothing there) */
     /* .. and as kept before a polyrhythm had two ways: a record that ends before the choice, or has nothing that is
      * one there, is EVEN */
@@ -3719,6 +3739,11 @@ static void meter_text(char *t)          /* "7 BEATS", or the style's own */
         text_cat(t, "STYLE'S OWN");
         return;
     }
+    if (set.acc_meter >= METER_ODD_LO) {
+        int_text((int32_t)meter8_of(set.acc_meter), t);
+        text_cat(t, "/8");
+        return;
+    }
     int_text(set.acc_meter, t);
     text_cat(t, " BEATS");
 }
@@ -3741,14 +3766,21 @@ static void tempo_note(char *t, uint32_t brief)
     if (set.acc_meter) {
         if (t[0])
             text_cat(t, brief ? " " : "  ");
-        int_text(set.acc_meter, v);
-        text_cat(t, v);
-        text_cat(t, brief && set.acc_ratio != POLY_ONE ? "B" : " BEATS");
+        if (set.acc_meter >= METER_ODD_LO) {
+            int_text((int32_t)meter8_of(set.acc_meter), v);
+            text_cat(t, v);
+            text_cat(t, "/8");
+        } else {
+            int_text(set.acc_meter, v);
+            text_cat(t, v);
+            text_cat(t, brief && set.acc_ratio != POLY_ONE ? "B" : " BEATS");
+        }
         if (!brief && set.acc_mtgt % PT_N != PT_ALL) {
             text_cat(t, " OF ");
             text_cat(t, MT_NAME[set.acc_mtgt % PT_N]);
         }
-    } else if (hb_q && hb_num && follow_mode() >= FH_BAR) {   /* the bar is the host's (FOLLOW HOST): its signature */
+    } else if (hb_q && hb_num && follow_mode() >= FH_BAR && !(hb_q & 1u & acc.style->steps_per_beat)) {   /* the bar is
+                                                             * the host's (FOLLOW HOST): its signature */
         if (t[0])
             text_cat(t, brief ? " " : "  ");
         if (!brief)
@@ -4666,9 +4698,9 @@ static void input(void)
             char t[12];
             int32_t v = set.acc_meter ? set.acc_meter : (int32_t)METER_LO - 1;   /* (the style's own, then 2 .. 9) */
             ui.play_used = 1;
-            v = clamp(v + (e > 0 ? 1 : -1), (int32_t)METER_LO - 1, (int32_t)METER_HI);
+            v = clamp(v + (e > 0 ? 1 : -1), (int32_t)METER_LO - 1, (int32_t)METER_ODD_HI);   /* (.. then 5/8 to 17/8) */
             set.acc_meter = (uint8_t)(v < (int32_t)METER_LO ? 0 : v);
-            meter_want = set.acc_meter;
+            meter_want = (uint8_t)meter8_of(set.acc_meter);
             changed();
             meter_text(t);
             app_say("BAR", t);
@@ -5300,7 +5332,10 @@ static void draw(void)
         cv_text(10, 120, &FONT_XS, "PLAY+", C_DIM);   /* .. SELECT the bar's length in beats, ALGO what has it */
         cv_text(48, 120, &FONT_XS, "SEL", C_DIM);
         cv_text(72, 120, &FONT_XS, "BAR", C_GRAY);
-        if (set.acc_meter)
+        if (set.acc_meter >= METER_ODD_LO) {
+            int_text((int32_t)meter8_of(set.acc_meter), t);
+            text_cat(t, "/8");
+        } else if (set.acc_meter)
             int_text(set.acc_meter, t);
         else
             memcpy(t, "OWN", 4);
@@ -6157,7 +6192,9 @@ int app_expect(const char *what, int *got)
         *got = (int)fill_chord_n, fill_chord_n = 0;
     else if (!strcmp(what, "meter"))     /* the bar's length asked for, in beats; 0: the style's own */
         *got = set.acc_meter;
-    else if (!strcmp(what, "meternow"))  /* .. in effect */
+    else if (!strcmp(what, "meternow"))  /* .. in effect (a half beat at the bar's end not counted) */
+        *got = meter_now / 2;
+    else if (!strcmp(what, "meter8now")) /* .. in effect, in eighths */
         *got = meter_now;
     else if (!strcmp(what, "metertarget"))
         *got = set.acc_mtgt;

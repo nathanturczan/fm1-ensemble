@@ -107,9 +107,11 @@ it into line (`app/app.c`, "the host's beat"), as far as its FOLLOW HOST setting
 - **OFF**: its clock is its own.
 - **BEAT**: its beat falls with the host's; its bar is its own.
 - **BAR** (as made): its bar line is the host's too, and its bar has the host's number of beats. A bar length the
-  player has chosen (PLAY held, SELECT) stands against the host's; then only the beat is the host's. A signature
-  whose bar is not a whole number of quarter notes from 2 to 9 (7/8, 12/4) is not followed to the bar, and one that
-  is not whole quarters at all (7/8) is not followed.
+  player has chosen (PLAY held, SELECT) stands against the host's; then only the beat is the host's. The bar may be any
+  whole number of eighth notes from two to nine quarters' worth (3/4, 6/8, 7/8, 5/8, 9/4), except that a bar with
+  a half beat at its end (7/8) cannot be taken by a style in triplets. A signature outside that (12/4, 7/16) is not
+  followed to the bar, and one with a half beat is followed only where its bar is taken: its beat alone would be
+  half a beat out every other bar.
 - **PLAY**: and the host's start and stop are PLAY's.
 
 How the clock is brought in: a message's arrival is uneven, so one that says a place within an eighth of a beat of

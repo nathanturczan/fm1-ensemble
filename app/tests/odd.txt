@@ -1,0 +1,150 @@
+# Bars with a half beat at their end: 5/8, 7/8 .. 17/8. The player's own (PLAY held, SELECT, past 9 beats), and a
+# host's (the beat message with a lower number of 8; FOLLOW HOST at BAR, as made). ROCK at 120, sixteen steps a bar:
+# a bar of 7/8 is fourteen steps and 1.75 s. A triplet style has no step on the half beat: the player's bar loses it
+# there, and a host's bar is not taken. From a first start of its own (./test.sh).
+wait 700
+listen
+wait 40
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 60
+expect bpm10 1200
+expect barsteps 16
+press PLAY
+wait 60
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+expect meter 9
+said BAR 9 BEATS
+turn SELECT 1
+wait 40
+said BAR 5/8
+turn SELECT 1
+wait 40
+said BAR 7/8
+expect meter 11
+release PLAY
+wait 60
+expect acc 0
+where
+wait 100
+said BPM 120.0 7/8
+# it plays: bars of fourteen steps, 1.75 s each
+tap PLAY
+wait 2000
+expect accrun 1
+expect meter8now 7
+expect barsteps 14
+expect bars >0
+wait 7000
+expect bars 4
+expect barsame 1
+# SWING, in triplets: the half beat has no step, so the bar is three beats there; back on ROCK it is 7/8 again
+tap SEQ
+wait 60
+turn SELECT 1
+wait 60
+turn SELECT 1
+wait 60
+turn SELECT 1
+wait 60
+expect style 3
+wait 4000
+expect meter8now 6
+expect barsteps 9
+turn SELECT -1
+wait 60
+turn SELECT -1
+wait 60
+turn SELECT -1
+wait 60
+expect style 0
+wait 4000
+expect meter8now 7
+expect barsteps 14
+tap HOME
+wait 60
+tap PLAY
+wait 200
+expect accrun 0
+# the style's own bar again
+press PLAY
+wait 60
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+turn SELECT -1
+wait 40
+expect meter 0
+release PLAY
+wait 60
+expect acc 0
+# a host in 7/8, playing, at its bar line: the FM-1's bar is the host's from the next bar line
+midi BF 2E 07
+midi BF 2F 08
+midi BF 30 01
+midi BF 31 00
+midi BF 32 00
+midi BF 33 24
+wait 40
+expect hbmsgs 1
+expect hblive 1
+tap PLAY
+wait 4000
+expect accrun 1
+expect meter8now 7
+expect barsteps 14
+expect hbin 1
+where
+wait 100
+said BPM 120.0 HOST 7/8
+# .. and in 5/8
+midi BF 2E 05
+midi BF 2F 08
+midi BF 30 01
+midi BF 31 00
+midi BF 32 00
+midi BF 33 26
+wait 4000
+expect meter8now 5
+expect barsteps 10
+expect hbin 1
+expect accflam 0
+tap PLAY
+wait 200

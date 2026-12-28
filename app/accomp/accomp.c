@@ -370,9 +370,10 @@ void acc_change_style(acc_t *a, const acc_style_t *style)
     a->g_bass = a->g_chord = 0;          /* (in a group: what its earlier steps began is the old style's) */
     for (i = 0; i < ACC_DRUMS; i++)
         a->g_drum[i] = 0;
-    for (l = 0; l < 3u; l++)             /* a bar given in whole beats stays that many beats */
-        if (a->bar[l] && a->bar[l] % os == 0u) {
-            unsigned nb = a->bar[l] / os * ns;
+    for (l = 0; l < 3u; l++)             /* a bar given in whole beats stays that many beats; one with a half beat
+                                          * at its end (7/8) keeps it where the new grid has a step there */
+        if (a->bar[l] && (a->bar[l] % os == 0u || (2u * a->bar[l] % os == 0u && ns % 2u == 0u))) {
+            unsigned nb = a->bar[l] * ns / os;
             a->bar[l] = (uint8_t)(nb > ACC_MAX_STEPS ? ACC_MAX_STEPS : nb);
         }
     a->style = style;

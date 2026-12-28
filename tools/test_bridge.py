@@ -67,6 +67,14 @@ def main():
     for i in range(73):
         c.heard(msg("clock"), i / 48.0)
     check(said == [0, 1, 2, 3, 4, 5, 0], "6/8: %r" % said)
+    # 7/8: seven beats of twelve clocks, and the bar line after them
+    del said[:]
+    c = rb.Clock(7, 8, lambda n, d, play, beat: said.append(beat))
+    c.heard(msg("start"), 0.0)
+    for i in range(97):
+        c.heard(msg("clock"), i / 48.0)
+    check(said == [0, 1, 2, 3, 4, 5, 6, 0, 1], "7/8: %r" % said)
+    check(snstate.encode_beat(7, 8, snstate.PLAY_PLAYING, 6)[:2] == [(0xBF, 46, 7), (0xBF, 47, 8)], "7/8 said")
 
     # the bar counted by the bridge: 4/4 at 120, looked at every 30 ms
     own, got = rb.OwnBeat(4, 4), []
