@@ -14,6 +14,7 @@ export const CC_PICK = 113, CC_LIST = 114, CC_LIST_CH = 115, CC_LIST_NAME = 116,
 export const CC_TUNE = 20, CC_SCALE_NAME = 44, CC_EXT_CHECK = 45;     // keys bent, the scale's name, their check
 export const CC_BEAT = 46, CC_BEAT_END = 51, BEAT_SALT = 0x2a;       // the host's beat: 46..50, its commit
 export const CC_NEXT = 52, CC_NEXT_END = 58, NEXT_SALT = 0x15;       // what comes next: 52..57, its commit
+export const CC_VOICE = 59, CC_VOICE_END = 60, VOICE_SALT = 0x33, VOICE_MAX = 10;   // the chord's voicing, its check
 export const PLAY_STOPPED = 0, PLAY_PLAYING = 1, PLAY_UNKNOWN = 2;
 export const TUNE_ZERO = 8192, TUNE_MAX = 8191;                      // a key's tuning in tenths of a cent, + 8192
 export const HALF_FLAT = "<", HALF_SHARP = ">";                      // the quarter-tone signs in ASCII
@@ -263,17 +264,35 @@ export function encodeExt(tuning, scaleName) {
   return out;
 }
 
-// One state: the bent keys and the scale's name if there are any, the eight values, the chord's name, the
-// ensemble's name, the commit.
+// A chord's voicing as it can be sent, lowest first, or null: one to VOICE_MAX whole MIDI notes, every one a key of
+// the chord (so a voicing with a bent note, or of another chord, is not sent).
+export function voicingOf(notes, chordMask) {
+  if (!Array.isArray(notes) || !notes.length || notes.length > VOICE_MAX) return null;
+  for (const n of notes)
+    if (typeof n !== "number" || n !== Math.trunc(n) || n < 0 || n > 127 || !((chordMask >> (n % 12)) & 1)) return null;
+  return notes.slice().sort((a, b) => a - b);
+}
+
+// What carries the chord's voicing, to go before the state's commit: a note each, then the XOR of the notes, of how
+// many there are, and of VOICE_SALT.
+export function encodeVoicing(voicing) {
+  if (!voicing || !voicing.length) return [];
+  let check = VOICE_SALT ^ voicing.length;
+  for (const n of voicing) check ^= n;
+  return voicing.map((n) => [STATUS, CC_VOICE, n]).concat([[STATUS, CC_VOICE_END, check & 0x7f]]);
+}
+
+// One state: the bent keys and the scale's name if there are any, the chord's voicing if there is one, the eight
+// values, the chord's name, the ensemble's name, the commit.
 export function encode(scaleMask, scaleRoot, chordMask = 0, chordRoot = 0, bpm = null, name = "", room = "",
-                       tuning = null, scaleName = "") {
+                       tuning = null, scaleName = "", voicing = null) {
   const bpm10 = bpm === null || bpm === undefined ? 0 : Math.max(1, Math.min(16383, pyround(bpm * 10)));
   const vals = [scaleMask & 0x7f, scaleMask >> 7, mod(scaleRoot, 12), chordMask & 0x7f, chordMask >> 7,
                 mod(chordRoot, 12), bpm10 >> 7, bpm10 & 0x7f];
   const chars = codes(asciiName(name || "")), rchars = codes(asciiName(room || ""));
   let check = 0;
   for (const v of vals.concat(chars, rchars)) check ^= v;
-  return encodeExt(tuning, scaleName).concat(vals.map((v, i) => [STATUS, CC_FIRST + i, v]),
+  return encodeExt(tuning, scaleName).concat(encodeVoicing(voicingOf(voicing, chordMask)), vals.map((v, i) => [STATUS, CC_FIRST + i, v]),
     chars.map((c) => [STATUS, CC_NAME, c]), rchars.map((c) => [STATUS, CC_ROOM, c]), [[STATUS, CC_COMMIT, check]]);
 }
 
@@ -319,7 +338,7 @@ const numbers = (pcs) => (Array.isArray(pcs) ? pcs : []).filter((p) => typeof p 
 const get = (o, k) => (o && typeof o === "object" && has(o, k) ? o[k] : undefined);
 const gnum = (x) => String(+x.toPrecision(6));           // Python's "%g", for the numbers a room holds
 
-// [scale mask, scale root, chord mask, chord root, bpm, chord name, tuning or null, scale name, words] from a
+// [scale mask, scale root, chord mask, chord root, bpm, chord name, tuning or null, scale name, words, voicing] from a
 // room's fields, or null. The bridge in Python can also fill an older room that carries ids only from Ensemble
 // Jammer's tables; this page has no tables, as the Python has none when that project is not beside it.
 export function stateOf(data) {
@@ -340,7 +359,7 @@ export function stateOf(data) {
   let left = pr.left.slice();
   if (isStr(get(si, "name")) && (bent || pr.standIn === null)) sname = asciiName(si.name);   // the host's own scale
   root = isNum(root) ? keyOf(+root, pr.offsets, pr.mask) : 0;
-  let cm = 0, cr = 0, name = "";
+  let cm = 0, cr = 0, name = "", voicing = null;
   if (truthy(get(ci, "pitchClasses")) || truthy(get(ci, "voicing"))) {
     const named = isNum(get(ci, "root"));
     const [cp, croot] = fitChord(numbers(truthy(get(ci, "pitchClasses")) ? ci.pitchClasses : ci.voicing),
@@ -355,7 +374,10 @@ export function stateOf(data) {
     if (isStr(n) && n.startsWith("_"))                   // "_m7-42": the type and a voicing's number, no root
       n = (named ? PC_NAMES[mod(cr, 12)] + " " : "") + n.slice(1).replace(/-\p{Nd}+(?=\n?$)/u, "");
     name = isStr(n) ? asciiName(n) : "";
+    voicing = truthy(get(ci, "voicing")) ? ci.voicing : null;
   }
+  // the chord's voicing: the pitches the host holds it at, sent only when every note is a whole key of the chord
+  voicing = bent ? null : voicingOf(voicing, cm);
   const bpm = isNum(get(data, "bpm")) ? +data.bpm : null;
   let words = [sid === undefined ? null : sid, name ? shown(name) : (cid === undefined ? null : cid), bpm]
     .map((w) => (w === null ? "None" : String(w))).join(" | ") + " bpm";
@@ -363,7 +385,8 @@ export function stateOf(data) {
     words += " | bent keys " + tuning.map((t, k) => (t ? PC_NAMES[k] + (t > 0 ? "+" : "") + gnum(t / 10) : null))
       .filter((w) => w !== null).join(" ");
   if (left.length) words += " | left out (no key for them) " + left.map(gnum).join(" ");
-  return [pr.mask, mod(root || 0, 12), cm, mod(cr, 12), bpm, name, bent ? tuning : null, sname, words];
+  if (voicing) words += " | voicing " + voicing.join(" ");
+  return [pr.mask, mod(root || 0, 12), cm, mod(cr, 12), bpm, name, bent ? tuning : null, sname, words, voicing];
 }
 
 // What the room says comes next, as [scale mask, scale root, chord mask, chord root], or null: the host's hover,

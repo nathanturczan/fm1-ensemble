@@ -76,9 +76,9 @@ export class Bridge {
       const place = this.own.poll(st[4], now);
       if (place !== null) this.send(sn.encodeBeat(this.bar[0], this.bar[1], sn.PLAY_UNKNOWN, place));
     }
-    const key = JSON.stringify(st.slice(0, 8));
+    const key = JSON.stringify(st.slice(0, 8).concat([st[9]]));
     if (key !== this.last || now - this.sentAt >= this.repeat) {
-      const names = this.send(sn.encode(st[0], st[1], st[2], st[3], st[4], st[5], this.title || this.rid, st[6], st[7])
+      const names = this.send(sn.encode(st[0], st[1], st[2], st[3], st[4], st[5], this.title || this.rid, st[6], st[7], st[9])
         .concat(sn.encodeNext(...this.nextArgs(st))));
       this.nxtSent = this.nxt;
       this.onSent({ state: st, next: this.nextArgs(st), to: names, title: this.title || this.rid,

@@ -71,6 +71,9 @@ const chordInfo = (si) => {
   if (rnd() < 0.3) pcs = pcs.map((p) => Math.round(p));         // a host sends a bent state's chord in 12-key terms
   const info = {};
   if (rnd() < 0.85) info.pitchClasses = pcs; else info.voicing = pcs.map((p) => 48 + p);
+  if (info.pitchClasses && rnd() < 0.6)                       // the pitches the host holds it at
+    info.voicing = rnd() < 0.8 ? pcs.map((p, i) => 48 + 12 * int(4) + p).sort(() => rnd() - 0.5)
+      : pick([[60, 64, 67], [], [60.5], [200], ["c"], [60, null], "60,64", Array.from({ length: 11 }, (_, i) => 40 + i), [true, 60], 7]);
   if (rnd() < 0.8) info.name = pick(NAMES);
   if (rnd() < 0.7) info.root = rnd() < 0.85 ? pcs[0] : pick([null, 5.5, 14, "g"]);
   return info;
@@ -89,7 +92,8 @@ for (let i = 0; i < 3000; i++) {
 for (let i = 0; i < 600; i++) {
   const tuning = rnd() < 0.5 ? null : Array.from({ length: 12 }, () => (rnd() < 0.6 ? 0 : int(16383) - 8191));
   cases.push({ k: "encode", args: [int(4096), int(12), int(4096), int(12), pick(BPMS.filter((b) => typeof b !== "string")),
-    pick(NAMES), pick(["LALORK", "LA Laptop Orchestra", ""]), tuning, pick(SNAMES)] });
+    pick(NAMES), pick(["LALORK", "LA Laptop Orchestra", ""]), tuning, pick(SNAMES),
+    pick([null, null, [60, 64, 67], [48], [], [61.5], Array.from({ length: 3 + int(9) }, () => int(128)), [127, 0, 64]])] });
 }
 for (const [num, den] of [[4, 4], [3, 4], [6, 8], [7, 8], [5, 8], [17, 8], [12, 16], [2, 2], [0, 0], [4, 3], [40, 4], [1, 4]])
   for (const play of [0, 1, 2, 7])
@@ -120,20 +124,21 @@ const mine = (c) => {
     case "room": {
       const st = sn.stateOf(c.data), nxt = sn.nextOf(c.data);
       if (!st) return { st: null, nxt };
-      const bytes = sn.encode(st[0], st[1], st[2], st[3], st[4], st[5], c.title, st[6], st[7])
+      const bytes = sn.encode(st[0], st[1], st[2], st[3], st[4], st[5], c.title, st[6], st[7], st[9])
         .concat(sn.encodeNext(...(nxt && J(nxt) !== J(st.slice(0, 4)) ? nxt : [])));
-      return { st: st.slice(0, 8), words: st[8], nxt, bytes };
+      return { st: st.slice(0, 8).concat([st[9]]), words: st[8], nxt, bytes };
     }
   }
 };
 const ref = JSON.parse(execFileSync("python3", [path.join(HERE, "ref.py")], { input: J(cases), maxBuffer: 1 << 28 }).toString("utf8"));
 const count = {};
-let bytes = 0, withBytes = 0, bent = 0;
+let bytes = 0, withBytes = 0, bent = 0, voiced = 0;
 cases.forEach((c, i) => {
   const got = JSON.parse(J(mine(c)));
   count[c.k] = (count[c.k] || 0) + 1;
   if (c.k === "room" && ref[i].words !== undefined) {       // (the words are for people: a whole tempo prints as 96.0 there)
     if (ref[i].st[6]) bent++;
+    if (ref[i].st[8]) voiced++;
     check(got.words === ref[i].words.replace(/(\d)\.0 bpm/, "$1 bpm"), `${c.what}: words "${got.words}" / "${ref[i].words}"`);
     delete got.words; delete ref[i].words;
   }
@@ -142,7 +147,7 @@ cases.forEach((c, i) => {
   check(J(got) === J(ref[i]), `${c.k} ${c.what || ""} ${J(c).slice(0, 300)}\n   here:   ${J(got).slice(0, 400)}\n   python: ${J(ref[i]).slice(0, 400)}`);
 });
 console.log(`the same as the Python: ${cases.length} cases (${nPlugin} the plugin's; ${Object.entries(count).map(([k, n]) => n + " " + k).join(", ")}), ` +
-  `${withBytes} of them messages, ${bytes} bytes; ${bent} rooms with bent keys`);
+  `${withBytes} of them messages, ${bytes} bytes; ${bent} rooms with bent keys, ${voiced} with a voicing`);
 
 // the list of ensembles: the house ensemble first, rehearsal rooms left out, twelve at most
 const rooms = [{ id: "newest", roomName: "Newest" }, { id: "rehearse-abc", roomName: "x" }, { id: "p", roomName: "Private Rehearsal" },
@@ -177,23 +182,30 @@ const ROOM = { ...cdia, roomName: "LA Laptop Orchestra", bpm: 96, chordInfo: { p
   check(a.states.length === 1, "an unchanged state is not sent again inside five seconds");
   for (let t = 4.9; t < 15.2; t += 0.02) br.tick(t);
   check(a.states.length === 4, `it is repeated every five seconds, so the FM-1 never says LOST (${a.states.length} in 15 s)`);
+  // the chord's voicing goes with the state, and a change of voicing alone is a change
+  br.room({ ...ROOM, chordInfo: { ...ROOM.chordInfo, voicing: [65, 55, 58, 62] } });
+  br.tick(15.22);
+  check(a.states.length === 5 && J(a.states[4].voicing) === J([55, 58, 62, 65]) && a.dropped === 0, "the chord's voicing is taken with the state: " + J(a.states[4]));
+  br.room(ROOM);
+  br.tick(15.24);
+  check(a.states.length === 6 && a.states[5].voicing === null, "a voicing taken away is a change too");
   // a hover: what comes next alone
   let n = a.raw.length;
   br.room({ ...ROOM, hoverChord: "g_7-0", hoverChordInfo: { pitchClasses: [7, 11, 2, 5], root: 7, name: "_7-0" } });
   br.tick(15.3);
-  check(a.states.length === 4 && a.nexts.length === 5 && a.nexts[4].chordRoot === 7 && a.nexts[4].chordMask === sn.maskOf([7, 11, 2, 5]) && a.raw.length - n === 7,
+  check(a.states.length === 6 && a.nexts.length === 7 && a.nexts[6].chordRoot === 7 && a.nexts[6].chordMask === sn.maskOf([7, 11, 2, 5]) && a.raw.length - n === 7,
     "a hover is sent as what comes next, alone");
   br.room(ROOM);
   br.tick(15.32);
-  check(a.nexts.length === 6 && a.nexts[5].scaleMask === 0 && a.nexts[5].chordMask === 0, "the hover ending is said too");
+  check(a.nexts.length === 8 && a.nexts[7].scaleMask === 0 && a.nexts[7].chordMask === 0, "the hover ending is said too");
   // a change of harmony goes at once
   br.room({ ...ROOM, ...{ scaleData: "g_diatonic", scaleInfo: gdia.hoverScaleInfo } });
   br.tick(15.34);
-  check(a.states.length === 5 && a.states[4].scaleRoot === 7, "a change goes on the next tick");
+  check(a.states.length === 7 && a.states[6].scaleRoot === 7, "a change goes on the next tick");
   // a second FM-1 plugged in gets the state without waiting for the repeat
   const b = fake.plug("ENSEMBLE FM-1");
   br.tick(15.36);
-  check(b.states.length === 1 && b.states[0].scaleRoot === 7 && a.states.length === 6, "an FM-1 plugged in later has the state at once");
+  check(b.states.length === 1 && b.states[0].scaleRoot === 7 && a.states.length === 8, "an FM-1 plugged in later has the state at once");
   check(sent[sent.length - 1].to.length === 2, "both FM-1s are named to the page");
   // SEL: the list, then a choice
   await a.say([0xbf, 113, 0]);

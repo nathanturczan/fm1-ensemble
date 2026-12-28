@@ -9,7 +9,7 @@
   function Fm1(name, id) {
     const f = { name, id, raw: [], states: [], beats: [], nexts: [], lists: [], dropped: 0, state: "connected" };
     let vals = {}, chord = "", room = "", ext = [], tune = {}, sname = "", tuning = null, scaleName = "";
-    let beat = {}, next = {}, list = null;
+    let beat = {}, next = {}, list = null, notes = [], voicing = null;
     f.take = (m) => {
       f.raw.push(Array.from(m));
       if (m.length !== 3 || m[0] !== 0xbf) return;
@@ -24,6 +24,12 @@
         } else f.dropped++;
         ext = []; tune = {}; sname = "";
       }
+      else if (cc === 59) notes.push(v);
+      else if (cc === 60) {
+        if (notes.length >= 1 && notes.length <= 10 && ((notes.reduce((a, b) => a ^ b, 0x33 ^ notes.length)) & 0x7f) === v) voicing = notes;
+        else f.dropped++;
+        notes = [];
+      }
       else if (cc >= 102 && cc <= 109) vals[cc] = v;
       else if (cc === 111) chord += String.fromCharCode(v);
       else if (cc === 112) room += String.fromCharCode(v);
@@ -33,9 +39,9 @@
         for (const c of chord + room) check ^= c.charCodeAt(0);
         if (Object.keys(vals).length === 8 && check === v)
           f.states.push({ scaleMask: vals[102] | (vals[103] << 7), scaleRoot: vals[104], chordMask: vals[105] | (vals[106] << 7),
-                          chordRoot: vals[107], bpm10: (vals[108] << 7) | vals[109], chord, room, tuning, scaleName });
+                          chordRoot: vals[107], bpm10: (vals[108] << 7) | vals[109], chord, room, tuning, scaleName, voicing });
         else f.dropped++;
-        vals = {}; chord = ""; room = ""; tuning = null; scaleName = "";
+        vals = {}; chord = ""; room = ""; tuning = null; scaleName = ""; voicing = null; notes = [];
       }
       else if (cc >= 46 && cc <= 50) beat[cc] = v;
       else if (cc === 51) {

@@ -20,7 +20,7 @@ def one(c):
     k = c["k"]
     if k == "encode":
         a = c["args"]
-        return lists(snstate.encode(a[0], a[1], a[2], a[3], bpm=a[4], name=a[5], room=a[6], tuning=a[7], scale_name=a[8]))
+        return lists(snstate.encode(a[0], a[1], a[2], a[3], bpm=a[4], name=a[5], room=a[6], tuning=a[7], scale_name=a[8], voicing=a[9]))
     if k == "beat":
         return lists(snstate.encode_beat(*c["args"]))
     if k == "next":
@@ -45,9 +45,10 @@ def one(c):
         if st is None:
             return {"st": None, "nxt": list(nxt) if nxt else None}
         msgs = (snstate.encode(st[0], st[1], st[2], st[3], bpm=st[4], name=st[5], room=c["title"], tuning=st[6],
-                               scale_name=st[7])
+                               scale_name=st[7], voicing=st[9])
                 + snstate.encode_next(*(nxt if nxt and nxt != st[:4] else ())))     # (as the bridge's loop sends it)
-        return {"st": [st[0], st[1], st[2], st[3], st[4], st[5], list(st[6]) if st[6] else None, st[7]],
+        return {"st": [st[0], st[1], st[2], st[3], st[4], st[5], list(st[6]) if st[6] else None, st[7],
+                       list(st[9]) if st[9] else None],
                 "words": st[8], "nxt": list(nxt) if nxt else None, "bytes": lists(msgs)}
     raise ValueError(k)
 
