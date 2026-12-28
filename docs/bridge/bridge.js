@@ -13,8 +13,10 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export class Bridge {
   // midi: a MIDIAccess. list(): a promise of [[id, name]]. onChoose(id, name): an FM-1 chose an ensemble.
   // onSent(info): something was sent (for the page to show).
-  constructor({ midi, list, onChoose = () => {}, onSent = () => {}, match = "FM-1", repeat = 5 }) {
-    Object.assign(this, { midi, list, onChoose, onSent, match: match.toLowerCase(), repeat });
+  // onHere(lines): the FM-1s that say they are there changed (this.here has them).
+  constructor({ midi, list, onChoose = () => {}, onSent = () => {}, onHere = () => {}, match = "FM-1", repeat = 5 }) {
+    Object.assign(this, { midi, list, onChoose, onSent, onHere, match: match.toLowerCase(), repeat });
+    this.here = new sn.Here(); this.now = 0;
     this.rid = ""; this.title = null; this.cur = null; this.nxt = null;
     this.last = null; this.nxtSent = null; this.sentAt = -Infinity; this.own = null; this.bar = [4, 4];
     this.offered = []; this.heard = new Map(); this.seen = "";
@@ -33,7 +35,7 @@ export class Bridge {
     for (const p of this.named(this.midi.inputs))
       if (!this.heard.has(p.id)) {
         this.heard.set(p.id, p);
-        p.onmidimessage = (e) => this.fromFm1(e.data);
+        p.onmidimessage = (e) => this.fromFm1(e.data, p.id);
       }
     for (const [id, p] of this.heard)
       if (!this.midi.inputs.has(id) || p.state === "disconnected") { p.onmidimessage = null; this.heard.delete(id); }
@@ -70,6 +72,9 @@ export class Bridge {
 
   // Call often (every 20 ms or so) with the time in seconds.
   tick(now) {
+    this.now = now;
+    const quiet = this.here.gone(now);
+    if (quiet.length) this.onHere(quiet);
     const st = this.cur;
     if (!st) return;
     if (this.own) {
@@ -91,9 +96,16 @@ export class Bridge {
     }
   }
 
-  // A message from an FM-1: SEL asks for the list (0), then names its choice (1 and up).
-  async fromFm1(d) {
-    if (!d || d.length < 3 || d[0] !== sn.STATUS || d[1] !== sn.CC_PICK) return;
+  // A message from an FM-1: that it is there (docs/PROTOCOL.md "Who is there"), or SEL: it asks for the list (0),
+  // then names its choice (1 and up).
+  async fromFm1(d, source = "") {
+    if (!d || d.length !== 3 || d[0] !== sn.STATUS) return;
+    if (d[1] >= sn.CC_HERE && d[1] <= sn.CC_HERE_END) {
+      const lines = this.here.feed(source, d[1], d[2], this.now);
+      if (lines.length) this.onHere(lines);
+      return;
+    }
+    if (d[1] !== sn.CC_PICK) return;
     const value = d[2];
     try {
       if (value === 0) {

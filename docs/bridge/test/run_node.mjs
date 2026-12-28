@@ -110,8 +110,45 @@ for (let i = 0; i < 80; i++) cases.push({ k: "scaleid", id: scaleId() });
 for (const [num, den, bpm, step] of [[4, 4, 120, 0.03], [7, 8, 162, 0.02], [3, 4, null, 0.02], [6, 8, 96.5, 0.017]])
   cases.push({ k: "own", num, den, bpm, times: Array.from({ length: 400 }, (_, i) => i * step) });
 
+// who is there: what an FM-1 sends, as the Python makes it, read here and there alike
+const HERE_ARGS = [[0x3b9c, 0], [0x3b9c, 1], [0x3b9c, 3], [0, 0], [0xffff, 2], [null, 0], [null, 1], [0x0a01, 0x7f], [0x8000, 2], [0x1234]];
+for (const args of HERE_ARGS) cases.push({ k: "hereenc", args });
+const pyHere = JSON.parse(execFileSync("python3", [path.join(HERE, "ref.py")], { input: J(HERE_ARGS.map((args) => ({ k: "hereenc", args }))) }).toString("utf8"));
+let hereMsgs = 0;
+for (let i = 0; i < 300; i++) {
+  const events = [];
+  let now = 0;
+  const open = { A: [], B: [], "ENSEMBLE FM-1": [] };          // each source's message in flight
+  for (let n = 0; n < 60; n++) {
+    now += pick([0, 0.01, 0.5, 5, 5, 9, 21]);
+    if (rnd() < 0.15) { events.push(["gone", now]); continue; }
+    const src = pick(Object.keys(open));
+    if (!open[src].length) {
+      let m = pick(pyHere).map((x) => x.slice());                // a message as the Python encodes it
+      const r = rnd();
+      if (r < 0.08) m[4][2] ^= 1 + int(127);                     // a wrong check
+      else if (r < 0.14) m.splice(int(4), 1);                    // a value missing
+      else if (r < 0.18) { m[0][2] = 4 + int(4); m[4][2] = m.slice(0, 4).reduce((a, x) => a ^ x[2], 0x4d); }   // no such ID
+      else if (r < 0.22) m = m.slice(0, 4).concat([m[int(4)]], [m[4]]);   // a value twice
+      else if (r < 0.26) m.splice(1 + int(3), 0, [0xbf, pick([7, 60, 66, 113]), int(128)]);   // another control change between
+      else hereMsgs++;
+      open[src] = m;
+    }
+    const m = open[src].shift();                                 // (sources interleave, as two FM-1s' messages may)
+    events.push([src, m[1], m[2], now]);
+  }
+  events.push(["gone", now + 19.9], ["gone", now + 60]);
+  cases.push({ k: "here", events });
+}
+
 const mine = (c) => {
   switch (c.k) {
+    case "hereenc": return sn.encodeHere(...c.args);
+    case "here": {
+      const here = new sn.Here();
+      const lines = c.events.map((e) => (e[0] === "gone" ? here.gone(e[1]) : here.feed(e[0], e[1], e[2], e[3])));
+      return { lines, names: here.names(), flags: here.names().map((n) => here.seen.get(n)[1]) };
+    }
     case "encode": return sn.encode(...c.args);
     case "beat": return sn.encodeBeat(...c.args);
     case "next": return sn.encodeNext(...c.args);
@@ -132,7 +169,7 @@ const mine = (c) => {
 };
 const ref = JSON.parse(execFileSync("python3", [path.join(HERE, "ref.py")], { input: J(cases), maxBuffer: 1 << 28 }).toString("utf8"));
 const count = {};
-let bytes = 0, withBytes = 0, bent = 0, voiced = 0;
+let bytes = 0, withBytes = 0, bent = 0, voiced = 0, said = 0;
 cases.forEach((c, i) => {
   const got = JSON.parse(J(mine(c)));
   count[c.k] = (count[c.k] || 0) + 1;
@@ -142,12 +179,13 @@ cases.forEach((c, i) => {
     check(got.words === ref[i].words.replace(/(\d)\.0 bpm/, "$1 bpm"), `${c.what}: words "${got.words}" / "${ref[i].words}"`);
     delete got.words; delete ref[i].words;
   }
+  if (c.k === "here") said += ref[i].lines.flat().length;
   const b = c.k === "room" ? got.bytes : Array.isArray(got) && Array.isArray(got[0]) ? got : null;
   if (b) { withBytes++; bytes += 3 * b.length; }
   check(J(got) === J(ref[i]), `${c.k} ${c.what || ""} ${J(c).slice(0, 300)}\n   here:   ${J(got).slice(0, 400)}\n   python: ${J(ref[i]).slice(0, 400)}`);
 });
 console.log(`the same as the Python: ${cases.length} cases (${nPlugin} the plugin's; ${Object.entries(count).map(([k, n]) => n + " " + k).join(", ")}), ` +
-  `${withBytes} of them messages, ${bytes} bytes; ${bent} rooms with bent keys, ${voiced} with a voicing`);
+  `${withBytes} of them messages, ${bytes} bytes; ${bent} rooms with bent keys, ${voiced} with a voicing;\n   who is there: ${hereMsgs} whole messages begun among the spoiled ones, ${said} lines said alike`);
 
 // the list of ensembles: the house ensemble first, rehearsal rooms left out, twelve at most
 const rooms = [{ id: "newest", roomName: "Newest" }, { id: "rehearse-abc", roomName: "x" }, { id: "p", roomName: "Private Rehearsal" },
@@ -233,6 +271,31 @@ const ROOM = { ...cdia, roomName: "LA Laptop Orchestra", bpm: 96, chordInfo: { p
   br.tick(21.04);
   check(b.states[b.states.length - 1].scaleMask === sn.maskOf(sn.scaleFromId("octatonic_3")[0]) && a.states.length === n + 1, "an FM-1 unplugged: the other goes on");
   check(a.dropped === 0 && b.dropped === 0, "no message was dropped by a pretend FM-1");
+}
+{ // who is there
+  const fake = FakeMidi.make(["ENSEMBLE FM-1", "ENSEMBLE FM-1", "ENSEMBLE FM-1"]), [a, b, c] = fake.fm1s, told = [];
+  a.devId = 0x3b9c; b.devId = 0x0a01; b.flags = 3;                // c: older firmware, which says nothing
+  const br = new Bridge({ midi: fake.access, list: async () => [], onHere: (l) => told.push(...l) });
+  fake.access.onstatechange = () => br.listen();
+  br.follow("la-laptop-orchestra");
+  br.room(ROOM);
+  br.tick(0);
+  check(J(br.here.names()) === J(["FM1-0A01", "FM1-3B9C"]) && told.length === 2 && /^FM1-3B9C is there/.test(told[0]) && /PLAY running, arp on$/.test(told[1]),
+    "each FM-1 that answers a state is listed by its ID, with what it is doing: " + J(told));
+  check(c.states.length === 1, "an FM-1 that says nothing is still sent the state");
+  b.flags = 0;
+  for (let t = 0.02; t < 5.1; t += 0.02) br.tick(t);
+  check(told.length === 3 && told[2] === "FM1-0A01: playing by hand" && br.here.seen.get("FM1-0A01")[1] === 0, "a change in what it does is taken: " + J(told.slice(2)));
+  await a.say([0xbf, 61, 0]); await a.say([0xbf, 62, 1]); await a.say([0xbf, 63, 2]); await a.say([0xbf, 64, 0]); await a.say([0xbf, 65, 0]);
+  await a.say([0xbf, 61, 7]); await a.say([0xbf, 65, 0x4d ^ 7]);
+  check(br.here.names().length === 2, "a message with a wrong check, or cut short, lists no one");
+  fake.unplug(a);
+  for (let t = 5.1; t < 25.2; t += 0.02) br.tick(t);
+  check(J(br.here.names()) === J(["FM1-0A01"]) && told[told.length - 1] === "FM1-3B9C went quiet", "an FM-1 not heard for 20 seconds is dropped: " + J(told.slice(3)));
+  a.devId = null;
+  const d = fake.plug("ENSEMBLE FM-1"); d.devId = null; d.flags = 1;
+  br.tick(25.22);
+  check(br.here.names().includes("an FM-1 with no ID") && br.here.seen.get("an FM-1 with no ID")[1] === 0x41, "an FM-1 with no ID is listed as one");
 }
 { // bent keys, and a room without a scale
   const fake = FakeMidi.make(["ENSEMBLE FM-1"]), a = fake.fm1s[0];

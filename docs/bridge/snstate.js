@@ -15,6 +15,8 @@ export const CC_TUNE = 20, CC_SCALE_NAME = 44, CC_EXT_CHECK = 45;     // keys be
 export const CC_BEAT = 46, CC_BEAT_END = 51, BEAT_SALT = 0x2a;       // the host's beat: 46..50, its commit
 export const CC_NEXT = 52, CC_NEXT_END = 58, NEXT_SALT = 0x15;       // what comes next: 52..57, its commit
 export const CC_VOICE = 59, CC_VOICE_END = 60, VOICE_SALT = 0x33, VOICE_MAX = 10;   // the chord's voicing, its check
+export const CC_HERE = 61, CC_HERE_END = 65, HERE_SALT = 0x4d;       // from the FM-1: it is there (61..64), its commit
+export const HERE_PLAY = 1, HERE_ARP = 2, HERE_NO_ID = 0x40;
 export const PLAY_STOPPED = 0, PLAY_PLAYING = 1, PLAY_UNKNOWN = 2;
 export const TUNE_ZERO = 8192, TUNE_MAX = 8191;                      // a key's tuning in tenths of a cent, + 8192
 export const HALF_FLAT = "<", HALF_SHARP = ">";                      // the quarter-tone signs in ASCII
@@ -330,6 +332,54 @@ export function encodeList(names, current = null) {
   for (const m of out) check ^= m[2];
   out.push([STATUS, CC_LIST_END, check & 0x7f]);
   return out;
+}
+
+// What an FM-1 sends to say it is there (the tests make these; a host only reads them): its four hex digits as a
+// number, or null for an FM-1 with no ID.
+export function encodeHere(devId, flags = 0) {
+  if (devId === null || devId === undefined) { devId = 0; flags |= HERE_NO_ID; }
+  const vals = [(devId >> 14) & 3, (devId >> 7) & 0x7f, devId & 0x7f, flags & 0x7f];
+  let check = HERE_SALT;
+  for (const v of vals) check ^= v;
+  return vals.map((v, i) => [STATUS, CC_HERE + i, v]).concat([[STATUS, CC_HERE_END, check]]);
+}
+
+// The FM-1s that say they are there, from the control changes they send back (docs/PROTOCOL.md "Who is there").
+// feed() takes one control change with where it came from and the time in seconds; it and gone() return lines to
+// show: an FM-1 seen for the first time, one that changed what it does, one not heard for `quiet` seconds.
+export class Here {
+  constructor() { this.rx = new Map(); this.seen = new Map(); this.quiet = 20; }   // seen: name -> [heard, flags, source]
+  static doing(flags) {
+    return [[HERE_PLAY, "PLAY running"], [HERE_ARP, "arp on"]].filter(([bit]) => flags & bit).map(([, w]) => w).join(", ");
+  }
+  feed(source, cc, value, now) {
+    if (cc >= CC_HERE && cc < CC_HERE_END) {
+      if (!this.rx.has(source)) this.rx.set(source, new Map());
+      this.rx.get(source).set(cc - CC_HERE, value);
+      return [];
+    }
+    if (cc !== CC_HERE_END) return [];
+    const vals = this.rx.get(source) || new Map();
+    this.rx.delete(source);
+    let check = HERE_SALT;
+    for (let i = 0; i < 4; i++) check ^= vals.get(i) || 0;
+    if (vals.size !== 4 || check !== value || vals.get(0) > 3) return [];
+    const flags = vals.get(3);
+    const name = flags & HERE_NO_ID ? "an FM-1 with no ID"
+      : "FM1-" + ((vals.get(0) << 14) | (vals.get(1) << 7) | vals.get(2)).toString(16).toUpperCase().padStart(4, "0");
+    const was = this.seen.get(name);
+    this.seen.set(name, [now, flags, source]);
+    if (!was) return [`${name} is there (${source})${Here.doing(flags) ? ": " + Here.doing(flags) : ""}`];
+    if (was[1] !== flags) return [`${name}: ${Here.doing(flags) || "playing by hand"}`];
+    return [];
+  }
+  gone(now) {
+    const out = [];
+    for (const [name, [at]] of Array.from(this.seen))
+      if (now - at >= this.quiet) { this.seen.delete(name); out.push(name + " went quiet"); }
+    return out;
+  }
+  names() { return Array.from(this.seen.keys()).sort(); }
 }
 
 // ---- reading a room (tools/room_bridge.py) ---------------------------------------------------------------------

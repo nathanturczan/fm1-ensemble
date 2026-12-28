@@ -37,10 +37,11 @@
         let check = 0;
         for (let i = 102; i <= 109; i++) check ^= vals[i] || 0;
         for (const c of chord + room) check ^= c.charCodeAt(0);
-        if (Object.keys(vals).length === 8 && check === v)
+        if (Object.keys(vals).length === 8 && check === v) {
+          f.answer();
           f.states.push({ scaleMask: vals[102] | (vals[103] << 7), scaleRoot: vals[104], chordMask: vals[105] | (vals[106] << 7),
                           chordRoot: vals[107], bpm10: (vals[108] << 7) | vals[109], chord, room, tuning, scaleName, voicing });
-        else f.dropped++;
+        } else f.dropped++;
         vals = {}; chord = ""; room = ""; tuning = null; scaleName = ""; voicing = null; notes = [];
       }
       else if (cc >= 46 && cc <= 50) beat[cc] = v;
@@ -75,6 +76,15 @@
       f.take(d);
     } };
     f.inp = { id: id + "-in", name, state: "connected", type: "input", onmidimessage: null };
+    // "Who is there": a good state is answered with the FM-1's ID and what it is doing (the firmware answers at once
+    // to a new host and then every five seconds at most; this one answers every state). devId undefined: an FM-1
+    // with older firmware, which says nothing; null: one with no ID.
+    f.here = (devId, flags) => {
+      const noId = devId === null, id = noId ? 0 : devId, fl = (flags | (noId ? 0x40 : 0)) & 0x7f;
+      const vals = [(id >> 14) & 3, (id >> 7) & 0x7f, id & 0x7f, fl];
+      return vals.map((v, i) => [0xbf, 61 + i, v]).concat([[0xbf, 65, vals.reduce((a, b) => a ^ b, 0x4d)]]);
+    };
+    f.answer = () => { if (f.devId !== undefined) for (const m of f.here(f.devId, f.flags || 0)) f.say(m); };
     f.say = (bytes) => { if (f.inp.onmidimessage) return f.inp.onmidimessage({ data: Uint8Array.from(bytes) }); };
     return f;
   }
@@ -107,6 +117,7 @@
     const m = /fake=(\d)/.exec(location.hash);
     if (m) {
       const fake = make(Array.from({ length: +m[1] }, () => "ENSEMBLE FM-1"));
+      fake.fm1s.forEach((f, i) => { f.devId = [0x3b9c, 0x0a01, 0xffff][i]; f.flags = i === 1 ? 3 : 0; });
       g.__fake = fake;
       Object.defineProperty(navigator, "requestMIDIAccess", { configurable: true, value: async () => fake.access });
     }

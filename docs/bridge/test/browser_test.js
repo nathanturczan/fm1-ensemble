@@ -12,7 +12,7 @@ async (given) => {
   const get = async (rel) => (await page.context().request.get(SITE + rel)).body();
   const out = [], check = (ok, msg) => out.push(`${ok ? "ok  " : "FAIL"} ${msg}`);
   const fakeMidi = (await get("bridge/test/fake_midi.js")).toString("utf8");
-  const ROOMS = `window.__bridgeTest = { repeat: 1, rooms: (() => {
+  const ROOMS = `window.__bridgeTest = { repeat: 1, quiet: 3, rooms: (() => {
     const C = { scaleData: "c_diatonic", roomName: "LA Laptop Orchestra", bpm: 96, scaleInfo: { pitchClasses: [0,2,4,5,7,9,11], root: 0, name: "c_diatonic" },
                 chordInfo: { pitchClasses: [7,10,2,5], root: 7, name: "_m7-1" } };
     const docs = { "la-laptop-orchestra": C, "other": { scaleData: "octatonic_2", roomName: "Other \\u266d" }, "empty": { roomName: "Empty" } }, subs = {};
@@ -54,6 +54,19 @@ async (given) => {
     `the page shows what is sent: ${await text("f-scale")} | ${await text("f-chord")} | ${await text("f-bpm")} | ${await text("f-fm1")}`);
   check(/^Following LA Laptop Orchestra/.test(await text("status")) && !(await page.evaluate(() => document.getElementById("running").hidden)),
     "it says it is following, and to keep the page open");
+  // who is there: each pretend FM-1 answers a state with its ID and what it is doing
+  await until(() => /FM1-3B9C/.test(document.getElementById("f-here").textContent));
+  check(await text("f-here") === "FM1-0A01: PLAY running, arp on; FM1-3B9C: playing by hand", "each FM-1 is listed by its ID with what it is doing: " + await text("f-here"));
+  await page.evaluate(() => { window.__fake.fm1s[1].flags = 1; });
+  await until(() => /FM1-0A01: PLAY running;/.test(document.getElementById("f-here").textContent), null, 4000);
+  check(true, "a change in what it does shows at its next answer");
+  await page.evaluate(() => { const f = window.__fake.fm1s[1]; f.say([0xbf, 61, 1]); f.say([0xbf, 62, 2]); f.say([0xbf, 63, 3]); f.say([0xbf, 64, 0]); f.say([0xbf, 65, 0]); });
+  await page.waitForTimeout(300);
+  check(!/FM1-4103/.test(await text("f-here")), "a message whose check is wrong lists no one");
+  await page.evaluate(() => { window.__fake.fm1s[1].devId = undefined; });      // it stops answering
+  await until(() => document.getElementById("f-here").textContent === "FM1-3B9C: playing by hand", null, 8000);
+  check(true, "an FM-1 that stops answering is dropped after the silence (3 s in this test; 20 in use)");
+  await page.evaluate(() => { window.__fake.fm1s[1].devId = 0x0a01; window.__fake.fm1s[1].flags = 0; });
   await page.screenshot({ path: SHOTS + "/following.png", fullPage: true });
   await until(() => window.__fake.fm1s[0].states.length >= 3, null, 6000);
   check(true, "the state is repeated while nothing changes (every second in this test; five in use)");
@@ -126,6 +139,7 @@ async (given) => {
   n = (await fm(0)).raw;
   await page.waitForTimeout(1500);
   check((await fm(0)).raw === n && /^Stopped/.test(await text("status")), "Stop: nothing more is sent");
+  check(await text("f-here") === "no FM-1 has answered yet", "Stop: the list of who is there is cleared");
   check((await fm(0)).dropped === 0 && (await fm(1)).dropped === 0, "no pretend FM-1 dropped a message");
 
   // ---- the page as it is: the real rooms, read as a guest

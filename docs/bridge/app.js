@@ -47,6 +47,13 @@ function show(info) {
   ports();
 }
 
+// The FM-1s that have said they are there, each by its ID with what it is doing.
+function who() {
+  const seen = bridge ? Array.from(bridge.here.seen).sort((a, b) => (a[0] < b[0] ? -1 : 1)) : [];
+  fact("f-here", seen.length ? seen.map(([name, [, flags]]) => name + ": " + (sn.Here.doing(flags) || "playing by hand")).join("; ")
+    : "no FM-1 has answered yet", !seen.length);
+}
+
 function ports() {
   const names = bridge ? bridge.outs().map((o) => o.name) : [];
   fact("f-fm1", names.length ? names.join(", ") : "none found: plug one in and switch it on", !names.length);
@@ -109,8 +116,9 @@ async function start() {
       const midi = await navigator.requestMIDIAccess({ sysex: false });
       say("Joining as a guest ...");
       rooms = test ? test.rooms : await (await import("./rooms.js")).openRooms();
-      bridge = new Bridge({ midi, list: () => rooms.list(), onSent: show, repeat: (test && test.repeat) || 5,
+      bridge = new Bridge({ midi, list: () => rooms.list(), onSent: show, onHere: who, repeat: (test && test.repeat) || 5,
                             onChoose: (id) => { follow(id); } });
+      if (test && test.quiet) bridge.here.quiet = test.quiet;
       midi.onstatechange = () => { bridge.listen(); ports(); };
       window.__bridge = bridge;
     }
@@ -134,6 +142,7 @@ function stop() {
   if (unwatch) unwatch();
   if (ticker) ticker();
   unwatch = ticker = null; running = false; following = null;
+  if (bridge) { bridge.here.seen.clear(); who(); }
   if (lock) { lock.release().catch(() => {}); lock = null; }
   store.set("on", "");
   $("running").hidden = true; $("stop").hidden = true;

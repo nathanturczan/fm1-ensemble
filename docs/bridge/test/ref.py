@@ -39,6 +39,13 @@ def one(c):
     if k == "own":
         own = rb.OwnBeat(c["num"], c["den"])
         return [own.poll(c["bpm"], t) for t in c["times"]]
+    if k == "hereenc":
+        return lists(snstate.encode_here(*c["args"]))
+    if k == "here":                           # control changes from FM-1s, and looks at who went quiet
+        here, out = snstate.Here(), []
+        for e in c["events"]:
+            out.append(here.gone(e[1]) if e[0] == "gone" else here.feed(e[0], e[1], e[2], e[3]))
+        return {"lines": out, "names": here.names(), "flags": [here.seen[n][1] for n in here.names()]}
     if k == "room":
         st = rb.state_of(c["data"], NONE)
         nxt = rb.next_of(c["data"], NONE)
