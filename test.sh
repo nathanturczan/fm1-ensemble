@@ -28,6 +28,9 @@ app/build/host/ensemble_host app/tests/midi.txt app/build/host/midi
 # a vibrato and a glissando to play with: LFO held, PRESSURE, the run between two keys
 rm -rf app/build/host/play && mkdir -p app/build/host/play
 app/build/host/ensemble_host app/tests/play.txt app/build/host/play
+# the analogue-style engine's prototype (issue #36): not in the firmware's sound yet
+cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 -o app/build/host/test_an app/an.c app/tests/test_an.c -lm
+app/build/host/test_an
 # the effects, by themselves; then on FX's page (the chorus, the delay, the reverb, the sends), from a first start
 cc -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_fx app/fx.c app/tests/test_fx.c
 app/build/host/test_fx
