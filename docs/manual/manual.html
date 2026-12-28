@@ -12,7 +12,7 @@
   <h1><span>Scale Navigator</span> <span class="lilac">Ensemble</span></h1>
   <p class="cover-sub">Firmware for the M-VAVE FM-1</p>
   <p class="cover-what">Manual</p>
-  <p class="cover-foot">Describes the firmware of release v0.5.0, 27 December 2026.<br>
+  <p class="cover-foot">Describes the firmware of release v0.5.1, 28 December 2026.<br>
   github.com/nathanturczan/fm1-ensemble</p>
 </section>
 
@@ -52,7 +52,7 @@ and pages for shaping a sound. Beside your own playing it can run an accompanime
 works every note out from the harmony of the moment and so follows the ensemble wherever it goes.</p>
 <p>The FM-1 also plays without an ensemble. Until a host is heard it sits in C diatonic at 120 beats a minute, and
 everything in this manual works the same way.</p>
-<p class="note">This manual describes release v0.5.0 of the firmware.</p>
+<p class="note">This manual describes release v0.5.1 of the firmware.</p>
 </div>
 <figure><img src="../img/title.png" alt="The title screen"><figcaption>The title at switch-on. It stays for under
 two seconds, and anything you touch ends it.</figcaption></figure>
@@ -75,8 +75,11 @@ pattern. The eleventh black key has no label and no special job.</p>
 <section class="chapter" id="install">
 <h2><span class="n">3</span>Installing it</h2>
 <p>Installing replaces the firmware on the FM-1, and M-VAVE's own can be put back afterwards. You need a computer
-with Python 3 and git, and a USB-C cable that carries data. The installer is run from a terminal: on a Mac, the
-Terminal app.</p>
+and a USB-C cable that carries data.</p>
+<p>The short way is the install page, <span class="url">nathanturczan.github.io/fm1-ensemble/install</span>, opened
+in Chrome or Edge on a computer: plug the FM-1 in, switch it on, and follow the page. It names the FM-1 and the
+firmware before it writes anything, and asks twice.</p>
+<p>The other way is from a terminal (on a Mac, the Terminal app), with Python 3 and git:</p>
 <ol class="steps">
 <li>Fetch the project and what its tools need:
 <pre>git clone --recursive https://github.com/nathanturczan/fm1-ensemble

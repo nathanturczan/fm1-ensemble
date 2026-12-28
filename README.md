@@ -15,7 +15,8 @@ bass, chords, and drums that works every note out from the ensemble's harmony at
 **[The manual (PDF)](docs/Scale-Navigator-Ensemble-Manual.pdf)** has every screen, button, and knob. This page is
 the short version, and the notes for working on the firmware.
 
-The latest release is v0.5.0. Since v0.4.0 it adds effects (chorus, delay, reverb), a step sequencer, 128 places
+The latest release is v0.5.1: twelve notes at once shared between your playing and the accompaniment, an
+oscilloscope, the volume shown as you turn it, and DIM SCREEN. v0.5.0 before it added effects (chorus, delay, reverb), a step sequencer, 128 places
 for sounds with SAVE, DX7 banks received over MIDI, the whole DX7 voice on EDIT, vibrato and glissando, pitch bend
 and the wheel from MIDI in, the host's beat, bar, and transport (FOLLOW HOST), the bass leading into the next
 harmony, CHANGE ON, LISTEN TO, more arp patterns with gate and swing, transpose, and a colour depth setting.
@@ -36,8 +37,13 @@ The firmware follows the words printed on the FM-1 wherever it can.
 
 ## Install it on your FM-1
 
-You need a computer with Python 3 and git, and a USB-C cable. Installing replaces the FM-1's firmware; M-VAVE's own
-can be put back the same way (the manual's chapter 3, and `docs/RESEARCH.md` for the recovery paths).
+Installing replaces the FM-1's firmware; M-VAVE's own can be put back the same way (the manual's chapter 3, and
+`docs/RESEARCH.md` for the recovery paths).
+
+**In a browser:** open the [install page](https://nathanturczan.github.io/fm1-ensemble/install/) in Chrome or Edge
+on a computer, plug the FM-1 in with a USB-C cable, switch it on, and follow the page. Nothing else is needed.
+
+**From a terminal:** you need Python 3 and git.
 
     git clone --recursive https://github.com/nathanturczan/fm1-ensemble
     cd fm1-ensemble
