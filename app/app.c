@@ -768,6 +768,14 @@ static uint32_t bank_pick_at;
 static uint32_t sx_refused;              /* (the tests) */
 static void app_say_fwd(const char *a, const char *b);
 
+#if FM1B_WIFI_OWN
+/* The measuring build's Wi-Fi (./build.sh --wifi, issue #53): nothing here uses the network yet. The platform answers
+ * base/tools/fm1_remote.py's wifi on, off, scan, status, and join; its record of networks is this, in RAM. */
+static uint8_t wifi_rec[PLAT_WIFI_STORE_SIZE];
+uint8_t *app_wifi_store(void) { return wifi_rec; }
+void app_wifi_store_dirty(void) {}
+#endif
+
 static void sx_byte(uint8_t b, uint8_t src)   /* a byte of a frame from one input; another's meanwhile is left out */
 {
     if (b == 0xF0u) {
@@ -5965,6 +5973,17 @@ void app_frame(void)
             int_text((int32_t)ovl_sheds, s);
             text_cat(t, s);
         }
+#if FM1B_WIFI_OWN
+        text_cat(t, " WIFI ");           /* the measuring build: the Wi-Fi manager's step (plat.h WIFI_STEP_*: 0 off,
+                                          * 2 idle, 3 scanning, 8 joined), and the signal once joined */
+        int_text((int32_t)plat_wifi_step(), s);
+        text_cat(t, s);
+        if (plat_wifi_addr()) {
+            text_cat(t, " RSSI ");
+            int_text((int32_t)plat_wifi_rssi(), s);
+            text_cat(t, s);
+        }
+#endif
         ann_say(t, 0, ANN_NOW);
     }
     ann_tick(now);
