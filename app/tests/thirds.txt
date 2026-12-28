@@ -1,0 +1,192 @@
+# THIRDS with the source at CHORD (issue #54): the keys stack thirds through the SCALE from the CHORD's root: root,
+# third, fifth, seventh, ninth, eleventh, thirteenth, and on the eighth key the root two octaves up, as
+# strudel-scalenav's ens.chord.thirds table has it. Middle C is key 7. From a first start of its own.
+wait 700
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 02
+wait 60
+expect rxbad 0
+turn K1 1
+turn K2 5
+wait 30
+expect source 1
+expect fix 5
+# C diatonic, the chord D F A: D4 F4 A4 C5 E5 G5 B5 D6, and under middle C the thirteenth below: B3
+key 7 down
+wait 50
+expect note 62
+key 7 up
+wait 50
+key 8 down
+wait 50
+expect note 65
+key 8 up
+wait 50
+key 9 down
+wait 50
+expect note 69
+key 9 up
+wait 50
+key 10 down
+wait 50
+expect note 72
+key 10 up
+wait 50
+key 11 down
+wait 50
+expect note 76
+key 11 up
+wait 50
+key 12 down
+wait 50
+expect note 79
+key 12 up
+wait 50
+key 13 down
+wait 50
+expect note 83
+key 13 up
+wait 50
+key 14 down
+wait 50
+expect note 86
+key 14 up
+wait 50
+key 6 down
+wait 50
+expect note 59
+key 6 up
+wait 50
+# G diatonic, the chord G B D: the root is the G under middle C (within a tritone of it), and the stack goes up from there
+midi BF 66 55
+midi BF 67 15
+midi BF 68 07
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 55
+wait 60
+key 7 down
+wait 50
+expect note 55
+key 7 up
+wait 50
+key 8 down
+wait 50
+expect note 59
+key 8 up
+wait 50
+key 9 down
+wait 50
+expect note 62
+key 9 up
+wait 50
+key 10 down
+wait 50
+expect note 66
+key 10 up
+wait 50
+key 11 down
+wait 50
+expect note 69
+key 11 up
+wait 50
+key 12 down
+wait 50
+expect note 72
+key 12 up
+wait 50
+key 13 down
+wait 50
+expect note 76
+key 13 up
+wait 50
+key 14 down
+wait 50
+expect note 79
+key 14 up
+wait 50
+# the octatonic scale has eight notes: eight thirds are two octaves, so the fifth key is the root an octave up
+midi BF 66 5B
+midi BF 67 0D
+midi BF 68 00
+midi BF 69 49
+midi BF 6A 04
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 1B
+wait 60
+key 7 down
+wait 50
+expect note 60
+key 7 up
+wait 50
+key 8 down
+wait 50
+expect note 63
+key 8 up
+wait 50
+key 9 down
+wait 50
+expect note 66
+key 9 up
+wait 50
+key 10 down
+wait 50
+expect note 69
+key 10 up
+wait 50
+key 11 down
+wait 50
+expect note 72
+key 11 up
+wait 50
+# the source at SCALE: from the scale's root (ens.scale.thirds)
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 02
+wait 60
+turn K1 -1
+wait 30
+expect source 0
+key 7 down
+wait 50
+expect note 60
+key 7 up
+wait 50
+key 8 down
+wait 50
+expect note 64
+key 8 up
+wait 50
+key 9 down
+wait 50
+expect note 67
+key 9 up
+wait 50
+key 10 down
+wait 50
+expect note 71
+key 10 up
+wait 50
+key 11 down
+wait 50
+expect note 74
+key 11 up
+wait 50

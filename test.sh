@@ -56,6 +56,9 @@ app/build/host/ensemble_host app/tests/arpown.txt app/build/host/arpown
 rm -rf app/build/host/here && mkdir -p app/build/host/here
 app/build/host/ensemble_host app/tests/here.txt app/build/host/here
 grep -q "BF 41 26" app/build/host/here/midi_out.txt   # (its commit, as tools/test_bridge.py has it)
+# THIRDS from the chord's root, through the scale
+rm -rf app/build/host/thirds && mkdir -p app/build/host/thirds
+app/build/host/ensemble_host app/tests/thirds.txt app/build/host/thirds
 # the chord's voicing from the host, and the VOICING key mode
 rm -rf app/build/host/voicing && mkdir -p app/build/host/voicing
 app/build/host/ensemble_host app/tests/voicing.txt app/build/host/voicing
