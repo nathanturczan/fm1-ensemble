@@ -89,6 +89,11 @@ rm -rf app/build/host/home && mkdir -p app/build/host/home
 app/build/host/ensemble_host app/tests/home.txt app/build/host/home
 # the bridge's side of the beat and of what comes next: the messages, a DAW's MIDI clock, the room's next fields
 python3 tools/test_bridge.py
+# the review of 240fabe: its findings' cases, each from a first start of its own
+for t in held_patterns held_arprec latch_arprec odd_style bar_style voicing_late sysex_cut reset_new block_change; do
+    rm -rf app/build/host/$t && mkdir -p app/build/host/$t
+    app/build/host/ensemble_host app/tests/$t.txt app/build/host/$t
+done
 # the device check's logic against its model of the panel (tools/device_check.py)
 python3 tools/test_device_check.py > app/build/host/device_check.log 2>&1 || { grep '^FAIL' app/build/host/device_check.log; exit 1; }
 tail -1 app/build/host/device_check.log

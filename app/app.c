@@ -157,7 +157,9 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
 {
     uint32_t i, sum = 0;
     if (cc == HS_CC_VOICE) {
-        if (vc_rx_n < VC_MAX)
+        if (vc_rx_state)                 /* a note after the check: it was not checked, so none of it is taken */
+            vc_rx_state = 2;
+        else if (vc_rx_n < VC_MAX)
             vc_rx[vc_rx_n++] = (uint8_t)(v & 0x7Fu);
         else
             vc_rx_state = 2;
@@ -968,6 +970,10 @@ static int sounds_made(uint32_t lo, uint32_t hi)   /* places lo .. hi - 1 as mad
 static uint8_t sx_buf[SX_BANK] PLAT_POOL;
 static volatile uint32_t sx_n;
 static volatile uint8_t sx_on, sx_ready, sx_src, sx_long;
+static volatile uint32_t sx_at;          /* plat_ms() at the frame's last byte */
+#define SX_STALE_MS 500u                 /* a frame with nothing more for this long was cut short: another input's
+                                          * F0 takes over (a cable pulled in the middle of a dump at the jack would
+                                          * else shut out USB and Bluetooth for good) */
 static uint8_t bank_ask;                 /* a bank is in sx_buf, waiting to be told its place (the screen asks) */
 static uint8_t bank_to = 1;              /* .. the bank under the cursor, 0..3 (A..D): B until another is chosen */
 static uint8_t bank_pick;                /* tools/dx7_bank.py --bank: the next bank goes to bank_pick - 1, unasked */
@@ -986,12 +992,13 @@ void app_wifi_store_dirty(void) {}
 static void sx_byte(uint8_t b, uint8_t src)   /* a byte of a frame from one input; another's meanwhile is left out */
 {
     if (b == 0xF0u) {
-        if (sx_on && sx_src != src)
+        if (sx_on && sx_src != src && plat_ms() - sx_at < SX_STALE_MS)
             return;
         sx_on = (uint8_t)!sx_ready;
         if (sx_on) {
             sx_n = 0;
             sx_src = src;
+            sx_at = plat_ms();
         }
     } else if (!sx_on || sx_src != src) {
         return;
@@ -1004,6 +1011,7 @@ static void sx_byte(uint8_t b, uint8_t src)   /* a byte of a frame from one inpu
         sx_on = 0;
     } else if (sx_n < SX_BANK) {
         sx_buf[sx_n++] = b;
+        sx_at = plat_ms();
     } else {
         sx_on = 0;
         if (sx_buf[0] == 0x43u && !(sx_buf[1] & 0x70u))
@@ -1253,6 +1261,71 @@ static volatile uint8_t fx_cc_in[3];
 static uint32_t act_hs_seq, act_map_seq;
 static volatile uint32_t act_in_seq;     /* notes from MIDI in started or ended: the screen's arrows */
 
+/* The player's notes on their way out over MIDI (the review of 240fabe, finding 11). The platform's out queues hold
+ * 64 messages and drop what does not fit; six BLOCK keys moved by a change of harmony are seventy-two at once. So
+ * a note's message goes out only while the queue it is for has room to spare, and no more than MO_BLOCK in a block
+ * of audio; the rest wait here in order and follow in the next blocks (5.8 ms each), the note-offs having been made
+ * first (in_remap). A queue with no room reads the same as one nobody listens on (plat_midi_out_room): it is taken
+ * for full while room was seen lately, and after MO_STALL blocks with none what waits is handed over as it is, as
+ * before, and messages go straight through until room shows again. */
+#define MO_N 512u
+#define MO_BLOCK 24u
+#define MO_KEEP 8u                       /* room left for everything else that is sent */
+#define MO_STALL 50u
+static uint32_t mo_pkt[MO_N] PLAT_POOL;
+static uint8_t mo_to[MO_N] PLAT_POOL;
+static uint32_t mo_w, mo_r, mo_stall, mo_in_block;
+static uint8_t mo_live;                  /* room was seen lately: someone listens */
+static uint32_t mo_burst, mo_late;       /* (the tests) the most sent in one block, and messages that waited */
+
+static void note_out(uint32_t pkt, uint32_t to)   /* audio interrupt */
+{
+    if (!to)
+        return;
+    if (mo_w == mo_r) {
+        const uint32_t room = plat_midi_out_room(to);
+        if (room)
+            mo_live = 1;
+        if ((room > MO_KEEP && mo_in_block < MO_BLOCK) || (!room && !mo_live)) {
+            plat_midi_send(pkt, to);
+            mo_burst = ++mo_in_block > mo_burst ? mo_in_block : mo_burst;
+            return;
+        }
+    }
+    if (mo_w - mo_r >= MO_N) {           /* (more waiting than can be: a note-off is never the one left out) */
+        if ((pkt & 15u) == 8u)
+            plat_midi_send(pkt, to);
+        return;
+    }
+    mo_pkt[mo_w % MO_N] = pkt;
+    mo_to[mo_w % MO_N] = (uint8_t)to;
+    mo_w++;
+    mo_late++;
+}
+
+static void note_out_run(void)           /* a block of audio begins: what waited goes on */
+{
+    mo_in_block = 0;
+    while (mo_w != mo_r) {
+        const uint32_t to = mo_to[mo_r % MO_N], room = plat_midi_out_room(to);
+        if (room) {
+            mo_live = 1;
+            mo_stall = 0;
+        } else if (++mo_stall >= MO_STALL) {   /* nobody listens (or a link that takes nothing): let go of it all */
+            for (; mo_w != mo_r; mo_r++)
+                plat_midi_send(mo_pkt[mo_r % MO_N], mo_to[mo_r % MO_N]);
+            mo_live = 0;
+            mo_stall = 0;
+            return;
+        }
+        if (room <= MO_KEEP || mo_in_block >= MO_BLOCK)
+            return;
+        plat_midi_send(mo_pkt[mo_r % MO_N], to);
+        mo_r++;
+        mo_burst = ++mo_in_block > mo_burst ? mo_in_block : mo_burst;
+    }
+}
+
 static uint32_t blk_struck;              /* (the tests) notes struck beside a key's own, in BLOCK */
 static int act_shared(int32_t snd, const act_t *but)
 {
@@ -1276,7 +1349,7 @@ static void sound_on(act_t *a)
     a->snd = (int16_t)(n < 0 || n > 127 ? -1 : n);
     if (a->snd >= 0) {
         voice_on(a->snd, a->vel);
-        plat_midi_send(0x09u | (0x90u | ch_out()) << 8 | (uint32_t)a->snd << 16 | (uint32_t)a->vel << 24, a->to);
+        note_out(0x09u | (0x90u | ch_out()) << 8 | (uint32_t)a->snd << 16 | (uint32_t)a->vel << 24, a->to);
     }
     for (x = 0; x < BLK_MAX - 1u; x++) { /* BLOCK: the rest of the chord, struck with it */
         n = a->xm[x] < 0 ? -1 : a->xm[x] + tr_now;
@@ -1284,7 +1357,7 @@ static void sound_on(act_t *a)
         if (a->xs[x] < 0)
             continue;
         voice_on(a->xs[x], a->vel);
-        plat_midi_send(0x09u | (0x90u | ch_out()) << 8 | (uint32_t)a->xs[x] << 16 | (uint32_t)a->vel << 24, a->to);
+        note_out(0x09u | (0x90u | ch_out()) << 8 | (uint32_t)a->xs[x] << 16 | (uint32_t)a->vel << 24, a->to);
         blk_struck++;
     }
 }
@@ -1305,7 +1378,7 @@ static void sound_off(act_t *a)          /* unless another held note sounds the 
     a->snd = -1;
     if (n >= 0 && !act_shared(n, a)) {
         voice_off(n);
-        plat_midi_send(0x08u | (0x80u | ch_out()) << 8 | (uint32_t)n << 16, a->to);
+        note_out(0x08u | (0x80u | ch_out()) << 8 | (uint32_t)n << 16, a->to);
     }
     for (x = 0; x < BLK_MAX - 1u; x++) {
         n = a->xs[x];
@@ -1313,7 +1386,7 @@ static void sound_off(act_t *a)          /* unless another held note sounds the 
         if (n < 0 || act_shared(n, a))
             continue;
         voice_off(n);
-        plat_midi_send(0x08u | (0x80u | ch_out()) << 8 | (uint32_t)n << 16, a->to);
+        note_out(0x08u | (0x80u | ch_out()) << 8 | (uint32_t)n << 16, a->to);
     }
 }
 
@@ -1341,7 +1414,7 @@ static void gl_quiet(void)               /* the run's note sounding ends */
     if (gl.cur >= 0) {
         if (!act_shared(gl.cur, 0)) {
             voice_off(gl.cur);
-            plat_midi_send(0x08u | (0x80u | ch_out()) << 8 | (uint32_t)gl.cur << 16, gl.a ? gl.a->to : 0u);
+            note_out(0x08u | (0x80u | ch_out()) << 8 | (uint32_t)gl.cur << 16, gl.a ? gl.a->to : 0u);
         }
         gl.cur = -1;
     }
@@ -1411,7 +1484,7 @@ static void gl_run(uint32_t n)           /* with the render, n frames on */
         int32_t note = gl.note[gl.i++];
         if (!act_shared(note, 0)) {      /* (a note already held is not struck over) */
             voice_on(note, gl.vel);
-            plat_midi_send(0x09u | (0x90u | ch_out()) << 8 | (uint32_t)note << 16 | (uint32_t)gl.vel << 24, gl.a->to);
+            note_out(0x09u | (0x90u | ch_out()) << 8 | (uint32_t)note << 16 | (uint32_t)gl.vel << 24, gl.a->to);
             gl.cur = (int16_t)note;
             gl_struck++;
         }
@@ -1460,9 +1533,9 @@ static void in_on(int32_t orig, uint32_t vel, uint32_t to, uint32_t src)
 
 static void in_remap(void)               /* the harmony or the mapping changed: held notes move (Interrupt) */
 {
-    uint32_t i, x;
-    for (i = 0; i < NACT; i++) {
-        act_t was;
+    uint32_t i, x, moved = 0;
+    for (i = 0; i < NACT; i++) {         /* first every note that moves ends .. */
+        act_t was, now;
         int same;
         if (act[i].orig < 0)
             continue;
@@ -1477,16 +1550,17 @@ static void in_remap(void)               /* the harmony or the mapping changed: 
 #undef SND_OF
         if (same)
             continue;                    /* (the same notes still: nothing to move) */
-        {
-            act_t now = act[i];
-            act[i] = was;
-            sound_off(&act[i]);
-            now.snd = -1;
-            memset(now.xs, 0xFF, sizeof now.xs);
-            act[i] = now;
-        }
-        sound_on(&act[i]);
+        now = act[i];
+        act[i] = was;
+        sound_off(&act[i]);
+        now.snd = -1;
+        memset(now.xs, 0xFF, sizeof now.xs);
+        act[i] = now;
+        moved |= 1u << i;
     }
+    for (i = 0; i < NACT; i++)           /* .. then they begin where they are now: over MIDI the note-offs lead */
+        if (moved >> i & 1u)
+            sound_on(&act[i]);
 }
 
 #define EVQ 32u
@@ -1656,7 +1730,7 @@ static void arp_stop(void)
     if (arp_note >= 0) {
         if (!act_shared(arp_note, 0))
             voice_off(arp_note);
-        plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)arp_note << 16, TO_USB | TO_BLE);
+        note_out(0x08u | 0x80u << 8 | (uint32_t)arp_note << 16, TO_USB | TO_BLE);
         arp_note = -1;
     }
 }
@@ -1714,7 +1788,7 @@ static void arp_strike(uint32_t step_fr)
         return;
     }
     voice_on(arp_note, 100);
-    plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)arp_note << 16 | 100u << 24, TO_USB | TO_BLE);
+    note_out(0x09u | 0x90u << 8 | (uint32_t)arp_note << 16 | 100u << 24, TO_USB | TO_BLE);
     arp_gate_fr = set.arp_gate >= 100u ? 0u : step_fr * set.arp_gate / 100u;
     arp_off_in = arp_gate_fr;
 }
@@ -2286,14 +2360,20 @@ static uint32_t bar_ticks(void)          /* .. and in the clock's ticks: its tru
                                            : CLK_PPQ * acc.style->steps / acc.style->steps_per_beat;
 }
 
+static void meter_bars(void)             /* the bar in effect, given to the engine in the style's steps */
+{
+    const uint32_t in = meter_now ? PT_LAYERS[mtgt_now] : 0u;   /* (each layer set once: it keeps its place) */
+    acc_set_bar(&acc, ACC_L_ALL & ~in, 0);
+    if (in)
+        acc_set_bar(&acc, in, (uint32_t)meter_now * acc.style->steps_per_beat / 2u);
+}
+
 static void meter_take(void)             /* audio interrupt: what was asked for is in effect from here (a bar line) */
 {
     uint32_t tgt;
     meter_now = (uint8_t)meter_eff(&tgt);
     mtgt_now = (uint8_t)tgt;
-    acc_set_bar(&acc, ACC_L_ALL, 0);
-    if (meter_now)
-        acc_set_bar(&acc, PT_LAYERS[mtgt_now], (uint32_t)meter_now * acc.style->steps_per_beat / 2u);
+    meter_bars();
 }
 
 static void acc_harmony(void)            /* audio interrupt: the ensemble's harmony as the engine takes it */
@@ -2554,6 +2634,10 @@ static void style_switch(void)           /* audio interrupt, on a beat, before i
 {
     uint32_t style = acc_style_want % ACC_NSTYLES, from = acc.style->steps_per_beat;
     acc_change_style(&acc, &ACC_STYLES[style]);
+    if (meter_now)                       /* a bar of the player's or the host's: the same bar on the new style's grid
+                                          * (the engine carries over only what divides evenly; a half beat at the
+                                          * end of a bar need not, between a style in fours and one in threes) */
+        meter_bars();
     acc_style_now = (uint8_t)style;
     acc.chroma = acc_chroma_want ? (uint8_t)((acc_chroma_want - 1u) % 3u) : acc.style->chroma;
     if (hs_bent)
@@ -2772,6 +2856,7 @@ static void midi_in(void)                /* audio interrupt */
 {
     uint32_t pkt;
     int port;
+    note_out_run();
     while (ev_r != ev_w) {
         uint32_t e = ev_q[ev_r % EVQ];
         ev_r++;
@@ -3223,6 +3308,7 @@ static void settings_defaults(void)
     memset(&set.dp, 0, sizeof set.dp);
     memset(&set.dq, 0, sizeof set.dq);
     memset(set.arp_own, 0, sizeof set.arp_own);
+    set.arp_src = 0;
     set.transpose = 0;
     set.mono = 0;
     set.glide = 0;
@@ -3685,6 +3771,17 @@ static void par_text(const par_t *p, char *t)   /* its value as shown: signed wh
     if ((p->lo - p->bias) < 0 && v > 0)
         text_cat(t, "+");
     int_text(v, t + (t[0] != 0));
+}
+
+static void text_ncat(char *d, uint32_t cap, const char *s)   /* .. into d[cap], cut where it is full */
+{
+    uint32_t n = 0;
+    while (n < cap && d[n])
+        n++;
+    while (*s && n + 1u < cap)
+        d[n++] = *s++;
+    if (n < cap)
+        d[n] = 0;
 }
 
 static void text_cat(char *d, const char *s)
@@ -4462,6 +4559,20 @@ static void rooms_open(void)             /* the list of ensembles, asked of the 
     plat_midi_send(0x0Bu | HS_STATUS << 8 | HS_CC_PICK << 16, TO_USB | TO_BLE);
 }
 
+/* The keys' notes end, the keys staying down as far as the panel knows: before the keys become something else
+ * while they may be held (a pattern's steps, the places of the arp's own pattern), so that a key held across the
+ * change is neither left sounding nor taken for a new press. */
+static void keys_quiet(void)
+{
+    uint32_t k;
+    for (k = 0; k < NKEYS; k++)
+        if (ui.key_orig[k] >= 0) {
+            if (!arp_on || set.arp_src)
+                ev_push(ui.key_orig[k], 0);
+            ui.key_orig[k] = -1;
+        }
+}
+
 static void page_open(uint32_t pg)
 {
     if (pg == PG_ROOMS) {
@@ -4470,6 +4581,8 @@ static void page_open(uint32_t pg)
     }
     if (pg == PG_DRUMS)
         keys_release();                  /* the keys play the drums there */
+    if (pg == PG_DPAT)
+        keys_quiet();                    /* .. and are a pattern's steps there */
     if (pg == PG_STYLES)
         ui.pick = set.acc_style;
     if (pg == PG_DESIGN)
@@ -4605,6 +4718,12 @@ static void reset_everything(void)
     ui.arp_keys = ui.arp_keys_set = 0;
     arp_on = 0;
     ui.arp_latch = 0;
+    ui.arp_rec = 0;                      /* (what was being entered ends: the arp's pattern, the sequencer's steps) */
+    ui.arp_src_set = 0xFFu;
+    ui.sq_rec = ui.sq_rec_dn = 0;
+    ui.sq_cur = 0;
+    ui.dprow = ui.dpdeg = 0;
+    ui.fact_arm = 0;
     acc_want = 0;
     ui.bottom_key = -1;
     settings_defaults();
@@ -4955,7 +5074,10 @@ static void input(void)
     }
     {
         uint32_t ak = acc_want ? keys & ~((1u << ACC_KEYS) - 1u) : keys, was = acc_want ? ui.keys & ~((1u << ACC_KEYS) - 1u) : ui.keys;
-        if (!ui.arp_latch)
+        if (ui.arp_rec)                      /* the arp's own pattern is entered: its keys are places, and the
+                                              * notes it has, latched or held, stay as they are */
+            ;
+        else if (!ui.arp_latch)
             ui.arp_keys = ak;
         else if (ak & ~was)                  /* latched: a key with none held starts a new set, more keys join it */
             ui.arp_keys = (was ? ui.arp_keys : 0u) | (ak & ~was);
@@ -5065,6 +5187,7 @@ static void input(void)
                 arp_own_end();
             } else {
                 ui.arp_used = 1;
+                keys_quiet();            /* (the keys are places from here on, and none sounds) */
                 ui.arp_rec = 1;
                 memset(set.arp_own, 0, sizeof set.arp_own);
                 set.arp_mode = ARP_OWN;
@@ -6734,17 +6857,22 @@ void app_frame(void)
     }
     if (ann_on() && ann_where()) {           /* a screen reader asks: the whole screen (a page, and what its cursor is
                                               * on, before the harmony) */
+        /* The line is put together with bounded appends, so it cannot run past t whatever is on. Its longest, with
+         * every part there at its widest: 321 characters in the plain build, 344 in the analogue one, 338 in the
+         * Wi-Fi one (the sequencer's page, a bar, the arp latched, the sequencer alone, a tempo's note, three effects,
+         * a limit, voices shed). What is said is cut at ANN_MAX (240) by the announcer, at a word. */
         char t[400], s[56];
+#define WCAT(x) text_ncat(t, sizeof t, x)
         t[0] = 0;
-        text_cat(t, APP_NAME);
+        WCAT(APP_NAME);
         if (ui.title)
-            text_cat(t, ". TITLE");
+            WCAT(". TITLE");
         if (ui.page) {
             static const char *const PAGE[] = {"", "ENSEMBLES", "ENVELOPE", "LFO", "EDIT", "ACCOMPANIMENT", "HOME", "SOUNDS",
                                                "DRUMS", "SETTINGS", "FILTER", "SOUND DESIGN", "SEQUENCER", "BANK RECEIVED",
                                                "OSCILLOSCOPE", "PATTERNS"};
-            text_cat(t, ". PAGE ");
-            text_cat(t, ui.page == PG_FILTER && ui.frow >= 2u ? "EFFECTS" : PAGE[ui.page]);
+            WCAT(". PAGE ");
+            WCAT(ui.page == PG_FILTER && ui.frow >= 2u ? "EFFECTS" : PAGE[ui.page]);
             s[0] = 0;
             if (ui.page == PG_MENU)
                 text_cat(s, MENU[ui.menu].name);
@@ -6804,94 +6932,95 @@ void app_frame(void)
             } else if (ui.page == PG_STYLES)
                 text_cat(s, ACC_STYLES[set.acc_style].name);
             if (s[0]) {
-                text_cat(t, ": ");
-                text_cat(t, s);
+                WCAT(": ");
+                WCAT(s);
             }
         }
-        text_cat(t, ". SCALE ");
+        WCAT(". SCALE ");
         scale_text(s);
-        text_cat(t, s);
-        text_cat(t, ". CHORD ");
+        WCAT(s);
+        WCAT(". CHORD ");
         chord_text(s);
-        text_cat(t, s);
-        text_cat(t, ". ");
-        text_cat(t, SRC_NAME[set.source]);
-        text_cat(t, " ");
-        text_cat(t, FIX_NAME[set.fix]);
-        text_cat(t, !hs_alive ? ". SOLO" : ui.lost ? ". LOST" : hs_from & TO_USB ? ". VIA USB" : hs_from & TO_BLE ? ". VIA BLE" : ". VIA TRS");
+        WCAT(s);
+        WCAT(". ");
+        WCAT(SRC_NAME[set.source]);
+        WCAT(" ");
+        WCAT(FIX_NAME[set.fix]);
+        WCAT(!hs_alive ? ". SOLO" : ui.lost ? ". LOST" : hs_from & TO_USB ? ". VIA USB" : hs_from & TO_BLE ? ". VIA BLE" : ". VIA TRS");
         if (acc_want) {
-            text_cat(t, ". PLAY ");
-            text_cat(t, ACC_STYLES[set.acc_style].name);
+            WCAT(". PLAY ");
+            WCAT(ACC_STYLES[set.acc_style].name);
         }
         if (set.acc_meter) {             /* a bar of another length than the style's own */
-            text_cat(t, ". BAR ");
+            WCAT(". BAR ");
             meter_text(s);
-            text_cat(t, s);
+            WCAT(s);
         }
         if (arp_on) {                    /* the arp, and the notes it plays */
-            text_cat(t, ui.arp_latch ? ". ARP LATCH " : ". ARP ON ");
-            text_cat(t, ARPS_NAME[set.arp_src % ARPS_N]);
+            WCAT(ui.arp_latch ? ". ARP LATCH " : ". ARP ON ");
+            WCAT(ARPS_NAME[set.arp_src % ARPS_N]);
         }
         if (set.sq.mode != SQ_OFF) {     /* the sequencer's pattern goes with PLAY (or alone) */
-            text_cat(t, set.sq.mode == SQ_ALONE ? ". SEQ ALONE PATTERN " : ". SEQ PATTERN ");
+            WCAT(set.sq.mode == SQ_ALONE ? ". SEQ ALONE PATTERN " : ". SEQ PATTERN ");
             int_text((int32_t)set.sq.pat + 1, s);
-            text_cat(t, s);
+            WCAT(s);
         }
         tempo_note(s, 0);
         if (s[0]) {                      /* the tempo is given when it is played as something else */
             char v[12];
-            text_cat(t, ". BPM ");
+            WCAT(". BPM ");
             bpm_text(v);
-            text_cat(t, v);
-            text_cat(t, " ");
-            text_cat(t, s);
+            WCAT(v);
+            WCAT(" ");
+            WCAT(s);
         }
         if (fx_on()) {                   /* the effects that are on */
-            text_cat(t, ". FX");
+            WCAT(". FX");
             if (fx_on() & 1u)
-                text_cat(t, " CHORUS");
+                WCAT(" CHORUS");
             if (fx_on() & 2u)
-                text_cat(t, " DELAY");
+                WCAT(" DELAY");
             if (fx_on() & 4u)
-                text_cat(t, " REVERB");
+                WCAT(" REVERB");
         }
-        text_cat(t, ". CPU ");           /* the audio's load, % of its budget, and the voices sounding */
+        WCAT(". CPU ");           /* the audio's load, % of its budget, and the voices sounding */
         int_text((int32_t)plat_cpu_pct(), s);
-        text_cat(t, s);
-        text_cat(t, " PEAK ");           /* .. the highest since this was last asked */
+        WCAT(s);
+        WCAT(" PEAK ");           /* .. the highest since this was last asked */
         int_text((int32_t)cpu_peak, s);
         cpu_peak = 0;
-        text_cat(t, s);
-        text_cat(t, " VOICES ");
+        WCAT(s);
+        WCAT(" VOICES ");
         int_text((int32_t)sa_synth_voices(), s);
-        text_cat(t, s);
+        WCAT(s);
 #if EN_ANALOG
-        text_cat(t, " ANALOGUE ");       /* the measuring build: its voices, and what each is made of */
+        WCAT(" ANALOGUE ");       /* the measuring build: its voices, and what each is made of */
         int_text((int32_t)an_voices(), s);
-        text_cat(t, s);
-        text_cat(t, set.sound & 1u ? " OF 2 WAVES" : " OF 4 WAVES");
+        WCAT(s);
+        WCAT(set.sound & 1u ? " OF 2 WAVES" : " OF 4 WAVES");
 #endif
         if (ovl_lim < SA_TOTAL) {        /* the engine's limit, while the load has it down */
-            text_cat(t, " OF ");
+            WCAT(" OF ");
             int_text((int32_t)ovl_lim, s);
-            text_cat(t, s);
+            WCAT(s);
         }
         if (ovl_sheds) {                 /* voices given up for time since the start, and blocks that were late */
-            text_cat(t, " SHED ");
+            WCAT(" SHED ");
             int_text((int32_t)ovl_sheds, s);
-            text_cat(t, s);
+            WCAT(s);
         }
 #if FM1B_WIFI_OWN
-        text_cat(t, " WIFI ");           /* the measuring build: the Wi-Fi manager's step (plat.h WIFI_STEP_*: 0 off,
+        WCAT(" WIFI ");           /* the measuring build: the Wi-Fi manager's step (plat.h WIFI_STEP_*: 0 off,
                                           * 2 idle, 3 scanning, 8 joined), and the signal once joined */
         int_text((int32_t)plat_wifi_step(), s);
-        text_cat(t, s);
+        WCAT(s);
         if (plat_wifi_addr()) {
-            text_cat(t, " RSSI ");
+            WCAT(" RSSI ");
             int_text((int32_t)plat_wifi_rssi(), s);
-            text_cat(t, s);
+            WCAT(s);
         }
 #endif
+#undef WCAT
         ann_say(t, 0, ANN_NOW);
     }
     ann_tick(now);
@@ -7364,6 +7493,12 @@ int app_expect(const char *what, int *got)
         *got = (int)scope_peak;          /* .. the last one's loudest point */
     else if (!strcmp(what, "scopearm"))
         *got = scope.arm;                /* .. and whether the render is asked for one */
+    else if (!strcmp(what, "noteburst"))     /* the most of the player's notes sent over MIDI in one block of audio */
+        *got = (int)mo_burst;
+    else if (!strcmp(what, "notelate"))  /* .. those that waited for a later block */
+        *got = (int)mo_late;
+    else if (!strcmp(what, "notewait"))  /* .. and those waiting now */
+        *got = (int)(mo_w - mo_r);
     else if (!strcmp(what, "blockstruck"))   /* notes struck beside a key's own, in BLOCK */
         *got = (int)blk_struck;
     else if (!strcmp(what, "gates")) {    /* the player's notes sounding, the keys' and MIDI in's, each once */
@@ -7585,7 +7720,13 @@ int app_expect(const char *what, int *got)
         *got = bank_ask;
     else if (!strcmp(what, "bankto"))
         *got = bank_to;
-    else if (!strcmp(what, "sxrefused"))
+    else if (!strcmp(what, "sxcut")) {   /* (does it, and answers 1) a DX7 dump begun at the TRS jack and cut short:
+                                          * its first bytes, and nothing more */
+        sx_byte(0xF0u, 2);
+        sx_byte(0x43u, 2);
+        sx_byte(0x00u, 2);
+        *got = sx_on && sx_src == 2u;
+    } else if (!strcmp(what, "sxrefused"))
         *got = (int)sx_refused;
     else if (!strcmp(what, "saveto"))    /* SAVE held: the place under it, 1..128; 0: SAVE is not held so */
         *got = ui.save_dn && ui.save_pick ? ui.save_to + 1 : 0;

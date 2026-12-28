@@ -1,0 +1,21 @@
+# A voicing note sent after the voicing's check (the review of 240fabe, finding 9): it was not checked, so the
+# voicing is refused whole; the state is still taken. From a first start of its own.
+wait 700
+listen
+midi BF 3B 3E
+midi BF 3B 41
+midi BF 3C 4E
+midi BF 3B 45
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 02
+wait 60
+expect rxbad 0
+expect voicing 0
+expect voicingbad 1

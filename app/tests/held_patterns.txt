@@ -1,0 +1,28 @@
+# A key held while SEQ is pressed through to PATTERNS (the review of 240fabe, finding 2): its note ends there,
+# where the white keys become a pattern's steps, and is not left sounding. From a first start of its own.
+wait 700
+listen
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 02
+wait 60
+expect rxbad 0
+key 7 down
+wait 50
+expect gates 1
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+wait 100
+key 7 up
+wait 200
+expect gates 0

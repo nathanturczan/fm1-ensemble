@@ -1,0 +1,75 @@
+# A style changed under a bar with a half beat (the review of 240fabe, finding 4): 7/8 on ROCK is fourteen steps;
+# on SWING the same bar is ten of its steps and a half beat, and back on ROCK fourteen again, in the engine's layers as
+# on the clock. From a first start of its own.
+wait 700
+listen
+wait 40
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 60
+expect bpm10 1200
+expect barsteps 16
+press PLAY
+wait 60
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+expect meter 9
+said BAR 9 BEATS
+turn SELECT 1
+wait 40
+said BAR 5/8
+turn SELECT 1
+wait 40
+said BAR 7/8
+expect meter 11
+release PLAY
+wait 60
+expect acc 0
+where
+wait 100
+said BPM 120.0 7/8
+# it plays: bars of fourteen steps, 1.75 s each
+tap PLAY
+wait 2000
+wait 2000
+expect barsteps 14
+expect bassbar 14
+tap SEQ
+wait 60
+turn SELECT 1
+wait 60
+turn SELECT 1
+wait 60
+turn SELECT 1
+wait 60
+expect style 3
+wait 4000
+expect barsteps 10
+expect bassbar 10
+expect drumbar 10
+turn SELECT -3
+wait 4000
+expect style 0
+expect barsteps 14
+expect bassbar 14

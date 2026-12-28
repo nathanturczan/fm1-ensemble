@@ -500,8 +500,10 @@ void acc_set_bar(acc_t *a, unsigned layers, unsigned steps)
     unsigned l;
     steps = steps > ACC_MAX_STEPS ? ACC_MAX_STEPS : steps;
     for (l = 0; l < 3u; l++)
-        if (layers >> l & 1u)
+        if (layers >> l & 1u) {
             a->bar[l] = (uint8_t)steps;
+            a->pos[l] = (uint8_t)(a->pos[l] % bar_of(a, l));   /* (a bar made shorter in its middle: within it) */
+        }
     a->walk_dirty = 1;
 }
 

@@ -1,0 +1,35 @@
+# The arp's own pattern entered while the arp is latched (the review of 240fabe, finding 7): the latched notes stay,
+# the keys being places meanwhile. From a first start of its own.
+wait 700
+listen
+wait 40
+tap ARP
+wait 60
+tap ARP
+wait 60
+said ARP LATCH
+key 14 down
+wait 40
+key 16 down
+wait 40
+key 14 up
+key 16 up
+wait 600
+expect arpl0 >0
+where
+expect arpl1 >0
+press ARP
+wait 30
+tap REC
+wait 40
+release ARP
+wait 40
+expect arprec 1
+key 4 down
+wait 60
+key 4 up
+wait 600
+expect arpl1 >0
+expect note -1
+tap REC
+wait 40

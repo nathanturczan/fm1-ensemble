@@ -18,6 +18,9 @@ midi BF 6E 09
 wait 60
 expect bpm10 1200
 expect barsteps 16
+expect bassbar 16
+expect chordbar 16
+expect drumbar 16
 press PLAY
 wait 60
 turn SELECT 1
@@ -57,6 +60,9 @@ wait 2000
 expect accrun 1
 expect meter8now 7
 expect barsteps 14
+expect bassbar 14
+expect chordbar 14
+expect drumbar 14
 expect bars >0
 wait 7000
 expect bars 4
@@ -74,6 +80,9 @@ expect style 3
 wait 4000
 expect meter8now 7
 expect barsteps 10
+expect bassbar 10
+expect chordbar 10
+expect drumbar 10
 expect bars >0
 wait 7000
 expect bars 4
@@ -89,6 +98,9 @@ expect style 0
 wait 4000
 expect meter8now 7
 expect barsteps 14
+expect bassbar 14
+expect chordbar 14
+expect drumbar 14
 tap HOME
 wait 60
 tap PLAY
@@ -136,6 +148,9 @@ wait 4000
 expect accrun 1
 expect meter8now 7
 expect barsteps 14
+expect bassbar 14
+expect chordbar 14
+expect drumbar 14
 expect hbin 1
 where
 wait 100
@@ -150,6 +165,9 @@ midi BF 33 26
 wait 4000
 expect meter8now 5
 expect barsteps 10
+expect bassbar 10
+expect chordbar 10
+expect drumbar 10
 expect hbin 1
 expect accflam 0
 tap PLAY
@@ -179,6 +197,9 @@ wait 4000
 expect accrun 1
 expect meter8now 7
 expect barsteps 10
+expect bassbar 10
+expect chordbar 10
+expect drumbar 10
 expect hbin 1
 tap PLAY
 wait 200

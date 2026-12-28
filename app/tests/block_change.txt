@@ -1,0 +1,68 @@
+# Six BLOCK keys moved by a change of harmony (the review of 240fabe, finding 11): seventy-odd note messages at
+# once, into out queues of 64. They go out a block of audio at a time, 24 at most in each, the note-offs first, and
+# none is left out. From a first start of its own.
+wait 700
+listen
+midi BF 3B 30
+midi BF 3B 34
+midi BF 3B 37
+midi BF 3B 3B
+midi BF 3B 3E
+midi BF 3B 41
+midi BF 3C 42
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 35
+midi BF 6A 11
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 04
+wait 60
+expect rxbad 0
+expect voicing 6
+turn K1 1
+turn K2 -1
+wait 30
+expect fix 7
+key 7 down
+key 8 down
+key 9 down
+key 10 down
+key 11 down
+key 12 down
+wait 200
+expect notewait 0
+midi BF 3B 32
+midi BF 3B 35
+midi BF 3B 39
+midi BF 3B 3C
+midi BF 3B 40
+midi BF 3B 43
+midi BF 3C 34
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 35
+midi BF 6A 05
+midi BF 6B 02
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 12
+wait 300
+expect noteburst <25
+expect notelate >0
+expect notewait 0
+expect_out USB 80 30 00
+expect_out USB 80 41 00
+expect_out USB 90 43 64
+key 7 up
+key 8 up
+key 9 up
+key 10 up
+key 11 up
+key 12 up
+wait 300
+expect notewait 0
+expect gates 0

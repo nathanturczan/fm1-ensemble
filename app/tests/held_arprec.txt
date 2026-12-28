@@ -1,0 +1,31 @@
+# A key held when ARP and REC begin the arp's own pattern (the review of 240fabe, finding 3): its note ends, since
+# the keys are places from there on. From a first start of its own.
+wait 700
+listen
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 02
+wait 60
+expect rxbad 0
+key 7 down
+wait 50
+expect gates 1
+press ARP
+wait 40
+tap REC
+wait 60
+expect arprec 1
+key 7 up
+wait 100
+tap REC
+wait 60
+release ARP
+wait 100
+expect arprec 0
+expect gates 0
