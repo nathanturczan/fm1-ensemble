@@ -508,6 +508,19 @@ lights REC. Then each of the white keys printed 01 to 08 adds a step: 01 is the 
 so on, by the same counting as the index patterns with the printed number one higher. <b class="k">SEL</b> adds a
 rest. No key sounds while you enter. Press REC again to finish; the pattern is then the one in use.</p>
 <p>Every pattern works with LATCH and the range, and the notes are mapped to the harmony as your keys are.</p>
+<h3>With nothing held: the harmony's own notes</h3>
+<p>Hold <b class="k">ARP</b> and turn <b class="k">ALGORITHM</b> to choose the notes the arp plays. KEYS is the
+held keys, as above. The others are the ensemble's harmony itself, and need no key:</p>
+<table class="ref">
+<tr><th>SCALE</th><td>The scale, from its root upward.</td></tr>
+<tr><th>VOICING</th><td>The chord as the host holds it, at its real pitch; with no voicing sent, as CLOSED.</td></tr>
+<tr><th>CLOSED</th><td>The chord's notes closed up from its root.</td></tr>
+<tr><th>THIRDS</th><td>Root, third, fifth, and seventh through the scale from the chord's root.</td></tr>
+</table>
+<p>With one of these chosen, ARP starts the arp at once and ARP again stops it; there is no latch, since nothing
+is held. The notes follow the harmony as it changes. The rate, range, pattern, gate, and swing work as ever, YOUR
+OWN included, and the keys are free to play by hand over it. The roots sound within a tritone of middle C, as in
+the key modes; the choice is kept with the settings.</p>
 <p>The arpeggiator, the accompaniment, and the light in PLAY step from one clock, so the arp starts on the
 accompaniment's steps and they keep one beat.</p>
 </section>
@@ -916,6 +929,7 @@ held.</figcaption></figure>
 <tr><th>K2</th><td>Range, 1 to 3 octaves</td></tr>
 <tr><th>K3</th><td>Pattern: UP to AS PLAYED, EACH TWICE, three index patterns, YOUR OWN</td></tr>
 <tr><th>REC</th><td>Enter YOUR OWN from empty: white keys 01 to 08 the places, SEL a rest, REC ends</td></tr>
+<tr><th>ALGORITHM</th><td>Its notes: KEYS, or the harmony's own: SCALE, VOICING, CLOSED, THIRDS</td></tr>
 <tr><th>K4</th><td>Gate, 20 to 100 %</td></tr>
 <tr><th>SELECT</th><td>Swing, 50 to 75 %</td></tr>
 </table>

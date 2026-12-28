@@ -439,6 +439,7 @@ typedef struct {
     } dq;
     uint8_t arp_own[ARP_OWN_MAX];        /* the arp's pattern of the player's own (ARP_OWN): a step 1..8 a place in
                                           * the held notes from the lowest, 9 a rest; the first 0 ends it */
+    uint8_t arp_src;                     /* the notes the arp plays: ARPS_* (ARP held, ALGORITHM) */
 } settings_t;
 #define DIM_N 4u
 static const uint8_t DIM_MIN[DIM_N] = {0, 1, 5, 15};   /* minutes */
@@ -1559,6 +1560,14 @@ static uint8_t acc_running;              /* the accompaniment sounds (below) */
  * top and the bottom played once each; UP DOWN ENDS, the same with the top and the bottom played twice; RANDOM, any
  * place but the one just played; AS PLAYED, the notes in the order their keys went down (the list is kept in that
  * order), octave by octave. */
+/* The arp's notes (issues #4, #54; strudel-scalenav's .arp() over the scale, the voicing, the closed chord, and the
+ * thirds): the held keys', or the harmony's own, with nothing held: the SCALE from its root, the chord's VOICING as
+ * the host holds it (none carried: the chord closed), the chord CLOSED from its root, or four THIRDS through the
+ * scale from the chord's root (the scale's with no chord). The roots sound within a tritone of middle C, as in the
+ * key modes. With the harmony's notes the arp runs from ARP on to ARP off, the list following the harmony as it
+ * changes, and the keys play by hand over it. */
+enum { ARPS_KEYS, ARPS_SCALE, ARPS_VOICING, ARPS_CLOSED, ARPS_THIRDS, ARPS_N };
+static const char *const ARPS_NAME[ARPS_N] = {"KEYS", "SCALE", "VOICING", "CLOSED", "THIRDS"};
 #define ARP_MAX NKEYS
 static uint8_t arp_list[2][ARP_MAX], arp_len[2];
 static volatile uint8_t arp_cur, arp_on;
@@ -3393,6 +3402,8 @@ void app_init(void)
         set.transpose = 0;
     if (set.arp_mode >= ARP_NMODE)
         set.arp_mode = 0;
+    if (set.arp_src >= ARPS_N)
+        set.arp_src = 0;
     for (i = 0; i < DR_N; i++)
         if (set.drum[i].tune < DRUM_TUNE_LO || set.drum[i].tune > DRUM_TUNE_HI || set.drum[i].decay < DRUM_DECAY_LO
             || set.drum[i].decay > DRUM_DECAY_HI || set.drum[i].tone > 127u || set.drum[i].snap > 127u || set.drum[i].level > 127u)
@@ -3522,6 +3533,7 @@ static struct {
     uint8_t arp_order[NKEYS], arp_norder; /* .. in the order they went down (AS PLAYED) */
     uint8_t arp_mode_set;                /* .. and the pattern the list was made for */
     uint8_t arp_latch;
+    uint8_t arp_src_set;                 /* set.arp_src as the arp's list was last made */
     uint8_t arp_held, arp_used;          /* ARP is down; a knob was turned under it (so letting go changes nothing) */
     uint8_t arp_rec;                     /* the arp's own pattern is being entered: the steps so far + 1; 0: not */
     uint8_t lfo_held, lfo_used;          /* LFO the same: held, it is the vibrato; K1 and K3 under it set it */
@@ -4170,7 +4182,7 @@ static void keys_release(void)           /* before the octave changes or ARP swi
     uint32_t k;
     for (k = 0; k < NKEYS; k++)
         if ((ui.keys >> k & 1u) && ui.key_orig[k] >= 0) {
-            if (!arp_on)
+            if (!arp_on || set.arp_src)
                 ev_push(ui.key_orig[k], 0);
             ui.key_orig[k] = -1;
         }
@@ -4933,10 +4945,10 @@ static void input(void)
         if ((keys & bit) && !(ui.keys & bit)) {
             uint32_t v = touch_vel(k);
             ui.key_orig[k] = (int8_t)clamp(key_in(k), 0, 127);
-            if (!arp_on)
+            if (!arp_on || set.arp_src)      /* (an arp over the harmony leaves the keys to the hands) */
                 ev_push(ui.key_orig[k], v ? v : 1u);
         } else if (!(keys & bit) && (ui.keys & bit) && ui.key_orig[k] >= 0) {
-            if (!arp_on)
+            if (!arp_on || set.arp_src)
                 ev_push(ui.key_orig[k], 0);
             ui.key_orig[k] = -1;
         }
@@ -4962,10 +4974,29 @@ static void input(void)
         ui.arp_norder = (uint8_t)n;
     }
     if (arp_on && (ui.arp_keys != ui.arp_keys_set || hs_seq != ui.arp_seq || map_seq != ui.arp_map
-                   || set.arp_mode != ui.arp_mode_set)) {
+                   || set.arp_mode != ui.arp_mode_set || set.arp_src != ui.arp_src_set)) {
         uint8_t held[NKEYS];                 /* the held keys' notes, as the harmony has them now */
         uint32_t n = 0, j, q;
-        for (q = 0; q < ui.arp_norder; q++) {
+        if (set.arp_src) {                   /* .. or the harmony's own */
+            const uint32_t scale = hs_scale & 0xFFFu, chord = hs_chord & 0xFFFu ? hs_chord & 0xFFFu : scale,
+                           croot = (hs_chord & 0xFFFu ? hs_croot : hs_sroot) % 12u;
+            const uint32_t src = set.arp_src == ARPS_VOICING && !vc_n ? ARPS_CLOSED : set.arp_src;
+            uint32_t mask = src == ARPS_SCALE ? scale : chord, want = 0;
+            for (j = 0; j < 12u; j++)
+                want += mask >> j & 1u;
+            if (src == ARPS_VOICING)
+                want = vc_n;
+            else if (src == ARPS_THIRDS)
+                want = scale ? 4u : 0u;
+            for (j = 0; j < want && n < NKEYS; j++) {
+                int32_t m = src == ARPS_VOICING ? (int32_t)vc_note[j]
+                    : src == ARPS_THIRDS ? degree_note((int32_t)j, scale, croot, 2)
+                    : degree_note((int32_t)j, mask, src == ARPS_SCALE ? hs_sroot % 12u : croot, 1);
+                if (m >= 0 && m <= 127)
+                    held[n++] = (uint8_t)m;
+            }
+        }
+        for (q = 0; !set.arp_src && q < ui.arp_norder; q++) {
             int32_t m = map_note(key_in(ui.arp_order[q]));
             if (m < 0)
                 continue;
@@ -4978,6 +5009,7 @@ static void input(void)
         }
         arp_set(held, n);
         ui.arp_mode_set = set.arp_mode;
+        ui.arp_src_set = set.arp_src;
         ui.arp_keys_set = ui.arp_keys;
         ui.arp_seq = hs_seq;
         ui.arp_map = map_seq;
@@ -5195,13 +5227,14 @@ static void input(void)
     if (ui.arp_held && !(btn >> B_ARP & 1u)) {   /* ARP let go: off, on, latched */
         ui.arp_held = 0;
         if (!ui.arp_used) {
-            uint32_t st = arp_on ? ui.arp_latch ? 0u : 2u : 1u;
+            uint32_t st = arp_on ? ui.arp_latch || set.arp_src ? 0u : 2u : 1u;   /* (over the harmony: on, off) */
             keys_release();
             arp_set(0, 0);
             ui.arp_keys = ui.arp_keys_set = 0;
             arp_on = (uint8_t)(st != 0u);
             ui.arp_latch = (uint8_t)(st == 2u);
-            app_say("ARP", st == 2u ? "LATCH" : ONOFF[arp_on]);
+            ui.arp_src_set = 0xFFu;          /* (its list is made again) */
+            app_say("ARP", st == 2u ? "LATCH" : arp_on && set.arp_src ? ARPS_NAME[set.arp_src] : ONOFF[arp_on]);
         }
     }
     if (ui.lfo_held && !(btn >> B_LFO & 1u)) {   /* LFO let go: a tap is its page (again: back); held, it was the
@@ -5313,6 +5346,20 @@ static void input(void)
             }
             transpose_text(t);
             app_say("TRANSPOSE", t);
+        } else if (ui.arp_held && k == EN_ALGO) {   /* ARP held, ALGORITHM: the notes it plays */
+            uint32_t to = (uint32_t)clamp((int32_t)set.arp_src + (e > 0 ? 1 : -1), 0, (int32_t)ARPS_N - 1);
+            ui.arp_used = 1;
+            if (!to != !set.arp_src) {       /* between the keys' notes and the harmony's: held keys let go (as
+                                              * they were taken), and a latch ends */
+                keys_release();
+                set.arp_src = (uint8_t)to;
+                arp_set(0, 0);
+                ui.arp_keys = ui.arp_keys_set = 0;
+                ui.arp_latch = 0;
+            }
+            set.arp_src = (uint8_t)to;
+            app_say("ARP NOTES", ARPS_NAME[set.arp_src]);
+            changed();
         } else if (ui.lfo_held && (k == EN_K1 || k == EN_K3)) {   /* LFO held: K3 the vibrato's depth, K1 its speed
                                                                    * (the knobs the LFO's page has them on) */
             char t[12];
@@ -7027,6 +7074,8 @@ int app_expect(const char *what, int *got)
         int d = (int)acc_lsteps[2] - (int)acc_lsteps[0];
         *got = d <= 1 && d >= -1;
     }
+    else if (!strcmp(what, "arpoffstep"))    /* the arp's steps that fell between the accompaniment's */
+        *got = (int)arp_off_step;
     else if (!strcmp(what, "arponstep"))
         *got = (int)arp_on_step;
     else if (!strcmp(what, "accbassin"))  /* the last bass note is in the scale or the chord */
@@ -7491,6 +7540,10 @@ int app_expect(const char *what, int *got)
         *got = (int)chg_off;
     else if (!strcmp(what, "accflam"))   /* strikes of one part under CH_GUARD frames apart, since asked last */
         *got = (int)acc_flam, acc_flam = 0;
+    else if (!strncmp(what, "arpl", 4) && what[4] >= '0' && what[4] <= '9' && !what[5])   /* a note of its list */
+        *got = what[4] - '0' < arp_len[arp_cur] ? arp_list[arp_cur][what[4] - '0'] : -1;
+    else if (!strcmp(what, "arpsrc"))    /* the notes the arp plays: ARPS_* */
+        *got = set.arp_src;
     else if (!strcmp(what, "arpmode"))
         *got = set.arp_mode;
     else if (!strcmp(what, "arpat"))     /* the place of the arp's list last played */

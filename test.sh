@@ -59,6 +59,9 @@ grep -q "BF 41 26" app/build/host/here/midi_out.txt   # (its commit, as tools/te
 # THIRDS from the chord's root, through the scale
 rm -rf app/build/host/thirds && mkdir -p app/build/host/thirds
 app/build/host/ensemble_host app/tests/thirds.txt app/build/host/thirds
+# the arp over the harmony's own notes, with nothing held
+rm -rf app/build/host/arpsrc && mkdir -p app/build/host/arpsrc
+app/build/host/ensemble_host app/tests/arpsrc.txt app/build/host/arpsrc
 # BLOCK: a key a chord; the low root key
 rm -rf app/build/host/block && mkdir -p app/build/host/block
 app/build/host/ensemble_host app/tests/block.txt app/build/host/block

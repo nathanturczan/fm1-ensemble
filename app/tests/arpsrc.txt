@@ -1,0 +1,151 @@
+# The arp over the harmony itself, with nothing held (issues #4, #54; strudel-scalenav's .arp() over the scale, the
+# voicing, the closed chord, and the thirds). ARP held, ALGORITHM chooses its notes; ARP starts and stops it; the
+# keys play by hand over it. C diatonic, the chord D F A. From a first start of its own.
+wait 700
+listen
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 02
+wait 60
+expect rxbad 0
+expect arpsrc 0
+press ARP
+wait 30
+turn ALGO 1
+wait 30
+said ARP NOTES SCALE
+release ARP
+wait 30
+expect arpsrc 1
+expect arpnote -1
+# ARP: it runs at once, with no key held, over the scale from its root
+tap ARP
+wait 40
+said ARP SCALE
+expect arplen 7
+expect arpl0 60
+expect arpl1 62
+expect arpl6 71
+expect arpsteps >0
+wait 1500
+expect arpsteps >3
+# a key plays by hand over it (D5, above the arp's octave)
+key 21 down
+wait 50
+expect high 74
+key 21 up
+wait 50
+expect high <72
+# CLOSED: the chord from its root; VOICING with none carried is the same
+press ARP
+wait 30
+turn ALGO 1
+wait 30
+said ARP NOTES VOICING
+expect arplen 3
+expect arpl0 62
+expect arpl1 65
+expect arpl2 69
+turn ALGO 1
+wait 30
+said ARP NOTES CLOSED
+expect arplen 3
+expect arpl0 62
+# THIRDS: four thirds through the scale from the chord's root: D F A C
+turn ALGO 1
+wait 30
+said ARP NOTES THIRDS
+expect arpsrc 4
+expect arplen 4
+expect arpl0 62
+expect arpl1 65
+expect arpl2 69
+expect arpl3 72
+release ARP
+wait 30
+# the harmony changes: the list follows it (G B D F), with nothing touched
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 04
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 32
+wait 60
+expect arplen 4
+expect arpl0 55
+expect arpl1 59
+expect arpl2 62
+expect arpl3 65
+# a voicing carried: VOICING plays it as the host holds it
+midi BF 3B 32
+midi BF 3B 35
+midi BF 3B 39
+midi BF 3B 3C
+midi BF 3C 35
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 25
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 03
+wait 60
+press ARP
+wait 30
+turn ALGO -2
+wait 30
+said ARP NOTES VOICING
+release ARP
+wait 30
+expect arplen 4
+expect arpl0 50
+expect arpl3 60
+# ARP again: off (over the harmony there is no latch)
+tap ARP
+wait 40
+said ARP OFF
+expect latch 0
+expect arpnote -1
+# with PLAY running it starts on a step of the accompaniment's and stays on them
+tap PLAY
+wait 300
+tap ARP
+wait 3000
+expect arponstep >3
+expect arpoffstep 0
+tap ARP
+tap PLAY
+wait 100
+# kept across power-off; back at KEYS the arp is the held keys' again
+reboot
+wait 700
+expect arpsrc 2
+press ARP
+wait 30
+turn ALGO -2
+wait 30
+said ARP NOTES KEYS
+release ARP
+wait 30
+tap ARP
+wait 40
+said ARP ON
+expect arplen 0
+key 7 down
+wait 40
+expect arplen 1
+key 7 up
+tap ARP
+tap ARP
+wait 40
