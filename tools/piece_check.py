@@ -53,7 +53,8 @@ def main():
         bent += st[6] is not None
         out.append("# %.2f s, node %d: %s" % (e["time_sec"], e["node"], st[8]))
         out += ["midi %02X %02X %02X" % m for m in snstate.encode(st[0], st[1], st[2], st[3], bpm=st[4], name=st[5],
-                                                                   room="Piece", tuning=st[6], scale_name=st[7])]
+                                                                   room="Piece", tuning=st[6], scale_name=st[7],
+                                                                   voicing=st[9])]
         out += ["wait 40", "expect rxbad 0", "expect scale %d" % st[0], "expect chord %d" % st[2],
                 "expect croot %d" % st[3], "expect bent %d" % (st[6] is not None)]
         out += ["expect tune%d %d" % (k, t) for k, t in enumerate(st[6] or []) if t]

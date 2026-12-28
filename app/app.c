@@ -47,6 +47,11 @@ enum { HB_NUM, HB_DEN, HB_PLAY, HB_BEAT, HB_FRAC, HB_N };
 #define HS_CC_NEXT_END 58u
 #define NX_SALT 0x15u
 #define NX_N 6u
+#define HS_CC_VOICE 59u                  /* a note of the chord's voicing as the host holds it (a MIDI note), repeated,
+                                          * before the state's commit; 60: their check (docs/PROTOCOL.md) */
+#define HS_CC_VOICE_END 60u
+#define VC_SALT 0x33u
+#define VC_MAX 10u
 static uint8_t hb_rx[HB_N], hb_have, nx_rx[NX_N], nx_have;
 static void hb_commit(uint32_t v);
 static void nx_commit(uint32_t v);
@@ -98,9 +103,54 @@ static uint8_t hs_root_fit(uint32_t mask, uint32_t root)
     return (uint8_t)(root % 12u);
 }
 
+/* The chord's voicing (issue #3; docs/PROTOCOL.md "The chord's voicing"): the pitches the host holds the chord at,
+ * lowest first. Sent before a state's commit with a check of its own, and taken with that state or not at all: a
+ * state that comes without one has none. vc_n 0: none. */
+static volatile uint8_t vc_note[VC_MAX], vc_n;
+static uint8_t vc_rx[VC_MAX], vc_rx_n, vc_rx_state;   /* (state: 0 none sent, 1 checked, 2 refused) */
+static uint32_t vc_bad;                  /* voicings refused: a bad check, too many notes, a note outside the chord */
+
+static uint32_t vc_take(uint32_t chord)  /* audio interrupt, at a state's commit: 1 when the voicing changed */
+{
+    uint8_t v[VC_MAX];
+    uint32_t i, j, n = vc_rx_state == 1u ? vc_rx_n : 0u, diff;
+    for (i = 0; i < n; i++)
+        if (!(chord >> (vc_rx[i] % 12u) & 1u))
+            n = 0, vc_bad++;             /* (a note that is not the chord's: none of it is taken) */
+    if (vc_rx_state == 2u)
+        vc_bad++;
+    for (i = 0; i < n; i++) {            /* lowest first */
+        uint8_t x = vc_rx[i];
+        for (j = i; j > 0 && v[j - 1u] > x; j--)
+            v[j] = v[j - 1u];
+        v[j] = x;
+    }
+    diff = n != vc_n;
+    for (i = 0; i < n; i++) {
+        diff |= vc_note[i] != v[i];
+        vc_note[i] = v[i];
+    }
+    vc_n = (uint8_t)n;
+    return diff;
+}
+
 static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
 {
     uint32_t i, sum = 0;
+    if (cc == HS_CC_VOICE) {
+        if (vc_rx_n < VC_MAX)
+            vc_rx[vc_rx_n++] = (uint8_t)(v & 0x7Fu);
+        else
+            vc_rx_state = 2;
+        return;
+    }
+    if (cc == HS_CC_VOICE_END) {
+        sum = VC_SALT ^ vc_rx_n;
+        for (i = 0; i < vc_rx_n; i++)
+            sum ^= vc_rx[i];
+        vc_rx_state = (uint8_t)(vc_rx_state != 2u && vc_rx_n && sum == v ? 1u : 2u);
+        return;
+    }
     if (cc >= HS_CC_FIRST && cc < HS_CC_FIRST + HS_N) {
         hs_rx[cc - HS_CC_FIRST] = (uint8_t)v;
         hs_have |= (uint8_t)(1u << (cc - HS_CC_FIRST));
@@ -216,6 +266,7 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
             hs_sname[i] = i <= hs_sname_n ? hs_sname_rx[i] : 0;
         }
         diff |= scale != hs_scale || chord != hs_chord || hs_root_fit(scale, hs_rx[HS_SCALE_ROOT]) != hs_sroot || croot != hs_croot;
+        diff |= vc_take(chord);
         diff |= bpm && bpm != hs_bpm10;      /* a host repeats its state so a follower knows it is there: only a */
         for (i = 0; i <= HS_NAME_MAX; i++)   /* state that changes something counts as a change */
             diff |= hs_cname[i] != (i <= hs_name_n ? hs_name_rx[i] : 0) || hs_room[i] != (i <= hs_room_n ? hs_room_rx[i] : 0);
@@ -242,6 +293,7 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
     hs_sname_n = 0;
     hs_tune_have = 0;
     hs_ext_sum = hs_ext_seen = hs_ext_ok = 0;
+    vc_rx_n = vc_rx_state = 0;
 }
 
 /* the 7 scale classes of the 57-scale network, as masks relative to the root (Ensemble Jammer's
@@ -269,9 +321,10 @@ static void colours_make(void);
 /* ------------------------------------------------------------- settings --- */
 /* Tonalign's three choices: where the notes come from, what is done with a note, and whether held notes move */
 enum { SRC_SCALE, SRC_CHORD, SRC_N };
-enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_DEGREES, FIX_THIRDS, FIX_N };
+enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_DEGREES, FIX_THIRDS, FIX_VOICING, FIX_N };
 static const char *const SRC_NAME[SRC_N] = {"SCALE", "CHORD"};
-static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "STACK WHITE", "DEGREES", "THIRDS"};
+static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "STACK WHITE", "DEGREES", "THIRDS",
+                                            "VOICING"};
 
 #define SET_MAGIC 0x454E5337u            /* "ENS7" */
 #define SET_MAGIC_6 0x454E5336u          /* "ENS6": the same without the drums, the parts' sounds counted from 1 */
@@ -470,6 +523,22 @@ static int32_t degree_note(int32_t offset, uint32_t mask, uint32_t root, int32_t
     return r < 0 || r > 127 ? -1 : r;
 }
 
+/* The keys as the host's voicing of the chord (issue #3): middle C is its lowest note at the pitch the host holds it,
+ * the keys above go up through its notes, and past the top (and under middle C) the voicing comes again as many
+ * octaves on as it is wide. */
+static int32_t voicing_note(int32_t offset)
+{
+    const int32_t n = vc_n;
+    int32_t deg, rep, span, r;
+    if (!n)
+        return -1;
+    deg = (offset % n + n) % n;
+    rep = (offset - deg) / n;
+    span = ((int32_t)vc_note[n - 1] - (int32_t)vc_note[0]) / 12 * 12 + 12;
+    r = (int32_t)vc_note[deg] + rep * span;
+    return r < 0 || r > 127 ? -1 : r;
+}
+
 static int32_t map_note(int32_t note)
 {
     static const int8_t WHITE[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};
@@ -494,6 +563,11 @@ static int32_t map_note(int32_t note)
                                           * or the scale's */
         return degree_note(note - 60, scale & 0xFFFu ? scale & 0xFFFu : mask,
                            set.source == SRC_CHORD && hs_chord ? hs_croot % 12u : root, 2);
+    case FIX_VOICING:                    /* the chord as the host voices it; none sent: the chord (or the set)
+                                          * stacked from its root */
+        if (vc_n)
+            return voicing_note(note - 60);
+        return degree_note(note - 60, hs_chord ? hs_chord & 0xFFFu : mask, hs_chord ? hs_croot % 12u : root, 1);
     default:
         break;
     }
@@ -6904,6 +6978,10 @@ int app_expect(const char *what, int *got)
         *got = (int)scope_peak;          /* .. the last one's loudest point */
     else if (!strcmp(what, "scopearm"))
         *got = scope.arm;                /* .. and whether the render is asked for one */
+    else if (!strcmp(what, "voicing"))   /* the notes of the chord's voicing in force; 0: none */
+        *got = vc_n;
+    else if (!strcmp(what, "voicingbad"))
+        *got = (int)vc_bad;
     else if (!strcmp(what, "dpuse"))     /* the drum pattern PLAY uses, 1..; 0: the style's drums */
         *got = set.dp.use;
     else if (!strcmp(what, "dppat"))

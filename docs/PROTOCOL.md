@@ -150,11 +150,40 @@ Sources today: `tools/room_bridge.py` passes on the room's `hoverScale` / `hover
 a target) and `nextScaleData` / `nextChordData` (a prewritten piece), as often as it looks at the room, so a hover
 shorter than that is missed. The plugin's shared memory and the iPhone app carry no next.
 
+## The chord's voicing
+
+The pitches the host holds the chord at, for the VOICING key mode. Optional, and sent **before** the state's commit
+(CC 110), in the same burst as the state it belongs to:
+
+| CC | Value |
+|---|---|
+| 59 | repeated, one to ten times: one note of the voicing, a MIDI note number 0–127 (60 is middle C) |
+| 60 | the voicing's check: the XOR of every note sent, XOR the number of notes, XOR `0x33`, low 7 bits |
+
+Rules, exactly:
+
+- The notes may come in any order; the FM-1 sorts them lowest first. The same note twice counts twice.
+- The check is `(0x33 ^ n ^ note[0] ^ … ^ note[n-1]) & 0x7F`. Example: 54, 65, 70 is
+  `BF 3B 36`, `BF 3B 41`, `BF 3B 46`, `BF 3C 01` (`0x33 ^ 3 ^ 0x36 ^ 0x41 ^ 0x46 = 0x01`).
+- The voicing is **not** part of the state's own check (CC 110), so a firmware that does not know CC 59 and 60
+  ignores them and takes the state as before, and a state is the same bytes with a voicing or without.
+- The FM-1 takes the voicing at the state's commit, together with the state, and only if: the check matched, one to
+  ten notes came, and every note's pitch class (note mod 12) is a key of the chord in that same state (CC 105, 106).
+  Otherwise the state is still taken and the chord has no voicing.
+- A state that comes without CC 59 and 60 has no voicing: the one before is dropped. A host that repeats its state
+  repeats the voicing with it.
+- A voicing is only for whole keys. A host leaves it out when the scale has bent keys or when a note of the voicing
+  is not a whole MIDI note (`snstate.voicing_of`).
+
+Sources today: `tools/room_bridge.py` sends the room's `chordInfo.voicing` (a list of MIDI notes; the Dashboard
+writes it when the host has voiced the chord), else the chord table's `original_voicing` for a chord id.
+`tools/snstate.py sim SCALE 54,65,70` takes a chord written as notes above 11 as its voicing. The plugin's shared
+memory and the iPhone app do not send one yet.
+
 ## Not carried yet
 
 - Scale ids (the FM-1 names the 7 scale classes itself from the pitches and the root; octatonic, hexatonic, and
   whole tone have no root and show their first two pitch classes).
-- Chord voicings.
 - When a change is meant to land (a beat to take it on), and when a next harmony is due.
 
 ## Choosing an ensemble
