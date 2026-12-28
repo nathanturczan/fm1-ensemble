@@ -42,6 +42,9 @@ app/build/host/ensemble_host app/tests/beat.txt app/build/host/beat
 # bars with a half beat at their end: 7/8 and its kind, the player's own and a host's
 rm -rf app/build/host/odd && mkdir -p app/build/host/odd
 app/build/host/ensemble_host app/tests/odd.txt app/build/host/odd
+# drum patterns of the player's own: their page, the steps, PLAY using one, kept
+rm -rf app/build/host/dpat && mkdir -p app/build/host/dpat
+app/build/host/ensemble_host app/tests/dpat.txt app/build/host/dpat
 # the 128 places for sounds, SAVE held, FACTORY SOUNDS, and DX7 banks and voices over MIDI
 rm -rf app/build/host/sounds && mkdir -p app/build/host/sounds
 app/build/host/ensemble_host app/tests/sounds.txt app/build/host/sounds

@@ -1,0 +1,175 @@
+# Drum patterns of the player's own (issue #33): SEQ three times is their page. The white keys are the steps of the
+# drum under the cursor (none, a hit, an accent, and round); SELECT the drum; K1 the pattern, K2 its length, K3 its
+# grid; ALGO whether PLAY uses it in place of the style's drums; SEL clears the drum's row. Kept with the settings.
+# ROCK at 120. hits0: the kick's hits; hits1: the snare's; hits2: the hat's. From a first start of its own.
+wait 700
+listen
+wait 40
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 60
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+expect page 15
+said DRUM PATTERN
+expect dpuse 0
+expect dppat 0
+expect dplen 16
+expect drum 0
+# the kick on steps 1, 5, 9, 13 (the white keys F3, C4, G4, D5), step 1 an accent
+key 0 down
+wait 40
+key 0 up
+wait 40
+said KICK STEP 1 HIT
+expect dpstep1 1
+key 7 down
+wait 40
+key 7 up
+wait 40
+said KICK STEP 5 HIT
+key 14 down
+wait 40
+key 14 up
+wait 40
+key 21 down
+wait 40
+key 21 up
+wait 40
+expect dpstep13 1
+key 0 down
+wait 40
+key 0 up
+wait 40
+said KICK STEP 1 ACCENT
+expect dpstep1 2
+expect dpstep2 0
+expect dirty 1
+shot dpat_kick.png
+# the snare on 5 and 13
+turn SELECT 1
+wait 60
+said DRUM SNARE
+expect drum 1
+key 7 down
+wait 40
+key 7 up
+wait 40
+key 21 down
+wait 40
+key 21 up
+wait 40
+expect dpstep5 1
+expect dpstep1 0
+# a black key plays its note as ever
+key 1 down
+wait 60
+expect note >0
+key 1 up
+wait 60
+# ALGO: PLAY uses it. Two bars of ROCK at 120 (4 s): nine kicks and four snares more (the taps above sounded five and three), and no hat (the style's own has one)
+turn ALGO 1
+wait 60
+said PLAY'S DRUMS THIS PATTERN
+expect dpuse 1
+expect hits2 0
+tap PLAY
+wait 4050
+expect accrun 1
+expect hits0 14
+expect hits1 7
+expect hits2 0
+expect dpat 0
+shot dpat_playing.png
+# off again: the style's own drums, with their hat
+turn ALGO -1
+wait 60
+said PLAY'S DRUMS STYLE'S OWN
+expect dpuse 0
+wait 2000
+expect hits2 >0
+tap PLAY
+wait 200
+expect accrun 0
+# K2 the length, K3 the grid: triplets do not go on ROCK, so there the style's drums play
+turn K2 -1
+wait 40
+turn K2 -1
+wait 40
+turn K2 -1
+wait 40
+turn K2 -1
+wait 40
+said PATTERN LENGTH 12
+expect dplen 12
+turn K3 1
+wait 40
+said PATTERN GRID TRIPLETS
+expect dpgrid 1
+turn K3 -1
+wait 40
+expect dpgrid 0
+# K1 another pattern: empty
+turn K1 1
+wait 40
+said DRUM PATTERN 2
+expect dppat 1
+expect dpstep5 0
+expect dplen 16
+turn K1 -1
+wait 40
+expect dpstep5 1
+# SEL clears the row of the drum under the cursor
+tap SEL
+wait 60
+said SNARE ROW CLEARED
+expect dpstep5 0
+turn SELECT -1
+wait 60
+expect dpstep5 1
+# kept: after a restart the kick is still there
+wait 6000
+expect dirty 0
+reboot
+wait 700
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+expect page 15
+expect dpstep1 2
+expect dpstep5 1
+expect dplen 12
+# the home screen lists it, above the melody maker
+tap HOME
+wait 60
+tap HOME
+wait 60
+expect page 6
+turn SELECT 4
+wait 30
+turn SELECT 4
+wait 30
+turn SELECT 4
+wait 30
+turn SELECT -1
+wait 30
+expect menu 9
+said HOME DRUM PATTERN
+tap SEL
+wait 60
+expect page 15
+shot dpat_home.png

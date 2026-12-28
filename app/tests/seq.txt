@@ -12,6 +12,10 @@ expect page 12
 said SEQUENCER
 tap SEQ
 wait 60
+expect page 15
+said DRUM PATTERN
+tap SEQ
+wait 60
 expect page 0
 # as made: PLAY runs the backing only, pattern 1 of sixteen steps, all rests, sixteenths, gate 50
 expect sqmode 0

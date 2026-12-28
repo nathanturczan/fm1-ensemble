@@ -481,6 +481,53 @@ int main(void)
         CHECK("walk rhythm: BUSY varies it more", counts[ACC_WALK_BUSY] > counts[ACC_WALK_SOME] * 3 / 2, 1);
     }
 
+    /* a pattern of the player's own in place of the style's drums (issue #33): its rows are played, each going round
+     * at its own length (twelve steps against a bar of sixteen drift), the style's rows are not, a fill-in is still
+     * the style's, and a grid that does not fit the style (sixteenths on triplets) leaves the style's drums */
+    {
+        static const acc_drum_t MINE[3] = {{20, "2000100000000000"}, {21, "100000000000"}, {22, 0}};
+        int c20 = 0, c21 = 0, c0 = 0, first21 = -1, second21 = -1, acc20 = 0;
+        acc_init(&a, &SIXTEEN, emit, 0);
+        a.udrum = MINE;
+        a.udrum_n = 3;
+        a.udrum_spb = 4;
+        acc_set_harmony(&a, &C_MAJ, 0);
+        for (i = 0; i < 48; i++) {
+            int j;
+            nlog = 0;
+            acc_step(&a);
+            for (j = 0; j < nlog; j++)
+                if (log_[j].part == ACC_PART_DRUM && log_[j].on) {
+                    c20 += log_[j].note == 20;
+                    acc20 += log_[j].note == 20 && log_[j].vel > 100;
+                    c0 += log_[j].note == 0;
+                    if (log_[j].note == 21) {
+                        if (c21 == 1)
+                            second21 = i;
+                        if (c21 == 0)
+                            first21 = i;
+                        c21++;
+                    }
+                }
+        }
+        CHECK("own drums: the row of sixteen, twice a bar for three bars", c20, 6);
+        CHECK("own drums: its accents", acc20, 3);
+        CHECK("own drums: the row of twelve goes round at twelve", first21 == 0 && second21 == 12 && c21 == 4, 1);
+        CHECK("own drums: the style's own row is not played", c0, 0);
+        acc_stop(&a);
+        acc_init(&a, &TRIPLETS, emit, 0);
+        a.udrum = MINE;
+        a.udrum_n = 3;
+        a.udrum_spb = 4;
+        nlog = 0;
+        for (i = 0; i < 12; i++)
+            acc_step(&a);
+        c20 = 0;
+        for (i = 0; i < nlog; i++)
+            c20 += log_[i].part == ACC_PART_DRUM && log_[i].on && log_[i].note == 20;
+        CHECK("own drums: no fit, the style's drums", c20, 0);
+        acc_stop(&a);
+    }
     /* the bottom note as a note: of the twelve keys of the lowest octave (53..64), a higher one never gives a lower
      * chord or a lower bass, in any chord here; and a chord tone on the bottom stays the same tone, as near as it
      * can be, when the chord changes */

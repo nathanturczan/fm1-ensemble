@@ -1765,7 +1765,7 @@ tap HOME
 wait 60
 expect page 6
 expect menu 0
-expect menus 10
+expect menus 11
 shot home.png
 tap HOME
 wait 60
@@ -1967,12 +1967,13 @@ turn SELECT 4
 turn SELECT 4
 turn SELECT 4
 wait 30
-expect menu 9
+expect menu 10
 tap SEL
 wait 60
 expect page 6
+spin SELECT -1
 turn SELECT -1
-wait 30
+wait 29
 expect menu 8
 tap SEL
 wait 60

@@ -215,7 +215,7 @@ static void chord_off(acc_t *a)
 static void drums_off(acc_t *a)
 {
     uint8_t r;
-    for (r = 0; r < ACC_DRUMS; r++)
+    for (r = 0; r < ACC_UDRUMS; r++)
         if (a->drum_on >> r & 1u)
             a->emit(a->user, ACC_PART_DRUM, a->drum_note[r], 0, 0);
     a->drum_on = 0;
@@ -368,7 +368,7 @@ void acc_change_style(acc_t *a, const acc_style_t *style)
     drums_off(a);
     a->bass_left = a->chord_left = 0;
     a->g_bass = a->g_chord = 0;          /* (in a group: what its earlier steps began is the old style's) */
-    for (i = 0; i < ACC_DRUMS; i++)
+    for (i = 0; i < ACC_UDRUMS; i++)
         a->g_drum[i] = 0;
     for (l = 0; l < 3u; l++)             /* a bar given in whole beats stays that many beats; one with a half beat
                                           * at its end (7/8) keeps it where the new grid has a step there */
@@ -987,15 +987,22 @@ drums:
     }
     {
         const acc_drum_t *rows = s->drum;
+        uint8_t nrows = ACC_DRUMS;
+        int uf = 1;
         if (a->fill == 1)
             rows = s->fill[a->fill_i % ACC_FILLS][0].rhythm ? s->fill[a->fill_i % ACC_FILLS] : s->fill[0];
-        for (i = 0; i < ACC_DRUMS; i++)
-            if ((h = row_hit(rows[i].rhythm, a->fill == 1 ? a->pos[2] : a->cnt[2], 1)) != 0) {
+        else if (a->udrum && (uf = acc_fit(s, a->udrum_spb)) != 0) {   /* the player's own pattern */
+            rows = a->udrum;
+            nrows = a->udrum_n > ACC_UDRUMS ? ACC_UDRUMS : a->udrum_n;
+        } else
+            uf = 1;
+        for (i = 0; i < nrows; i++)
+            if ((h = row_hit(rows[i].rhythm, a->fill == 1 ? a->pos[2] : a->cnt[2], uf)) != 0) {
                 if (!a->grp)
                     a->emit(a->user, ACC_PART_DRUM, rows[i].sound, h > 1 ? 120 : 90, 1);
                 else if (a->g_drum[i] < (h > 1 ? 120 : 90))
                     a->g_drum[i] = (uint8_t)(h > 1 ? 120 : 90);
-                a->drum_on |= (uint8_t)(1u << i);
+                a->drum_on |= (uint16_t)(1u << i);
                 a->drum_note[i] = rows[i].sound;
             }
     }
@@ -1081,7 +1088,7 @@ void acc_step_group(acc_t *a, unsigned layers, unsigned count)
     }
     a->grp = 1;
     a->g_bass = a->g_chord = 0;
-    for (i = 0; i < ACC_DRUMS; i++)
+    for (i = 0; i < ACC_UDRUMS; i++)
         a->g_drum[i] = 0;
     for (k = 0; k < count; k++)
         acc_step_layers(a, layers);
@@ -1092,12 +1099,12 @@ void acc_step_group(acc_t *a, unsigned layers, unsigned count)
         for (i = 0; i < a->chord_n; i++)
             if (a->chord_on >> i & 1u)
                 a->emit(a->user, ACC_PART_CHORD, a->chord_notes[i], a->g_chord, 1);
-    for (i = 0; i < ACC_DRUMS; i++)
+    for (i = 0; i < ACC_UDRUMS; i++)
         if (a->g_drum[i]) {
             a->emit(a->user, ACC_PART_DRUM, a->drum_note[i], a->g_drum[i], 1);
-            a->drum_on |= (uint8_t)(1u << i);
+            a->drum_on |= (uint16_t)(1u << i);
         }
     a->grp = a->g_bass = a->g_chord = 0;
-    for (i = 0; i < ACC_DRUMS; i++)
+    for (i = 0; i < ACC_UDRUMS; i++)
         a->g_drum[i] = 0;
 }

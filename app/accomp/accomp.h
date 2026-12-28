@@ -18,6 +18,7 @@
 #define ACC_NO_BASS 0xFFu                /* acc_harmony_t.bass_pc: the bass takes the chord's root */
 #define ACC_MAX_CHORD 6                  /* the most chord voices sounded at once */
 #define ACC_DRUMS 6                      /* drum rows in a style */
+#define ACC_UDRUMS 12                    /* .. and the most in a pattern given in place of a style's (a->udrum) */
 #define ACC_FILLS 2                      /* fill-ins a style may have */
 #define ACC_MAX_STEPS 64                 /* the longest bar: nine beats of four steps (36), and that bar's steps on
                                           * the grid of a polyrhythm that is not a whole multiple (at 7/4: 63) */
@@ -177,6 +178,12 @@ typedef struct {
     uint8_t walk_f;                          /* .. and the style's steps to a step of it */
     uint8_t move_was;                        /* a->move when the plan was made */
     int16_t walk_next;                       /* the note the bar's last approach was aimed at, or -1 */
+    const acc_drum_t *udrum;                 /* drum rows played in place of the style's (not of its fill-ins): the
+                                              * player's own pattern. Null: the style's. Each row's rhythm goes
+                                              * round at its own length, as a style's does */
+    uint8_t udrum_n, udrum_spb;              /* .. how many rows (at most ACC_UDRUMS), and the grid they are written
+                                              * on (steps a beat); a grid that does not fit the style (acc_fit)
+                                              * leaves the style's own drums playing */
     uint8_t walk_rhythm;                     /* setting: ACC_WALK_*, how much the walk's own rhythm is varied */
     uint8_t walk_soft[ACC_MAX_STEPS / 8];    /* bit per step of the plan: that note is a ghost (played softly) */
     int16_t bass_note;                       /* sounding bass note, or -1 */
@@ -188,11 +195,11 @@ typedef struct {
     uint8_t rs_left;                         /* .. the steps the bass note had left (0: to the next hit) */
     uint8_t chord_notes[ACC_MAX_CHORD], chord_n, chord_left;   /* the last voicing (the next leads from it) */
     uint8_t chord_on;                        /* bit i: chord_notes[i] is sounding */
-    uint8_t drum_on;                         /* bit r: drum r was struck on the last step (let go on this one) */
-    uint8_t drum_note[ACC_DRUMS];            /* .. and as what */
+    uint16_t drum_on;                        /* bit r: drum r was struck on the last step (let go on this one) */
+    uint8_t drum_note[ACC_UDRUMS];            /* .. and as what */
     uint8_t grp;                             /* acc_step_group: its steps sound as one */
     uint8_t g_bass, g_chord;                 /* .. the bass (the chord) begun in it, as its velocity; 0 none */
-    uint8_t g_drum[ACC_DRUMS];               /* .. and each drum row's */
+    uint8_t g_drum[ACC_UDRUMS];               /* .. and each drum row's */
     uint8_t pgo, pon, plast, placed;         /* acc_poly_step: the layers it has begun a bar of; those it places by
                                               * beats; the next step is in the bar's last beat; it is stepping now */
     uint8_t pbase[3];                        /* .. each layer's step at the start of the bar it is given */
