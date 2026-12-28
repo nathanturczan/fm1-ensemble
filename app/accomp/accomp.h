@@ -65,19 +65,20 @@ typedef struct {
  * A bass pattern: WHEN (a rhythm on a grid of steps_per_beat steps a beat) and WHAT (a list of roles), apart. Each
  * hit takes the next role, and the list goes round at its own length: sixteen steps of rhythm against five roles
  * drift against each other (an isorhythm) with nothing more said. */
+#define ACC_PER_STEP 0x80u
 typedef struct {
     const char *name;
     uint8_t steps_per_beat;              /* the grid the rhythm is written on: 1 beats, 2 eighths, 3 triplets, 4 16ths */
     const char *rhythm;                  /* null with walk: the style's own bass rhythm */
     const acc_role_t *roles;
     uint8_t nroles;
-    uint8_t len;                         /* steps of its grid a note lasts; 0: until the next hit */
+    uint8_t len;                         /* steps of its grid a note lasts; 0: until the next hit. With
+                                          * ACC_PER_STEP added the roles are the steps' own: a hit on step k of
+                                          * the rhythm takes roles[k] (as many roles as the rhythm is long): a
+                                          * pattern the player writes step by step */
     uint8_t walk;                        /* the pitches are worked out as it goes (acc_walk, below), not listed */
     const char *contour;                 /* in place of roles: a letter a hit, 's' the note before again, 'u' a note
                                           * higher, 'd' a note lower (below). As many letters as the rhythm has hits */
-    uint8_t per_step;                    /* the roles are the steps' own: a hit on step k of the rhythm takes
-                                          * roles[k] (as many roles as the rhythm is long): a pattern the player
-                                          * writes step by step */
 } acc_bass_t;
 
 /* A contour bass keeps a line's rhythm and its shape and nothing else: no pitch, no interval, no key. The harmony of

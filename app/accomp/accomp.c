@@ -889,7 +889,7 @@ void acc_step_layers(acc_t *a, unsigned layers)
                 a->bass_hits = (uint32_t)(tick / (uint32_t)f / n) * per + k;
             }
             a->bass_was = b;
-            r = b->per_step ? &b->roles[tick / (uint32_t)f % pat_len(b->rhythm) % b->nroles]
+            r = b->len & ACC_PER_STEP ? &b->roles[tick / (uint32_t)f % pat_len(b->rhythm) % b->nroles]
                             : &b->roles[a->bass_hits++ % b->nroles];
             int base = bass_base(a, &now);
             note = role_note(&now, r->role, r->deg, a->chroma, base, near(anchor_pc(target ? target : &now), base),
@@ -916,7 +916,7 @@ void acc_step_layers(acc_t *a, unsigned layers)
     } else if (h && note >= 0) {
         bass_off(a);
         a->bass_note = a->last_bass = (int16_t)note;
-        a->bass_left = (uint8_t)(blen >= 0 ? blen : !b || b->walk ? 0 : b->len * f);
+        a->bass_left = (uint8_t)(blen >= 0 ? blen : !b || b->walk ? 0 : (b->len & 0x7Fu) * f);
         if (a->grp)
             a->g_bass = (uint8_t)(h > 1 ? 108 : bvel ? bvel : 90);   /* (sounded when the group is whole) */
         else

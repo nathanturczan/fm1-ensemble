@@ -58,6 +58,14 @@ enum { HB_NUM, HB_DEN, HB_PLAY, HB_BEAT, HB_FRAC, HB_N };
 #define HS_CC_NEXT_END 58u
 #define NX_SALT 0x15u
 #define NX_N 6u
+/* presence (issue #8; docs/PROTOCOL.md "Who is there"): to the host that feeds it, the FM-1 says it is there */
+#define HS_CC_HERE 61u                   /* 61..63: its four hex digits (plat_dev_id), 2 + 7 + 7 bits; 64: HERE_*;
+                                          * 65: the XOR of the four, XOR HERE_SALT */
+#define HERE_SALT 0x4Du
+#define HERE_PLAY 1u                     /* the accompaniment runs */
+#define HERE_ARP 2u                      /* the arp is on */
+#define HERE_NO_ID 0x40u                 /* it has no ID to give (the digits are 0) */
+#define HERE_MS 5000u                    /* said this often at most, while states arrive */
 #define HS_CC_VOICE 59u                  /* a note of the chord's voicing as the host holds it (a MIDI note), repeated,
                                           * before the state's commit; 60: their check (docs/PROTOCOL.md) */
 #define HS_CC_VOICE_END 60u
@@ -1820,7 +1828,7 @@ static void dp_build(void)               /* main loop: every pattern, and what P
         dp_bass[p].rhythm = dp_text[p][DP_BASS];
         dp_bass[p].roles = dp_roles[p];
         dp_bass[p].nroles = (uint8_t)DP_NSTEP;
-        dp_bass[p].per_step = 1;
+        dp_bass[p].len = ACC_PER_STEP;
         dp_chord[p].name = "PATTERN";
         dp_chord[p].rhythm = dp_text[p][DP_CHORD];
     }
@@ -3418,6 +3426,8 @@ static struct {
                                           * drums' level */
     int8_t bottom_key;                   /* the key that chose the bottom note, or -1 */
     uint32_t alive, alive_at;            /* hs_alive as last seen, and when it last moved */
+    uint32_t here_at, here_n;            /* when it last said it is there (0: never), and how often it has */
+    uint8_t here_to;                     /* .. and to which output */
     uint8_t lost;                        /* a host was there and has sent nothing for HOST_LOST_MS */
     uint8_t page;                        /* PG_*: the instrument; the ensembles (SEL); the voice's ENV, LFO, EDIT */
     uint8_t pick;                        /* the list's cursor */
@@ -6716,8 +6726,27 @@ void app_frame(void)
     }
     ann_tick(now);
     if (hs_alive != ui.alive) {              /* the host repeats its state every few seconds (docs/PROTOCOL.md) */
+        const uint32_t to = hs_from & (TO_USB | TO_BLE);
         ui.alive = hs_alive;
         ui.alive_at = now;
+        /* .. and is told that this FM-1 is there, by the way its state came: at once to a host new to it, then
+         * every few seconds while states arrive */
+        if (to && (!ui.here_at || to != ui.here_to || now - ui.here_at >= HERE_MS)) {
+            const int id = plat_dev_id();
+            uint32_t v[4], i, sum = HERE_SALT;
+            v[0] = id < 0 ? 0u : (uint32_t)id >> 14 & 3u;
+            v[1] = id < 0 ? 0u : (uint32_t)id >> 7 & 0x7Fu;
+            v[2] = id < 0 ? 0u : (uint32_t)id & 0x7Fu;
+            v[3] = (acc_want ? HERE_PLAY : 0u) | (arp_on ? HERE_ARP : 0u) | (id < 0 ? HERE_NO_ID : 0u);
+            for (i = 0; i < 4u; i++) {
+                sum ^= v[i];
+                plat_midi_send(0x0Bu | HS_STATUS << 8 | (HS_CC_HERE + i) << 16 | v[i] << 24, to);
+            }
+            plat_midi_send(0x0Bu | HS_STATUS << 8 | (HS_CC_HERE + 4u) << 16 | sum << 24, to);
+            ui.here_at = now ? now : 1u;
+            ui.here_to = (uint8_t)to;
+            ui.here_n++;
+        }
         if (ui.lost)
             ui.redraw = 1;
         ui.lost = 0;
@@ -7163,6 +7192,8 @@ int app_expect(const char *what, int *got)
         *got = (int)scope_peak;          /* .. the last one's loudest point */
     else if (!strcmp(what, "scopearm"))
         *got = scope.arm;                /* .. and whether the render is asked for one */
+    else if (!strcmp(what, "heres"))     /* times it has told a host it is there */
+        *got = (int)ui.here_n;
     else if (!strcmp(what, "arpown"))    /* the steps of the arp's own pattern */
         *got = (int)arp_own_len();
     else if (!strcmp(what, "arprec"))

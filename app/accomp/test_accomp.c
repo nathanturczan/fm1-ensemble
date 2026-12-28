@@ -486,8 +486,8 @@ int main(void)
     {
         static const acc_role_t R[8] = {{ACC_CHORD, 0, 0}, {ACC_REST, 0, 0}, {ACC_CHORD, 1, 0}, {ACC_REST, 0, 0},
                                         {ACC_CHORD, 2, 0}, {ACC_REST, 0, 0}, {ACC_CHORD, 0, 1}, {ACC_REST, 0, 0}};
-        static const acc_bass_t ALL = {"MINE", 4, "10101010", R, 8, 0, 0, 0, 1};
-        static const acc_bass_t LESS = {"MINE", 4, "10001010", R, 8, 0, 0, 0, 1};
+        static const acc_bass_t ALL = {"MINE", 4, "10101010", R, 8, ACC_PER_STEP, 0, 0};
+        static const acc_bass_t LESS = {"MINE", 4, "10001010", R, 8, ACC_PER_STEP, 0, 0};
         int k;
         for (k = 0; k < 2; k++) {
             int got[8], n = 0;
