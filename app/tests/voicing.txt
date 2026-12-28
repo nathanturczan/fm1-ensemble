@@ -1,0 +1,140 @@
+# The chord's voicing (issue #3; docs/PROTOCOL.md "The chord's voicing"): the pitches the host holds the chord at,
+# sent before a state's commit with a check of their own, and the VOICING key mode that plays them: middle C is the
+# voicing's lowest note where the host has it, the keys above go up through it, and past its top it comes again as
+# many octaves on as it is wide. C diatonic; the chord F# F Bb voiced 54 65 70. From a first start of its own.
+wait 700
+listen
+wait 40
+midi BF 3B 36
+midi BF 3B 41
+midi BF 3B 46
+midi BF 3C 01
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 60
+midi BF 6A 08
+midi BF 6B 06
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 4E
+wait 60
+expect rxbad 0
+expect voicing 3
+expect voicingbad 0
+turn K2 1
+wait 30
+turn K2 1
+wait 30
+turn K2 1
+wait 30
+turn K2 1
+wait 30
+turn K2 1
+wait 30
+turn K2 1
+wait 30
+said MODE VOICING
+expect fix 6
+key 7 down
+wait 50
+expect note 54
+key 7 up
+wait 50
+key 8 down
+wait 50
+expect note 65
+key 8 up
+wait 50
+key 9 down
+wait 50
+expect note 70
+key 9 up
+wait 50
+# past the top: two octaves on (the voicing is wider than one); under middle C: two octaves down
+key 10 down
+wait 50
+expect note 78
+key 10 up
+wait 50
+key 6 down
+wait 50
+expect note 46
+key 6 up
+wait 50
+shot voicing.png
+# the same chord again without a voicing: none is held, and the keys are the chord from its root (as DEGREES: F#4 on middle C)
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 60
+midi BF 6A 08
+midi BF 6B 06
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 4E
+wait 60
+expect voicing 0
+key 7 down
+wait 50
+expect note 66
+key 7 up
+wait 50
+key 8 down
+wait 50
+expect note 70
+key 8 up
+wait 50
+# a voicing with a wrong check is not taken, and the state still is
+midi BF 3B 36
+midi BF 3B 41
+midi BF 3B 46
+midi BF 3C 02
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 60
+midi BF 6A 08
+midi BF 6B 06
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 4E
+wait 60
+expect rxbad 0
+expect voicing 0
+expect voicingbad 1
+# .. nor one with a note that is not the chord's (C, 60)
+midi BF 3B 36
+midi BF 3B 41
+midi BF 3B 3C
+midi BF 3C 7B
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 60
+midi BF 6A 08
+midi BF 6B 06
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 4E
+wait 60
+expect rxbad 0
+expect voicing 0
+expect voicingbad 2
+# a good one after it is taken
+midi BF 3B 36
+midi BF 3B 41
+midi BF 3B 46
+midi BF 3C 01
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 60
+midi BF 6A 08
+midi BF 6B 06
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 4E
+wait 60
+expect voicing 3
+expect voicingbad 2

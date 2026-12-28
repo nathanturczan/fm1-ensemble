@@ -18,6 +18,7 @@ CC_PICK, CC_LIST, CC_LIST_CH, CC_LIST_NAME, CC_LIST_END = 113, 114, 115, 116, 11
 CC_TUNE, CC_SCALE_NAME, CC_EXT_CHECK = 20, 44, 45     # keys bent: 20..43 (two a key), the scale's name, their check
 CC_BEAT, CC_BEAT_END, BEAT_SALT = 46, 51, 0x2A       # the host's beat: 46..50, its commit
 CC_NEXT, CC_NEXT_END, NEXT_SALT = 52, 58, 0x15       # what comes next: 52..57, its commit
+CC_VOICE, CC_VOICE_END, VOICE_SALT, VOICE_MAX = 59, 60, 0x33, 10   # the chord's voicing: its notes, their check
 PLAY_STOPPED, PLAY_PLAYING, PLAY_UNKNOWN = 0, 1, 2
 TUNE_ZERO, TUNE_MAX = 8192, 8191                      # a key's tuning in tenths of a cent, as 8192 + tenths
 HALF_FLAT, HALF_SHARP = "<", ">"                      # how a name writes the quarter-tone signs in ASCII
@@ -138,10 +139,40 @@ def encode_ext(tuning=None, scale_name=""):
     return out + [(STATUS, CC_EXT_CHECK, check & 0x7F)]
 
 
+def voicing_of(notes, chord_mask):
+    """A chord's voicing as it can be sent, lowest first, or None: one to VOICE_MAX whole MIDI notes, every one a
+    key of the chord (so a voicing with a bent note, or of another chord, is not sent)."""
+    if not notes or isinstance(notes, (str, bytes)):
+        return None
+    try:
+        v = sorted(notes)
+    except TypeError:
+        return None
+    if not 1 <= len(v) <= VOICE_MAX:
+        return None
+    for n in v:
+        if isinstance(n, bool) or not isinstance(n, (int, float)) or n != int(n) or not 0 <= n <= 127:
+            return None
+        if not chord_mask >> (int(n) % 12) & 1:
+            return None
+    return tuple(int(n) for n in v)
+
+
+def encode_voicing(voicing=None):
+    """The control changes that carry the chord's voicing, to go before the state's commit: a note each, then the
+    XOR of the notes, of how many there are, and of VOICE_SALT. Firmware that does not know them ignores them."""
+    if not voicing:
+        return []
+    check = VOICE_SALT ^ len(voicing)
+    for n in voicing:
+        check ^= n
+    return [(STATUS, CC_VOICE, n) for n in voicing] + [(STATUS, CC_VOICE_END, check & 0x7F)]
+
+
 def encode(scale_mask, scale_root, chord_mask=0, chord_root=0, bpm=None, name="", room="", tuning=None,
-           scale_name=""):
+           scale_name="", voicing=None):
     """The control changes of one state, as (status, cc, value): the bent keys and the scale's name if there are
-    any, the eight values, the chord's name, the commit."""
+    any, the chord's voicing if there is one, the eight values, the chord's name, the commit."""
     bpm10 = 0 if bpm is None else max(1, min(16383, round(bpm * 10)))
     vals = [scale_mask & 0x7F, scale_mask >> 7, scale_root % 12, chord_mask & 0x7F, chord_mask >> 7,
             chord_root % 12, bpm10 >> 7, bpm10 & 0x7F]
@@ -150,7 +181,7 @@ def encode(scale_mask, scale_root, chord_mask=0, chord_root=0, bpm=None, name=""
     check = 0
     for v in vals + chars + rchars:
         check ^= v
-    return (encode_ext(tuning, scale_name)
+    return (encode_ext(tuning, scale_name) + encode_voicing(voicing_of(voicing, chord_mask))
             + [(STATUS, CC_FIRST + i, v) for i, v in enumerate(vals)] + [(STATUS, CC_NAME, c) for c in chars]
             + [(STATUS, CC_ROOM, c) for c in rchars] + [(STATUS, CC_COMMIT, check)])
 
@@ -201,15 +232,19 @@ def lookup(data, scale_id, chord):
     s = scales[scale_id]
     cm = cr = 0
     name = ""
+    voicing = None
     if chord:
         if "," in chord:
             pcs = [int(p) for p in chord.split(",")]
             cm, cr = mask_of(pcs), pcs[0] % 12
+            if any(p > 11 for p in pcs):     # written as notes, not pitch classes: they are the voicing
+                voicing = pcs
         else:
             c = json.loads((data / "chords_no_supersets.json").read_text())[chord]
             cm, cr = mask_of(c["original_voicing"]), c["root"]
             name = chord_name(chord)
-    return mask_of(s["pitch_classes"]), s["root"], cm, cr, name
+            voicing = c["original_voicing"]
+    return mask_of(s["pitch_classes"]), s["root"], cm, cr, name, voicing
 
 
 def main():
@@ -228,8 +263,8 @@ def main():
         return
     if not a.scale:
         ap.error("a scale id is needed")
-    sm, sr, cm, cr, name = lookup(a.data, a.scale, a.chord)
-    msgs = encode(sm, sr, cm, cr, bpm=a.bpm, name=name, room=a.room)
+    sm, sr, cm, cr, name, voicing = lookup(a.data, a.scale, a.chord)
+    msgs = encode(sm, sr, cm, cr, bpm=a.bpm, name=name, room=a.room, voicing=voicing)
     if a.cmd == "sim":
         for m in msgs:
             print("midi %02X %02X %02X" % m)

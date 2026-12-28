@@ -75,6 +75,9 @@ typedef struct {
     uint8_t walk;                        /* the pitches are worked out as it goes (acc_walk, below), not listed */
     const char *contour;                 /* in place of roles: a letter a hit, 's' the note before again, 'u' a note
                                           * higher, 'd' a note lower (below). As many letters as the rhythm has hits */
+    uint8_t per_step;                    /* the roles are the steps' own: a hit on step k of the rhythm takes
+                                          * roles[k] (as many roles as the rhythm is long): a pattern the player
+                                          * writes step by step */
 } acc_bass_t;
 
 /* A contour bass keeps a line's rhythm and its shape and nothing else: no pitch, no interval, no key. The harmony of

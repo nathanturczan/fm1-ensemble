@@ -206,7 +206,11 @@ black keys are silent.
 else the one the scale is named by), the keys above it go up the scale or chord a note a key, and the keys below it
 go down below the root.
 <span class="cap">THIRDS</span> is laid out the same way, with every key a third above the last through the scale:
-root, third, fifth, seventh, ninth, so any run of neighbouring keys is a chord.</td></tr>
+root, third, fifth, seventh, ninth, so any run of neighbouring keys is a chord.
+<span class="cap">VOICING</span> plays the chord as the ensemble's host holds it: middle C is the lowest note of
+the host's voicing at its real pitch, the keys above it go up through the voicing, and past its top it comes again
+higher. It needs a host that sends the voicing (the bridge does, from a room); without one the keys are the chord
+from its root, as DEGREES.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td><b>Interrupt.</b> With INT lit, a note you are holding moves when the harmony changes
 under it. With it dim, a held note stays where it is until you let go.</td></tr>
 <tr><th><b class="k k4">K4</b></th><td><b>Colour.</b> How deep the note colours are drawn: NORMAL, VIVID, MORE VIVID,
@@ -646,8 +650,8 @@ apart.</p>
 <h3>Bar length: PLAY held, SELECT</h3>
 <p>The bar's length is counted in the style's own beats: STYLE'S OWN first, then 2 to 9. Past 9 come the bars with
 a half beat at their end, named as time signatures: 5/8, 7/8, 9/8, 11/8, 13/8, 15/8, and 17/8 (7/8 is three and a
-half beats). The triplet styles (SWING, SLOW ROCK, LATIN SWING) have no step on a half beat, so there such a bar
-loses its half beat. A shorter bar leaves off
+half beats). On the triplet styles (SWING, SLOW ROCK, LATIN SWING) the half beat is one
+step as long as an eighth, so 7/8 is three swung beats and an eighth. A shorter bar leaves off
 the end of the pattern. A longer one goes on from the bar's start. Beat 1 always starts the pattern, and the fill-in
 and each bar of a four-bar bass line follow the same rule.</p>
 <p><b class="k">PLAY</b> held with <b class="k">ALGO</b> chooses what has that length. With ALL the metre of the
@@ -689,28 +693,46 @@ MIDI, channel 10 plays the drums by General MIDI's note numbers.</p>
 </div>
 <figure><img src="../img/drums.png" alt="The drums page"><figcaption>DRUMS, on the snare.</figcaption></figure>
 </div>
-<h3>A drum pattern of your own: SEQ three times</h3>
+<h3>Patterns of your own: SEQ three times</h3>
 <div class="cols">
 <div>
-<p>Press <b class="k">SEQ</b> three times, or open DRUM PATTERN from the home screen. There are eight patterns, each
-up to sixteen steps for every one of the eleven drums. <b class="k">SELECT</b> chooses the drum, and the sixteen
-white keys, printed 01 to 16, are its steps: press one for a hit, again for an accent, again to take it away. The
-keys' lights show the row, and the step that is playing. The black keys still play notes.</p>
+<p>Press <b class="k">SEQ</b> three times, or open PATTERNS from the home screen. There are eight patterns, each
+up to sixteen steps, with a row for every one of the eleven drums, a row for the bass, and a row for the chords.
+<b class="k">SELECT</b> chooses the row, and the sixteen white keys, printed 01 to 16, are its steps. The keys'
+lights show the row, and the step that is playing. The black keys still play notes.</p>
 <table class="ref">
-<tr><th>SELECT</th><td>The drum whose row the keys write</td></tr>
+<tr><th>SELECT</th><td>The row the keys write: a drum, BASS, CHORDS, or CHAIN</td></tr>
+<tr><th>A white key</th><td>A drum's or the chords' step: a hit, again an accent, again none. The bass's: the note K4 shows, again none</td></tr>
 <tr><th>K1</th><td>Pattern, 1 to 8</td></tr>
 <tr><th>K2</th><td>Length, 1 to 16 steps</td></tr>
 <tr><th>K3</th><td>The grid: 16THS or TRIPLETS</td></tr>
-<tr><th>ALGO</th><td>PLAY uses this pattern for the drums: ON or OFF</td></tr>
-<tr><th>SEL</th><td>Clear the drum's row</td></tr>
+<tr><th>K4</th><td>The note a bass step is given</td></tr>
+<tr><th>ALGO</th><td>PLAY uses the row's part of the pattern: ON or OFF. On CHAIN: the chain ON or OFF</td></tr>
+<tr><th>SEL</th><td>Clear the row</td></tr>
 </table>
-<p>With ALGO at ON, PLAY's drums are this pattern in place of the style's, with the style's bass, chords, and
-fill-ins as they were. A pattern goes round at its own length whatever the bar's, so twelve steps drift against a
-bar of sixteen. A pattern in sixteenths plays on every style that is not in triplets (on BOSSA NOVA and WALTZ,
-whose steps are eighths, at half speed), and one in triplets on SWING, SLOW ROCK, and LATIN SWING; where the grid
-does not fit, the style's own drums play. The patterns are kept with the settings.</p>
+<p>The drums, the bass, and the chords are switched on one by one with ALGO, each from its own row, so you can
+keep the style's bass under drums of your own. Drums of your own take the place of the style's (its fill-ins
+stay); a bass or chords of your own take the place of the ones chosen on the accompaniment's page.</p>
+<p>A bass step is never a fixed pitch. It is a place in the harmony of the moment, so the line follows the
+ensemble:</p>
+<table class="ref">
+<tr><th>BOTTOM (1)</th><td>The bass's bottom note: the chord's root, or the note you chose</td></tr>
+<tr><th>TONE 2, 3, 4</th><td>The chord's next tones above it</td></tr>
+<tr><th>OCTAVE (8)</th><td>The bottom note an octave up</td></tr>
+<tr><th>TONE UNDER (U)</th><td>The chord tone under the bottom note</td></tr>
+<tr><th>APPROACH (A)</th><td>A neighbour of the next chord's bottom note, from below</td></tr>
+<tr><th>NEXT (N)</th><td>The next chord's bottom note, ahead of time</td></tr>
+</table>
+<p>A pattern goes round at its own length whatever the bar's, so twelve steps drift against a bar of sixteen. A
+pattern in sixteenths plays on every style that is not in triplets (on BOSSA NOVA and WALTZ, whose steps are
+eighths, at half speed), and one in triplets on SWING, SLOW ROCK, and LATIN SWING; where the grid does not fit,
+the style's own parts play.</p>
+<p><b>The chain.</b> On the CHAIN row the white keys are places in an order of patterns, up to sixteen. Turn K1
+to a pattern and press the next free key to put it there; press a place again with the same pattern showing to
+end the chain before it. With ALGO at ON, PLAY goes through the chain a bar each, and round. Everything is kept
+with the settings.</p>
 </div>
-<figure><img src="../img/drum_pattern.png" alt="The drum pattern page"><figcaption>Pattern 1 playing: a kick on
+<figure><img src="../img/drum_pattern.png" alt="The pattern page"><figcaption>Pattern 1 playing: a kick on
 every beat with the first accented, and a snare on two and four.</figcaption></figure>
 </div>
 </section>
@@ -762,7 +784,7 @@ still play.</p>
 <p><b>FOLLOW HOST</b> matters when the host says where its beat is (the bridge with <code>--clock</code> or
 <code>--own-beat</code>, chapter 4). It starts at BAR: the FM-1's beat and bar line fall with the host's, and its bar
 has the host's number of beats, shown beside the tempo (3/4). A host in 5/8, 7/8, and the like is followed the same
-way (a triplet style cannot take such a bar, and then plays in its own time). A bar length of your own (PLAY held, SELECT) stands
+way. A bar length of your own (PLAY held, SELECT) stands
 against the host's, and then only the beat is shared. BEAT shares the beat alone. PLAY also makes the host's start
 and stop the FM-1's PLAY; it is not where the setting starts, so that a player can sit out. OFF leaves the clock to
 itself. While a host is followed, PLAY waits for the host's next bar line. The clock is brought into line by running
@@ -807,7 +829,7 @@ that goes straight to each. <b class="k">SELECT</b> moves, <b class="k">SEL</b> 
 <tr><th>SETTINGS</th><td>Bluetooth, levels, voices, the arp. <span class="via">GLO</span></td></tr>
 <tr><th>SEQUENCER</th><td>The step sequencer's patterns. <span class="via">SEQ twice</span></td></tr>
 <tr><th>OSCILLOSCOPE</th><td>The sound as a line, as M-VAVE's own firmware shows on its home screen.</td></tr>
-<tr><th>DRUM PATTERN</th><td>Drum patterns of your own. <span class="via">SEQ three times</span></td></tr>
+<tr><th>PATTERNS</th><td>Drum, bass, and chord patterns of your own, and their chain. <span class="via">SEQ three times</span></td></tr>
 <tr><th>MELODY MAKER</th><td>Listed, and does not open: it is not built.</td></tr>
 </table>
 </div>
@@ -846,7 +868,7 @@ held.</figcaption></figure>
 <tr><th>GLO</th><td>Settings (in EDIT: the GLO section)</td></tr>
 <tr><th>SAVE</th><td>Keep the settings now; held: keep the sound (with PRESET: in another place)</td></tr>
 <tr><th>ARP</th><td>On, LATCH, off</td></tr>
-<tr><th>SEQ</th><td>Accompaniment's page; again: the sequencer's; again: the drum pattern's</td></tr>
+<tr><th>SEQ</th><td>Accompaniment's page; again: the sequencer's; again: your own patterns'</td></tr>
 <tr><th>PLAY</th><td>Accompaniment on and off</td></tr>
 <tr><th>REC</th><td>Fill-in, while it plays; on the sequencer's page: enter steps</td></tr>
 <tr><th>HOME held 1 s</th><td>Bluetooth off or on</td></tr>
@@ -865,7 +887,7 @@ held.</figcaption></figure>
 <h4>Harmony view</h4>
 <table class="ref">
 <tr><th>K1</th><td>SCALE or CHORD</td></tr>
-<tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, STACK WHITE, DEGREES, THIRDS</td></tr>
+<tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, STACK WHITE, DEGREES, THIRDS, VOICING</td></tr>
 <tr><th>K3</th><td>Interrupt: held notes follow the harmony</td></tr>
 <tr><th>K4</th><td>Colour: NORMAL to MOST VIVID</td></tr>
 </table>
@@ -968,8 +990,8 @@ a short hover is missed, and the plugin and the iPhone app do not say it. <span 
 the filter's drive, a phaser, and choosing the order are not there. <span class="via">#42</span></td></tr>
 <tr><th>More in the sequencer</th><td>Steps hold one note each, at one loudness, with no ties and no swing; a
 pattern is entered step by step, with no recording of what you play in time. <span class="via">#43</span></td></tr>
-<tr><th>Pattern editors</th><td>You can write drum patterns of your own (chapter 11). The chords' rhythms and the
-bass lines can be chosen and cannot yet be written, and patterns cannot be chained. <span class="via">#33</span></td></tr>
+<tr><th>More in the patterns</th><td>Your own patterns (chapter 11) have no swing, no fill-in of your own, and
+sixteen steps at most; a bass step has one loudness and lasts to the next. <span class="via">#33</span></td></tr>
 <tr><th>Tuning on MIDI out</th><td>Quarter tones sound on the FM-1 itself; the notes it passes on to other
 instruments are plain. <span class="via">#40</span></td></tr>
 <tr><th>Melody maker</th><td>Listed on the home screen. <span class="via">#35</span></td></tr>

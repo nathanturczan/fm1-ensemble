@@ -340,7 +340,7 @@ def slug(name):
 
 
 def state_of(data, tables):
-    """(scale mask, scale root, chord mask, chord root, bpm, chord name, tuning, scale name, words) from a room
+    """(scale mask, scale root, chord mask, chord root, bpm, chord name, tuning, scale name, words, voicing) from a room
     document, or None. The room's own scaleInfo and chordInfo are enough; Ensemble Jammer's tables, if there, fill
     in an older room that carries ids only.
 
@@ -368,6 +368,7 @@ def state_of(data, tables):
     root = twelvekey.key_of(root, offsets, mask) if isinstance(root, (int, float)) else 0
     cm = cr = 0
     name = ""
+    voicing = None
     if ci.get("pitchClasses") or ci.get("voicing"):
         named = isinstance(ci.get("root"), (int, float))
         cp, croot = twelvekey.fit_chord(numbers(ci.get("pitchClasses") or ci["voicing"]),
@@ -383,16 +384,23 @@ def state_of(data, tables):
         if isinstance(n, str) and n.startswith("_"):   # "_m7-42": the type and a voicing's number, no root
             n = (snstate.PC_NAMES[cr % 12] + " " if named else "") + re.sub(r"-\d+$", "", n[1:])
         name = snstate.ascii_name(n) if isinstance(n, str) else ""
+        voicing = ci.get("voicing") or (chords[cid]["original_voicing"] if cid in chords else None)
     elif cid in chords:
         cm, cr = snstate.mask_of(chords[cid]["original_voicing"]), chords[cid]["root"]
         name = snstate.chord_name(cid)
+        voicing = chords[cid]["original_voicing"]
+    # the chord's voicing: the pitches the host holds it at (the room's chordInfo.voicing, else the chord table's),
+    # sent only when every note is a whole key of the chord as it is sent
+    voicing = snstate.voicing_of(voicing, cm) if not bent else None
     bpm = data.get("bpm") if isinstance(data.get("bpm"), (int, float)) else None
     words = "%s | %s | %s bpm" % (sid, snstate.shown(name) if name else cid, bpm)   # (said with the signs; sent in ASCII)
     if bent:
         words += " | bent keys " + " ".join("%s%+g" % (snstate.PC_NAMES[k], tuning[k] / 10) for k in range(12) if tuning[k])
     if left:
         words += " | left out (no key for them) " + " ".join("%g" % p for p in left)
-    return (mask, (root or 0) % 12, cm, cr % 12, bpm, name, tuple(tuning) if bent else None, sname, words)
+    if voicing:
+        words += " | voicing " + " ".join(str(n) for n in voicing)
+    return (mask, (root or 0) % 12, cm, cr % 12, bpm, name, tuple(tuning) if bent else None, sname, words, voicing)
 
 
 def main():
@@ -567,17 +575,17 @@ def main():
             place = own.poll(st[4])
             if place is not None:
                 send(snstate.encode_beat(num, den, snstate.PLAY_UNKNOWN, place), None if ble else list(known))
-        if st and (st[:8] != last or now - sent_at >= a.repeat):
+        if st and (st[:8] + st[9:] != last or now - sent_at >= a.repeat):
             known[:] = [] if ble else outs()
             names = send(snstate.encode(st[0], st[1], st[2], st[3], bpm=st[4], name=st[5], room=title or rid, tuning=st[6],
-                                        scale_name=st[7])
+                                        scale_name=st[7], voicing=st[9])
                          + snstate.encode_next(*(nxt if nxt and nxt != st[:4] else ())), None if ble else list(known))
             nxt_sent = nxt
-            if st[:8] != last or told != tuple(names):
+            if st[:8] + st[9:] != last or told != tuple(names):
                 print(time.strftime("%H:%M:%S"), title or rid, "|", st[8], "->", ", ".join(names) or "no FM-1 found",
                       flush=True)
                 told = tuple(names)
-            last, sent_at = st[:8], now
+            last, sent_at = st[:8] + st[9:], now
         elif st and nxt != nxt_sent:         # what comes next changed, the harmony did not
             send(snstate.encode_next(*(nxt if nxt and nxt != st[:4] else ())), None if ble else list(known))
             nxt_sent = nxt

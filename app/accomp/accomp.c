@@ -889,7 +889,8 @@ void acc_step_layers(acc_t *a, unsigned layers)
                 a->bass_hits = (uint32_t)(tick / (uint32_t)f / n) * per + k;
             }
             a->bass_was = b;
-            r = &b->roles[a->bass_hits++ % b->nroles];
+            r = b->per_step ? &b->roles[tick / (uint32_t)f % pat_len(b->rhythm) % b->nroles]
+                            : &b->roles[a->bass_hits++ % b->nroles];
             int base = bass_base(a, &now);
             note = role_note(&now, r->role, r->deg, a->chroma, base, near(anchor_pc(target ? target : &now), base),
                              a->last_bass);

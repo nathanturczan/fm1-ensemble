@@ -116,7 +116,27 @@ def main():
         raise InvalidPortError("gone")
 
     check(rb.port_names(half, ["FM-1 kept"], "FM-1") == ["FM-1 kept"], "a reading that fails part way keeps the ports")
-    print("bridge: the beat, what comes next, and the ports, %d failures" % fails)
+    # the chord's voicing (docs/PROTOCOL.md "The chord's voicing"): its bytes, and what a room's chord gives
+    check(snstate.encode_voicing((54, 65, 70)) == [(0xBF, 59, 54), (0xBF, 59, 65), (0xBF, 59, 70),
+                                                    (0xBF, 60, 0x33 ^ 3 ^ 54 ^ 65 ^ 70)], "a voicing's bytes")
+    check(snstate.encode_voicing(None) == [], "no voicing: nothing sent")
+    m9 = snstate.mask_of([1, 5, 6, 8, 10])
+    check(snstate.voicing_of([80, 54, 65, 70, 73], m9) == (54, 65, 70, 73, 80), "lowest first")
+    check(snstate.voicing_of([54, 66.5], m9) is None, "a bent note: not sent")
+    check(snstate.voicing_of([54, 60], m9) is None, "a note outside the chord: not sent")
+    check(snstate.voicing_of(list(range(54, 65)), 0xFFF) is None, "more than ten notes: not sent")
+    doc = {"scaleInfo": {"pitchClasses": [1, 3, 5, 6, 8, 10, 0], "root": 1},
+           "chordInfo": {"name": "M9", "root": 6, "pitchClasses": [1, 5, 6, 8, 10], "voicing": [54, 65, 70, 73, 80]}}
+    st = rb.state_of(doc, ({}, {}))
+    check(st is not None and st[9] == (54, 65, 70, 73, 80), "a room's chord with its voicing: %r" % (st and st[9],))
+    check("voicing 54 65 70 73 80" in st[8], "the voicing is said")
+    enc = snstate.encode(st[0], st[1], st[2], st[3], voicing=st[9])
+    check([m[1] for m in enc][:6] == [59] * 5 + [60] and enc[-1][1] == 110, "the voicing goes before the commit")
+    plain = snstate.encode(st[0], st[1], st[2], st[3])
+    check(enc[-1] == plain[-1], "the state's own check is the same with a voicing or without")
+    del doc["chordInfo"]["voicing"]
+    check(rb.state_of(doc, ({}, {}))[9] is None, "no voicing in the room: none")
+    print("bridge: the beat, what comes next, the voicing, and the ports, %d failures" % fails)
     return 1 if fails else 0
 
 

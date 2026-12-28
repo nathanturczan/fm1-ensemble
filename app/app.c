@@ -47,6 +47,11 @@ enum { HB_NUM, HB_DEN, HB_PLAY, HB_BEAT, HB_FRAC, HB_N };
 #define HS_CC_NEXT_END 58u
 #define NX_SALT 0x15u
 #define NX_N 6u
+#define HS_CC_VOICE 59u                  /* a note of the chord's voicing as the host holds it (a MIDI note), repeated,
+                                          * before the state's commit; 60: their check (docs/PROTOCOL.md) */
+#define HS_CC_VOICE_END 60u
+#define VC_SALT 0x33u
+#define VC_MAX 10u
 static uint8_t hb_rx[HB_N], hb_have, nx_rx[NX_N], nx_have;
 static void hb_commit(uint32_t v);
 static void nx_commit(uint32_t v);
@@ -98,9 +103,54 @@ static uint8_t hs_root_fit(uint32_t mask, uint32_t root)
     return (uint8_t)(root % 12u);
 }
 
+/* The chord's voicing (issue #3; docs/PROTOCOL.md "The chord's voicing"): the pitches the host holds the chord at,
+ * lowest first. Sent before a state's commit with a check of its own, and taken with that state or not at all: a
+ * state that comes without one has none. vc_n 0: none. */
+static volatile uint8_t vc_note[VC_MAX], vc_n;
+static uint8_t vc_rx[VC_MAX], vc_rx_n, vc_rx_state;   /* (state: 0 none sent, 1 checked, 2 refused) */
+static uint32_t vc_bad;                  /* voicings refused: a bad check, too many notes, a note outside the chord */
+
+static uint32_t vc_take(uint32_t chord)  /* audio interrupt, at a state's commit: 1 when the voicing changed */
+{
+    uint8_t v[VC_MAX];
+    uint32_t i, j, n = vc_rx_state == 1u ? vc_rx_n : 0u, diff;
+    for (i = 0; i < n; i++)
+        if (!(chord >> (vc_rx[i] % 12u) & 1u))
+            n = 0, vc_bad++;             /* (a note that is not the chord's: none of it is taken) */
+    if (vc_rx_state == 2u)
+        vc_bad++;
+    for (i = 0; i < n; i++) {            /* lowest first */
+        uint8_t x = vc_rx[i];
+        for (j = i; j > 0 && v[j - 1u] > x; j--)
+            v[j] = v[j - 1u];
+        v[j] = x;
+    }
+    diff = n != vc_n;
+    for (i = 0; i < n; i++) {
+        diff |= vc_note[i] != v[i];
+        vc_note[i] = v[i];
+    }
+    vc_n = (uint8_t)n;
+    return diff;
+}
+
 static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
 {
     uint32_t i, sum = 0;
+    if (cc == HS_CC_VOICE) {
+        if (vc_rx_n < VC_MAX)
+            vc_rx[vc_rx_n++] = (uint8_t)(v & 0x7Fu);
+        else
+            vc_rx_state = 2;
+        return;
+    }
+    if (cc == HS_CC_VOICE_END) {
+        sum = VC_SALT ^ vc_rx_n;
+        for (i = 0; i < vc_rx_n; i++)
+            sum ^= vc_rx[i];
+        vc_rx_state = (uint8_t)(vc_rx_state != 2u && vc_rx_n && sum == v ? 1u : 2u);
+        return;
+    }
     if (cc >= HS_CC_FIRST && cc < HS_CC_FIRST + HS_N) {
         hs_rx[cc - HS_CC_FIRST] = (uint8_t)v;
         hs_have |= (uint8_t)(1u << (cc - HS_CC_FIRST));
@@ -216,6 +266,7 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
             hs_sname[i] = i <= hs_sname_n ? hs_sname_rx[i] : 0;
         }
         diff |= scale != hs_scale || chord != hs_chord || hs_root_fit(scale, hs_rx[HS_SCALE_ROOT]) != hs_sroot || croot != hs_croot;
+        diff |= vc_take(chord);
         diff |= bpm && bpm != hs_bpm10;      /* a host repeats its state so a follower knows it is there: only a */
         for (i = 0; i <= HS_NAME_MAX; i++)   /* state that changes something counts as a change */
             diff |= hs_cname[i] != (i <= hs_name_n ? hs_name_rx[i] : 0) || hs_room[i] != (i <= hs_room_n ? hs_room_rx[i] : 0);
@@ -242,6 +293,7 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
     hs_sname_n = 0;
     hs_tune_have = 0;
     hs_ext_sum = hs_ext_seen = hs_ext_ok = 0;
+    vc_rx_n = vc_rx_state = 0;
 }
 
 /* the 7 scale classes of the 57-scale network, as masks relative to the root (Ensemble Jammer's
@@ -269,9 +321,10 @@ static void colours_make(void);
 /* ------------------------------------------------------------- settings --- */
 /* Tonalign's three choices: where the notes come from, what is done with a note, and whether held notes move */
 enum { SRC_SCALE, SRC_CHORD, SRC_N };
-enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_DEGREES, FIX_THIRDS, FIX_N };
+enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_DEGREES, FIX_THIRDS, FIX_VOICING, FIX_N };
 static const char *const SRC_NAME[SRC_N] = {"SCALE", "CHORD"};
-static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "STACK WHITE", "DEGREES", "THIRDS"};
+static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "STACK WHITE", "DEGREES", "THIRDS",
+                                            "VOICING"};
 
 #define SET_MAGIC 0x454E5337u            /* "ENS7" */
 #define SET_MAGIC_6 0x454E5336u          /* "ENS6": the same without the drums, the parts' sounds counted from 1 */
@@ -354,6 +407,13 @@ typedef struct {
         uint8_t step[DP_NPAT][DR_N][DP_NSTEP / 4];   /* each drum's steps, two bits a step from the low end: 0 none,
                                                       * 1 a hit, 2 an accent */
     } dp;
+    struct {                             /* .. the pattern's bass line and chords (the same length and grid) */
+        uint8_t use_bass, use_chord;     /* 0: the bass (the chords) chosen on the accompaniment's page; else on */
+        uint8_t bass[DP_NPAT][DP_NSTEP]; /* a step: 0 none, else a note 1..DPB_N (DPB_NAME) */
+        uint8_t chord[DP_NPAT][DP_NSTEP / 4];   /* two bits a step, as a drum's */
+        uint8_t chain_on;                /* PLAY goes through the chain, a bar each */
+        uint8_t chain[DP_NSTEP];         /* patterns 1..DP_NPAT; the first 0 ends it */
+    } dq;
 } settings_t;
 #define DIM_N 4u
 static const uint8_t DIM_MIN[DIM_N] = {0, 1, 5, 15};   /* minutes */
@@ -463,6 +523,22 @@ static int32_t degree_note(int32_t offset, uint32_t mask, uint32_t root, int32_t
     return r < 0 || r > 127 ? -1 : r;
 }
 
+/* The keys as the host's voicing of the chord (issue #3): middle C is its lowest note at the pitch the host holds it,
+ * the keys above go up through its notes, and past the top (and under middle C) the voicing comes again as many
+ * octaves on as it is wide. */
+static int32_t voicing_note(int32_t offset)
+{
+    const int32_t n = vc_n;
+    int32_t deg, rep, span, r;
+    if (!n)
+        return -1;
+    deg = (offset % n + n) % n;
+    rep = (offset - deg) / n;
+    span = ((int32_t)vc_note[n - 1] - (int32_t)vc_note[0]) / 12 * 12 + 12;
+    r = (int32_t)vc_note[deg] + rep * span;
+    return r < 0 || r > 127 ? -1 : r;
+}
+
 static int32_t map_note(int32_t note)
 {
     static const int8_t WHITE[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};
@@ -487,6 +563,11 @@ static int32_t map_note(int32_t note)
                                           * or the scale's */
         return degree_note(note - 60, scale & 0xFFFu ? scale & 0xFFFu : mask,
                            set.source == SRC_CHORD && hs_chord ? hs_croot % 12u : root, 2);
+    case FIX_VOICING:                    /* the chord as the host voices it; none sent: the chord (or the set)
+                                          * stacked from its root */
+        if (vc_n)
+            return voicing_note(note - 60);
+        return degree_note(note - 60, hs_chord ? hs_chord & 0xFFFu : mask, hs_chord ? hs_croot % 12u : root, 1);
     default:
         break;
     }
@@ -1592,48 +1673,115 @@ static volatile uint8_t acc_walk_want;   /* the walking bass's rhythm: ACC_WALK_
  * whenever a step, the length, or the choice changes. A row goes round at the pattern's length whatever the bar's,
  * so a pattern of twelve steps drifts against a bar of sixteen. On a style whose grid the pattern's does not fit
  * (sixteenths on a triplet style, triplets on any other) the style's own drums play. */
-static char dp_text[DR_N][DP_NSTEP + 1u];
-static acc_drum_t dp_rows[DR_N];
-static volatile uint8_t dp_use_want, dp_spb_want = 4;
+#define DP_ROWS (DR_N + 3u)              /* the page's rows: the drums, then BASS, CHORDS, and CHAIN */
+#define DP_BASS DR_N
+#define DP_CHORD (DR_N + 1u)
+#define DP_CHAIN (DR_N + 2u)
+/* a step of the bass row: a note by what it is in the harmony of the moment, never a pitch */
+#define DPB_N 8u
+static const char *const DPB_NAME[DPB_N + 1u] = {"NONE", "BOTTOM", "TONE 2", "TONE 3", "TONE 4", "OCTAVE",
+                                                 "TONE UNDER", "APPROACH", "NEXT"};
+static const char DPB_MARK[DPB_N + 1u] = {' ', '1', '2', '3', '4', '8', 'U', 'A', 'N'};
+static const acc_role_t DPB_ROLE[DPB_N + 1u] = {{ACC_REST, 0, 0},  {ACC_CHORD, 0, 0},  {ACC_CHORD, 1, 0},
+                                                {ACC_CHORD, 2, 0}, {ACC_CHORD, 3, 0},  {ACC_CHORD, 0, 1},
+                                                {ACC_CHORD, -1, 0}, {ACC_APPROACH, -1, 0}, {ACC_TARGET, 0, 0}};
+/* every pattern written out as the engine reads it (text rows, and the bass's roles), so the audio interrupt can go
+ * from one to the next at a bar line by itself (the chain) */
+static char dp_text[DP_NPAT][DR_N + 2u][DP_NSTEP + 1u];   /* (row DR_N: the bass's rhythm; DR_N + 1: the chords') */
+static acc_drum_t dp_rows[DP_NPAT][DR_N];
+static acc_role_t dp_roles[DP_NPAT][DP_NSTEP];
+static acc_bass_t dp_bass[DP_NPAT];
+static acc_pat_t dp_chord[DP_NPAT];
+static volatile uint8_t dp_use_want, dp_bass_want, dp_chord_want;   /* each: 0 not used, else the pattern + 1 */
+static volatile uint8_t dp_chain_n;      /* the chain's length while it is on; 0: off */
+static volatile uint8_t dp_chain[DP_NSTEP];
+static volatile uint8_t dp_now;          /* audio interrupt: the pattern playing (the chain's, or the one shown) */
 static uint32_t dp_len(uint32_t p)
 {
     uint32_t l = set.dp.len[p % DP_NPAT];
     return l >= 1u && l <= DP_NSTEP ? l : DP_NSTEP;
 }
-static uint32_t dp_get(uint32_t p, uint32_t d, uint32_t st)   /* 0 none, 1 a hit, 2 an accent */
+static uint32_t dp_get(uint32_t p, uint32_t d, uint32_t st)   /* a drum's or the chords' step: 0 none, 1 a hit, 2 an
+                                                               * accent; the bass's: 0 none, else its note 1..DPB_N;
+                                                               * the chain's: 0 none, else a pattern 1.. */
 {
-    uint32_t v = set.dp.step[p % DP_NPAT][d % DR_N][st >> 2 & 3u] >> (2u * (st & 3u)) & 3u;
+    uint32_t v;
+    p %= DP_NPAT;
+    st %= DP_NSTEP;
+    if (d == DP_CHAIN)
+        return set.dq.chain[st] <= DP_NPAT ? set.dq.chain[st] : 0u;
+    if (d == DP_BASS)
+        return set.dq.bass[p][st] <= DPB_N ? set.dq.bass[p][st] : 0u;
+    v = (d == DP_CHORD ? set.dq.chord[p][st >> 2] : set.dp.step[p][d % DR_N][st >> 2]) >> (2u * (st & 3u)) & 3u;
     return v > 2u ? 2u : v;
 }
 static void dp_put(uint32_t p, uint32_t d, uint32_t st, uint32_t v)
 {
-    uint8_t *b = &set.dp.step[p % DP_NPAT][d % DR_N][st >> 2 & 3u];
-    *b = (uint8_t)((*b & ~(3u << (2u * (st & 3u)))) | (v & 3u) << (2u * (st & 3u)));
-}
-static void dp_build(void)               /* main loop */
-{
-    uint32_t d, j, p, len;
-    if (!set.dp.use || set.dp.use > DP_NPAT) {
-        dp_use_want = 0;
+    uint8_t *b;
+    p %= DP_NPAT;
+    st %= DP_NSTEP;
+    if (d == DP_CHAIN) {
+        set.dq.chain[st] = (uint8_t)v;
         return;
     }
-    p = set.dp.use - 1u;
-    len = dp_len(p);
-    for (d = 0; d < DR_N; d++) {
-        for (j = 0; j < len; j++)
-            dp_text[d][j] = (char)('0' + dp_get(p, d, j));
-        dp_text[d][len] = 0;
-        dp_rows[d].sound = (uint8_t)d;
-        dp_rows[d].rhythm = dp_text[d];
+    if (d == DP_BASS) {
+        set.dq.bass[p][st] = (uint8_t)v;
+        return;
     }
-    dp_spb_want = (uint8_t)(set.dp.grid[p] ? 3u : 4u);
-    dp_use_want = 1;
+    b = d == DP_CHORD ? &set.dq.chord[p][st >> 2] : &set.dp.step[p][d % DR_N][st >> 2];
+    *b = (uint8_t)((*b & ~(3u << (2u * (st & 3u)))) | (v & 3u) << (2u * (st & 3u)));
+}
+static uint32_t dp_chain_len(void)       /* the chain's patterns, to the first empty place */
+{
+    uint32_t n = 0;
+    while (n < DP_NSTEP && set.dq.chain[n] >= 1u && set.dq.chain[n] <= DP_NPAT)
+        n++;
+    return n;
+}
+static void dp_build(void)               /* main loop: every pattern, and what PLAY uses */
+{
+    uint32_t d, j, p, n;
+    for (p = 0; p < DP_NPAT; p++) {
+        const uint32_t len = dp_len(p);
+        for (d = 0; d < DR_N + 2u; d++) {
+            for (j = 0; j < len; j++)
+                dp_text[p][d][j] = (char)('0' + (d == DP_BASS ? dp_get(p, d, j) != 0u : dp_get(p, d, j)));
+            dp_text[p][d][len] = 0;
+            if (d < DR_N) {
+                dp_rows[p][d].sound = (uint8_t)d;
+                dp_rows[p][d].rhythm = dp_text[p][d];
+            }
+        }
+        for (j = 0; j < DP_NSTEP; j++)
+            dp_roles[p][j] = DPB_ROLE[dp_get(p, DP_BASS, j)];
+        dp_bass[p].name = "PATTERN";
+        dp_bass[p].steps_per_beat = dp_chord[p].steps_per_beat = (uint8_t)(set.dp.grid[p] ? 3u : 4u);
+        dp_bass[p].rhythm = dp_text[p][DP_BASS];
+        dp_bass[p].roles = dp_roles[p];
+        dp_bass[p].nroles = (uint8_t)DP_NSTEP;
+        dp_bass[p].per_step = 1;
+        dp_chord[p].name = "PATTERN";
+        dp_chord[p].rhythm = dp_text[p][DP_CHORD];
+    }
+    n = set.dq.chain_on ? dp_chain_len() : 0u;
+    for (j = 0; j < n; j++)
+        dp_chain[j] = (uint8_t)(set.dq.chain[j] - 1u);
+    dp_chain_n = (uint8_t)n;
+    p = set.dp.pat % DP_NPAT + 1u;
+    dp_use_want = (uint8_t)(set.dp.use ? p : 0u);
+    dp_bass_want = (uint8_t)(set.dq.use_bass ? p : 0u);
+    dp_chord_want = (uint8_t)(set.dq.use_chord ? p : 0u);
+}
+static uint32_t dp_used(void) { return set.dp.use || set.dq.use_bass || set.dq.use_chord; }
+static const char *dp_row_name(uint32_t r)
+{
+    return r == DP_BASS ? "BASS" : r == DP_CHORD ? "CHORDS" : r == DP_CHAIN ? "CHAIN" : dr_name(r);
 }
 static int32_t dp_at(void)               /* the step of the pattern shown that sounded last, or -1 (it is not playing) */
 {
     const uint32_t p = set.dp.pat % DP_NPAT, c = acc.cnt[2];
     int f;
-    if (!acc_running || set.dp.use != p + 1u || !acc.style || !(f = acc_fit(acc.style, set.dp.grid[p] ? 3 : 4)))
+    if (!acc_running || !dp_used() || dp_now != p || !acc.style || !(f = acc_fit(acc.style, set.dp.grid[p] ? 3 : 4)))
         return -1;
     return (int32_t)((c ? c - 1u : 0u) / (uint32_t)f % dp_len(p));
 }
@@ -1673,6 +1821,9 @@ static void style_stepped(void)
 #ifdef PLAT_HOST
 static uint32_t fill_bass_n, fill_chord_n;   /* the simulator's count of notes begun in a fill's figures */
 #endif
+#ifdef PLAT_HOST
+static uint32_t chord_strikes, chord_on_at = 0xFFFFFFFFu;   /* (the tests) chords struck, a strike counted once */
+#endif
 static void acc_emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_t on)
 {
     uint32_t p = part == ACC_PART_BASS ? SA_BASS : SA_CHORDS;
@@ -1686,6 +1837,10 @@ static void acc_emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_
         return;
     }
 #ifdef PLAT_HOST
+    if (on && part == ACC_PART_CHORD && acc_at != chord_on_at) {
+        chord_on_at = acc_at;
+        chord_strikes++;
+    }
     if (on && part == ACC_PART_BASS && acc.lfill[0] == 1)
         fill_bass_n++;
     if (on && part == ACC_PART_CHORD && acc.lfill[1] == 1)
@@ -1893,17 +2048,19 @@ static uint32_t hb_following(void)       /* FH_*: how far the host is followed n
 
 /* The bar's length in eighths as it should be now, and what has it: the player's own choice, else the host's bar
  * while it is followed to the bar, else the style's own (0). A bar with a half beat at its end (7/8) is a whole
- * number of steps where the style has two or four steps to a beat; a triplet style has no step there, so on one
- * the player's choice loses its half beat and the host's bar is not taken (its beat still is). */
+ * number of steps where the style has two or four steps to a beat. A triplet style has no step at the half beat's
+ * end: there the bar's last half beat is one step, as long as an eighth (three swung beats and an eighth: bar_steps
+ * counts it, bar_ticks is the true length, and acc_tick leaves out the step that would fall inside it). That needs
+ * the clock's own bar, so where only some layers have the bar (not ALL) a triplet style's loses its half beat. */
 static uint32_t meter_eff(uint32_t *tgt)
 {
     const uint32_t odd = acc.style->steps_per_beat & 1u;
     *tgt = mtgt_want % PT_N;
     if (!meter_want && hb_q && follow_mode() >= FH_BAR) {
         *tgt = PT_ALL;
-        return (hb_q & 1u) && odd ? 0u : hb_q;
+        return hb_q;
     }
-    return (meter_want & 1u) && odd ? meter_want - 1u : meter_want;
+    return (meter_want & 1u) && odd && *tgt != PT_ALL ? meter_want - 1u : meter_want;
 }
 
 /* What comes next (docs/PROTOCOL.md "What comes next"; issue #31): the harmony the host is about to move to, as
@@ -1933,9 +2090,16 @@ static void nx_commit(uint32_t v)        /* audio interrupt */
     nx_croot = nx_rx[5];
 }
 
-static uint32_t bar_steps(void)          /* the clock's bar, in the style's steps */
+static uint32_t half_lines;              /* bar lines of bars with a half beat (the clock counted again from each) */
+static uint32_t bar_steps(void)          /* the clock's bar, in the style's steps (a half beat at the end of a
+                                          * triplet style's: one step, rounded down here) */
 {
     return meter_now && mtgt_now == PT_ALL ? (uint32_t)meter_now * acc.style->steps_per_beat / 2u : acc.style->steps;
+}
+static uint32_t bar_ticks(void)          /* .. and in the clock's ticks: its true length */
+{
+    return meter_now && mtgt_now == PT_ALL ? (uint32_t)meter_now * (CLK_PPQ / 2u)
+                                           : CLK_PPQ * acc.style->steps / acc.style->steps_per_beat;
 }
 
 static void meter_take(void)             /* audio interrupt: what was asked for is in effect from here (a bar line) */
@@ -1988,6 +2152,7 @@ static int acc_ready(int hold)           /* audio interrupt */
 {
     uint32_t want = acc_want, style = acc_style_want % ACC_NSTYLES, boct = acc_boct_want % ACC_NBOCT, start = 0;
     const acc_bass_t *bass = acc_bass_want % ACC_NBASSES ? &ACC_BASSES[acc_bass_want % ACC_NBASSES] : 0;
+    uint32_t dpn = dp_chain_n, dpp;
     if (acc_style_now != style && (acc_style_now == 0xFF || !acc_running)) {   /* a style while it is stopped: from
                                                                                  * its first step. (While it plays:
                                                                                  * style_switch, on a beat) */
@@ -2000,7 +2165,14 @@ static int acc_ready(int hold)           /* audio interrupt */
         acc_style_now = (uint8_t)style;
         acc_harmony();
     }
-    acc.chord_pat = &ACC_CHORD_PATS[acc_pat_want % ACC_NCHORD_PATS];
+    /* the player's own pattern: the one shown, or with the chain on the chain's for this bar (the drums' count of
+     * bars: every layer changes with it) */
+    dpp = dpn && acc_style_now != 0xFF ? dp_chain[acc.barno[2] % dpn] % DP_NPAT
+                                       : (uint32_t)(dp_use_want | dp_bass_want | dp_chord_want ? (dp_use_want | dp_bass_want | dp_chord_want) - 1u : 0u) % DP_NPAT;
+    dp_now = (uint8_t)dpp;
+    if (dp_bass_want)
+        bass = &dp_bass[dpp];
+    acc.chord_pat = dp_chord_want ? &dp_chord[dpp] : &ACC_CHORD_PATS[acc_pat_want % ACC_NCHORD_PATS];
     acc.change = (uint8_t)(chg_mode() == CH_BEAT ? ACC_CHANGE_BEAT : chg_mode() == CH_BAR ? ACC_CHANGE_BAR
                            : ACC_CHANGE_STEP);   /* (NOW and 32ND: sooner than the step where they can, chg_take) */
     if (acc.bass != bass) {
@@ -2016,9 +2188,9 @@ static int acc_ready(int hold)           /* audio interrupt */
         acc.walk_rhythm = (uint8_t)(acc_walk_want % 3u);
         acc.walk_dirty = 1;
     }
-    acc.udrum = dp_use_want ? dp_rows : 0;   /* the player's own drum pattern, or the style's drums */
+    acc.udrum = dp_use_want ? dp_rows[dpp] : 0;   /* the player's own drum pattern, or the style's drums */
     acc.udrum_n = (uint8_t)DR_N;
-    acc.udrum_spb = dp_spb_want;
+    acc.udrum_spb = dp_bass[dpp].steps_per_beat ? dp_bass[dpp].steps_per_beat : 4u;
     acc.bass_lo = (uint8_t)ACC_BASS_LO(boct);
     acc.bottom_bass = (int8_t)(12 * ((int32_t)boct - 1));   /* by a key: the key's own note at octave 1 (as the
                                                              * bass voices sound, an octave under the chord's bottom) */
@@ -2102,6 +2274,8 @@ static int acc_tick(uint32_t t, uint32_t layers)   /* audio interrupt */
 {
     if (!acc_running || !layers || t % (CLK_PPQ / acc.style->steps_per_beat))
         return 0;
+    if (layers == ACC_L_ALL && t % bar_ticks() / (CLK_PPQ / acc.style->steps_per_beat) >= bar_steps())
+        return 0;                        /* (inside the half beat that ends a triplet style's bar: no step) */
     acc_step_layers(&acc, layers);
     style_stepped();
     chg_stepped(layers);
@@ -2251,7 +2425,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         rg_frames = 0;
         sq_pos = 0;
     }
-    bar = CLK_PPQ * bar_steps() / acc.style->steps_per_beat;
+    bar = bar_ticks();
     per = CLK_PPQ / acc.style->steps_per_beat;
     hb_want = 0;
     hb_err = 0;
@@ -2289,6 +2463,13 @@ static void beat_run(uint32_t n)         /* audio interrupt */
     while (clk_advance(&clk, fb, ck, &t)) {
         int line = 0;
         fb = 0;
+        if (bar % CLK_PPQ && t && t % bar == 0) {   /* a bar with a half beat: the clock counts from each bar line,
+                                                    * so its beats are the bar's own and not half a beat off in
+                                                    * every other bar */
+            clk_phase(&clk, 1, clk.acc);
+            t = 0;
+            half_lines++;
+        }
         if (hb_want && t % per == 0) {       /* the step of ours nearest the host's line: a bar's first from here */
             const int32_t d = hb_wrap(hb_place(), (int32_t)(hb_want == 2 ? bar : CLK_PPQ) * HB_U);
             if (d <= (int32_t)per * (HB_U / 2) && d > -(int32_t)per * (HB_U / 2)) {
@@ -2345,7 +2526,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
                 clk_phase(&clk, 1, clk.acc);     /* (this bar line is tick 0 of a bar that may be another length) */
                 t = 0;
                 sq_pos = 0;
-                bar = CLK_PPQ * bar_steps() / acc.style->steps_per_beat;
+                bar = bar_ticks();
                 rg_next = 0;
             } else if (poly_layers() && acc_running && t && pfeel_now == PF_SNAPPED) {   /* the bar's steps are all
                                                                                          * sounded by now */
@@ -2812,6 +2993,7 @@ static void settings_defaults(void)
     set.dim = 0;
     set.walk = 0;
     memset(&set.dp, 0, sizeof set.dp);
+    memset(&set.dq, 0, sizeof set.dq);
     set.transpose = 0;
     set.mono = 0;
     set.glide = 0;
@@ -2970,6 +3152,8 @@ void app_init(void)
         set.walk = 0;
     if (set.dp.use > DP_NPAT || set.dp.pat >= DP_NPAT)
         set.dp.use = set.dp.pat = 0;
+    if (set.dq.use_bass > 1u || set.dq.use_chord > 1u || set.dq.chain_on > 1u)
+        memset(&set.dq, 0, sizeof set.dq);
     for (i = 0; i < DP_NPAT; i++) {
         if (set.dp.len[i] > DP_NSTEP)
             set.dp.len[i] = 0;
@@ -3134,6 +3318,8 @@ static struct {
     uint8_t boot_home;                   /* HOME held at switch-on: 1 watched, 2 over */
     uint32_t boot_at, boot_t0;
     uint8_t menu, drum, setrow;          /* the cursors of the home screen, the drums' page, and the settings' */
+    uint8_t dprow, dpdeg;                /* a pattern's page: the row under the cursor (DP_ROWS), and the note K4
+                                          * chose for the bass's steps (1..DPB_N; 0: the first) */
     uint8_t design, frow;                /* .. of the sound design's list, and the filter's row of knobs */
     uint8_t lrow;                        /* .. and the LFO's */
     uint8_t sq_cur, sq_rec;              /* the sequencer's page: the step under the cursor; REC is on (a key writes
@@ -3820,10 +4006,13 @@ static void lights(uint32_t btn, uint32_t keys)
             w++;
         }
     }
-    if (ui.page == PG_DPAT) {                /* a drum pattern's page: the white keys are the steps of the drum under
-                                              * the cursor: a hit glows, an accent and the step playing brighter */
-        const uint32_t pt = set.dp.pat % DP_NPAT, len = dp_len(pt);
-        const int32_t at = dp_at();
+    if (ui.page == PG_DPAT) {                /* a pattern's page: the white keys are the steps of the row under the
+                                              * cursor: a step that is set glows, an accent and the step playing
+                                              * brighter (the chain's row: its places, and the one playing) */
+        const uint32_t pt = set.dp.pat % DP_NPAT, row = ui.dprow % DP_ROWS;
+        const uint32_t len = row == DP_CHAIN ? DP_NSTEP : dp_len(pt);
+        const int32_t at = row == DP_CHAIN ? (acc_running && dp_chain_n ? (int32_t)(acc.barno[2] % dp_chain_n) : -1)
+                                           : dp_at();
         uint32_t w = 0;
         dim = mid = 0;
         for (k = 0; k < NKEYS && w < DP_NSTEP; k++) {
@@ -3831,10 +4020,12 @@ static void lights(uint32_t btn, uint32_t keys)
             uint32_t v;
             if (!WHITE[(53u + k) % 12u])
                 continue;
-            v = w < len ? dp_get(pt, ui.drum, w) : 0u;
+            v = w < len ? dp_get(pt, row, w) : 0u;
+            if (row == DP_CHAIN && w >= dp_chain_len())
+                v = 0;
             if (v)
                 dim |= 1u << k;
-            if (v > 1u || (int32_t)w == at)
+            if ((v > 1u && row != DP_BASS && row != DP_CHAIN) || (int32_t)w == at)
                 mid |= 1u << k;
             w++;
         }
@@ -3996,7 +4187,7 @@ static const struct { const char *name, *by; uint8_t page, there; } MENU[] = {
     {"SETTINGS", "GLO", PG_SETUP, 1},
     {"SEQUENCER", "SEQ SEQ", PG_SEQ, 1},
     {"OSCILLOSCOPE", "", PG_SCOPE, 1},   /* the sound as a line (the stock FM-1's home screen) */
-    {"DRUM PATTERN", "SEQ SEQ SEQ", PG_DPAT, 1},   /* a pattern of the player's own for the accompaniment's drums */
+    {"PATTERNS", "SEQ SEQ SEQ", PG_DPAT, 1},   /* patterns of the player's own for the accompaniment: drums, bass, chords */
     {"MELODY MAKER", "NOT YET", 0, 0},
 };
 #define MENU_N (sizeof MENU / sizeof MENU[0])
@@ -4360,29 +4551,58 @@ static void input(void)
             ui.redraw = 1;
             continue;
         }
-        if (ui.page == PG_DPAT) {            /* a drum pattern's page: the white keys are its steps, 01 to 16 as they
-                                              * are printed, for the drum under the cursor: none, a hit, an accent,
-                                              * and round. The black keys play as ever */
+        if (ui.page == PG_DPAT) {            /* a pattern's page: the white keys are the steps, 01 to 16 as they are
+                                              * printed, of the row under the cursor. A drum's and the chords':
+                                              * none, a hit, an accent, and round. The bass's: the note K4 chose,
+                                              * and off again. The chain's: the pattern shown goes to that place
+                                              * (the next free one at most), and the same again ends the chain
+                                              * there. The black keys play as ever */
             static const uint8_t WHITE[12] = {1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1};
             if (WHITE[(53u + k) % 12u]) {
-                uint32_t j, w = 0;
+                const uint32_t pt = set.dp.pat % DP_NPAT, row = ui.dprow % DP_ROWS;
+                uint32_t j, w = 0, v;
+                char a[24] = "", n[8];
                 if (!(keys & bit) || (ui.keys & bit))
                     continue;
                 for (j = 0; j < k; j++)
                     w += WHITE[(53u + j) % 12u];
-                if (w < dp_len(set.dp.pat)) {
-                    const uint32_t v = (dp_get(set.dp.pat, ui.drum, w) + 1u) % 3u;
-                    char a[24] = "", n[8];
-                    dp_put(set.dp.pat, ui.drum, w, v);
+                int_text((int32_t)w + 1, n);
+                if (row == DP_CHAIN) {
+                    const uint32_t cl = dp_chain_len();
+                    if (w <= cl) {
+                        if (w < cl && set.dq.chain[w] == pt + 1u) {
+                            for (j = w; j < DP_NSTEP; j++)
+                                set.dq.chain[j] = 0;
+                            app_say("CHAIN ENDS BEFORE", n);
+                        } else {
+                            char t2[16] = "PATTERN ", n2[8];
+                            set.dq.chain[w] = (uint8_t)(pt + 1u);
+                            int_text((int32_t)pt + 1, n2);
+                            text_cat(t2, n2);
+                            text_cat(a, "CHAIN ");
+                            text_cat(a, n);
+                            app_say(a, t2);
+                        }
+                        if (!dp_chain_len())
+                            set.dq.chain_on = 0;
+                        dp_build();
+                        changed();
+                    }
+                } else if (w < dp_len(pt)) {
+                    v = dp_get(pt, row, w);
+                    if (row == DP_BASS)
+                        v = v == (ui.dpdeg ? ui.dpdeg : 1u) ? 0u : (ui.dpdeg ? ui.dpdeg : 1u);
+                    else
+                        v = (v + 1u) % 3u;
+                    dp_put(pt, row, w, v);
                     dp_build();
                     changed();
-                    if (v && !acc_want)
+                    if (v && !acc_want && row < DR_N)
                         drum_hear();
-                    text_cat(a, dr_name(ui.drum));
+                    text_cat(a, dp_row_name(row));
                     text_cat(a, " STEP ");
-                    int_text((int32_t)w + 1, n);
                     text_cat(a, n);
-                    app_say(a, v == 0u ? "OFF" : v == 1u ? "HIT" : "ACCENT");
+                    app_say(a, row == DP_BASS ? (v ? DPB_NAME[v] : "OFF") : v == 0u ? "OFF" : v == 1u ? "HIT" : "ACCENT");
                 }
                 ui.redraw = 1;
                 continue;
@@ -4524,7 +4744,7 @@ static void input(void)
                 app_say("SEQUENCER", "");
             } else if (ui.page == PG_SEQ) {
                 page_open(PG_DPAT);
-                app_say("DRUM PATTERN", "");
+                app_say("PATTERNS", "");
             } else if (ui.page == PG_DPAT) {
                 ui.page = 0;
             } else {
@@ -4536,12 +4756,22 @@ static void input(void)
             ui.sq_rec_t = plat_ms();
         } else if (k == B_SEL && ui.page == PG_SEQ && ui.sq_rec) {   /* SEL while steps are entered: a rest */
             sq_enter(0);
-        } else if (k == B_SEL && ui.page == PG_DPAT) {   /* SEL on a drum pattern's page: that drum's row is cleared */
-            memset(set.dp.step[set.dp.pat % DP_NPAT][ui.drum % DR_N], 0, DP_NSTEP / 4u);
+        } else if (k == B_SEL && ui.page == PG_DPAT) {   /* SEL on a pattern's page: the row under the cursor is cleared */
+            const uint32_t pt = set.dp.pat % DP_NPAT, row = ui.dprow % DP_ROWS;
+            if (row == DP_CHAIN) {
+                memset(set.dq.chain, 0, sizeof set.dq.chain);
+                set.dq.chain_on = 0;
+            } else if (row == DP_BASS) {
+                memset(set.dq.bass[pt], 0, DP_NSTEP);
+            } else if (row == DP_CHORD) {
+                memset(set.dq.chord[pt], 0, DP_NSTEP / 4u);
+            } else {
+                memset(set.dp.step[pt][row], 0, DP_NSTEP / 4u);
+            }
             dp_build();
             changed();
             ui.redraw = 1;
-            app_say(dr_name(ui.drum), "ROW CLEARED");
+            app_say(dp_row_name(row), "ROW CLEARED");
         } else if (k == B_REC && acc_want) { /* REC with the accompaniment playing: a fill-in */
             acc_fill_seq++;
             app_say("FILL", ACC_STYLES[set.acc_style].name);
@@ -4978,23 +5208,32 @@ static void input(void)
             }
             changed();
             ui.redraw = 1;
-        } else if (ui.page == PG_DPAT && (k == EN_SELECT || (k >= EN_K1 && k <= EN_K3) || k == EN_ALGO)) {
-            /* a drum pattern's page: SELECT the drum; K1 the pattern, K2 its length, K3 its grid; ALGO whether PLAY
-             * uses it for the drums */
-            const uint32_t pt = set.dp.pat % DP_NPAT;
+        } else if (ui.page == PG_DPAT && (k == EN_SELECT || (k >= EN_K1 && k <= EN_K4) || k == EN_ALGO)) {
+            /* a pattern's page: SELECT the row (the drums, BASS, CHORDS, CHAIN); K1 the pattern, K2 its length, K3
+             * its grid, K4 the note the bass's steps are given; ALGO whether PLAY uses the row's part of it (the
+             * drums, the bass, the chords), or on the chain's row whether PLAY goes through the chain */
+            const uint32_t pt = set.dp.pat % DP_NPAT, row = ui.dprow % DP_ROWS;
             char t[8];
             if (k == EN_SELECT) {
-                ui.drum = (uint8_t)clamp((int32_t)ui.drum + clamp(e, -4, 4), 0, (int32_t)DR_N - 1);
-                if (!acc_want)
-                    drum_hear();
-                app_say("DRUM", dr_name(ui.drum));
+                ui.dprow = (uint8_t)clamp((int32_t)row + clamp(e, -4, 4), 0, (int32_t)DP_ROWS - 1);
+                if (ui.dprow < DR_N) {
+                    ui.drum = ui.dprow;
+                    if (!acc_want)
+                        drum_hear();
+                    app_say("DRUM", dr_name(ui.drum));
+                } else {
+                    app_say("ROW", dp_row_name(ui.dprow));
+                }
+            } else if (k == EN_K4) {
+                ui.dpdeg = (uint8_t)clamp((int32_t)(ui.dpdeg ? ui.dpdeg : 1u) + (e > 0 ? 1 : -1), 1, (int32_t)DPB_N);
+                app_say("BASS NOTE", DPB_NAME[ui.dpdeg]);
             } else {
                 if (k == EN_K1) {
                     set.dp.pat = (uint8_t)clamp((int32_t)pt + (e > 0 ? 1 : -1), 0, (int32_t)DP_NPAT - 1);
                     if (set.dp.use)          /* (in use: the one shown is the one heard) */
                         set.dp.use = (uint8_t)(set.dp.pat + 1u);
                     int_text((int32_t)set.dp.pat + 1, t);
-                    app_say("DRUM PATTERN", t);
+                    app_say("PATTERN", t);
                 } else if (k == EN_K2) {
                     set.dp.len[pt] = (uint8_t)clamp((int32_t)dp_len(pt) + (e > 0 ? 1 : -1), 1, (int32_t)DP_NSTEP);
                     int_text(set.dp.len[pt], t);
@@ -5002,6 +5241,15 @@ static void input(void)
                 } else if (k == EN_K3) {
                     set.dp.grid[pt] = (uint8_t)(e > 0);
                     app_say("PATTERN GRID", set.dp.grid[pt] ? "TRIPLETS" : "16THS");
+                } else if (row == DP_CHAIN) {
+                    set.dq.chain_on = (uint8_t)(e > 0 && dp_chain_len());
+                    app_say("CHAIN", set.dq.chain_on ? "ON" : dp_chain_len() ? "OFF" : "EMPTY");
+                } else if (row == DP_BASS) {
+                    set.dq.use_bass = (uint8_t)(e > 0);
+                    app_say("PLAY'S BASS", set.dq.use_bass ? "THIS PATTERN" : "AS CHOSEN");
+                } else if (row == DP_CHORD) {
+                    set.dq.use_chord = (uint8_t)(e > 0);
+                    app_say("PLAY'S CHORDS", set.dq.use_chord ? "THIS PATTERN" : "AS CHOSEN");
                 } else {
                     set.dp.use = (uint8_t)(e > 0 ? pt + 1u : 0u);
                     app_say("PLAY'S DRUMS", set.dp.use ? "THIS PATTERN" : "STYLE'S OWN");
@@ -5437,7 +5685,7 @@ static void draw(void)
                     : ui.page == PG_MENU ? "HOME" : ui.page == PG_SOUNDS ? "SOUNDS" : ui.page == PG_DRUMS ? "DRUMS"
                     : ui.page == PG_SETUP ? "SETTINGS" : ui.page == PG_FILTER ? (ui.frow < 2u ? "FILTER" : FX_ROW_NAME[ui.frow % FX_ROWS])
                     : ui.page == PG_DESIGN ? "SOUND DESIGN" : ui.page == PG_SEQ ? "SEQUENCER"
-                    : ui.page == PG_SCOPE ? "OSCILLOSCOPE" : ui.page == PG_DPAT ? "DRUM PATTERN" : APP_NAME, C_WHITE);
+                    : ui.page == PG_SCOPE ? "OSCILLOSCOPE" : ui.page == PG_DPAT ? "PATTERN" : APP_NAME, C_WHITE);
             if (acc_want && ui.page != PG_STYLES && x <= 124) {   /* PLAY running: the style, where the title leaves room, */
                 x = cv_text(x + 8, 9, &FONT_XS, ACC_STYLES[set.acc_style].name, C_GRAY);   /* and a polyrhythm */
                 if (set.acc_ratio != POLY_ONE && x <= 160)
@@ -5632,12 +5880,16 @@ static void draw(void)
         cv_text(10, 114, &FONT_XS, ui.sq_rec ? "a key: its note   SEL: a rest   REC: done"
                 : "REC: enter steps (hold: clear)   SELECT: step", C_GRAY);
     } else if (ui.page == PG_DPAT) {
-        /* a drum pattern: its number in a bar across the top, and whether PLAY uses it; six of the drums' rows at a
-         * time round the one under the cursor, a mark a step (a hit grey and low, an accent white and tall, a dot
-         * where there is none, larger on the beats; steps past the length left out), a line over the step playing;
-         * then the knobs */
+        /* a pattern: its number in a bar across the top, and whether PLAY uses the part of it under the cursor; six
+         * of the rows at a time round that one (the drums, BASS, CHORDS, CHAIN), a mark a step (a hit grey and low,
+         * an accent white and tall, a dot where there is none, larger on the beats; steps past the length left
+         * out; the bass's steps by their notes' marks; the chain's places by their patterns' numbers), a line over
+         * the step playing; then the knobs */
         const uint32_t pt = set.dp.pat % DP_NPAT, len = dp_len(pt), spb = set.dp.grid[pt] ? 3u : 4u;
-        const uint32_t top = ui.drum < 3u ? 0u : ui.drum + 3u > DR_N ? DR_N - 6u : ui.drum - 3u;
+        const uint32_t row = ui.dprow % DP_ROWS, cl = dp_chain_len();
+        const uint32_t top = row < 3u ? 0u : row + 3u > DP_ROWS ? DP_ROWS - 6u : row - 3u;
+        const uint32_t used = row == DP_CHAIN ? set.dq.chain_on : row == DP_BASS ? set.dq.use_bass
+                              : row == DP_CHORD ? set.dq.use_chord : set.dp.use == pt + 1u;
         const int32_t at = dp_at();
         uint32_t j, r;
         char num[8];
@@ -5648,24 +5900,31 @@ static void draw(void)
         text_cat(t, num);
         cv_text(10, 3, &FONT_B, t, C_BLACK);
         {
-            const char *v = set.dp.use == pt + 1u ? "PLAY: THIS PATTERN" : "PLAY: STYLE'S DRUMS";
+            const char *v = row == DP_CHAIN ? (used ? "PLAY: THE CHAIN" : "PLAY: ONE PATTERN")
+                            : row == DP_BASS ? (used ? "PLAY: THIS BASS" : "PLAY: BASS AS CHOSEN")
+                            : row == DP_CHORD ? (used ? "PLAY: THESE CHORDS" : "PLAY: CHORDS AS CHOSEN")
+                            : used ? "PLAY: THESE DRUMS" : "PLAY: STYLE'S DRUMS";
             cv_text(230 - text_w(&FONT_XS, v), 6, &FONT_XS, v, C_BLACK);
         }
         for (r = 0; r < 6u; r++) {
-            const uint32_t d = top + r;
+            const uint32_t d = top + r, n = d == DP_CHAIN ? DP_NSTEP : len;
             const int32_t y = 26 + (int32_t)r * 11;
-            cv_text(4, y, &FONT_XS, dr_name(d), d == ui.drum ? C_WHITE : C_GRAY);
-            if (d == ui.drum)
+            cv_text(4, y, &FONT_XS, dp_row_name(d), d == row ? C_WHITE : C_GRAY);
+            if (d == row)
                 cv_rect(0, y + 1, 2, 9, C_WHITE);
-            for (j = 0; j < len; j++) {
+            for (j = 0; j < n; j++) {
                 const int32_t x = 62 + (int32_t)j * 11;
-                const uint32_t v = dp_get(pt, d, j);
-                if (v)
+                const uint32_t v = d == DP_CHAIN && j >= cl ? 0u : dp_get(pt, d, j);
+                if (v && (d == DP_BASS || d == DP_CHAIN)) {
+                    char m[2] = {d == DP_BASS ? DPB_MARK[v] : (char)('0' + v), 0};
+                    cv_text(x + 1, y, &FONT_XS, m, C_WHITE);
+                } else if (v) {
                     cv_rect(x, y + (v > 1u ? 0 : 4), 9, v > 1u ? 9 : 5, v > 1u ? C_WHITE : C_GRAY);
-                else if (j % spb == 0u)
-                    cv_rect(x + 3, y + 6, 3, 2, d == ui.drum ? C_GRAY : C_DIM);
-                else
-                    cv_rect(x + 4, y + 7, 1, 1, d == ui.drum ? C_GRAY : C_DIM);
+                } else if (d != DP_CHAIN && j % spb == 0u) {
+                    cv_rect(x + 3, y + 6, 3, 2, d == row ? C_GRAY : C_DIM);
+                } else {
+                    cv_rect(x + 4, y + 7, 1, 1, d == row ? C_GRAY : C_DIM);
+                }
             }
         }
         if (at >= 0)
@@ -5680,11 +5939,19 @@ static void draw(void)
         cv_text(180, 93, &FONT_XS, "K3", C_DIM);
         cv_text(198, 93, &FONT_XS, set.dp.grid[pt] ? "TRIP" : "16THS", C_WHITE);
         cv_text(4, 104, &FONT_XS, "SELECT", C_DIM);
-        cv_text(50, 104, &FONT_XS, "DRUM", C_GRAY);
+        cv_text(50, 104, &FONT_XS, "ROW", C_GRAY);
         cv_text(96, 104, &FONT_XS, "ALGO", C_DIM);
-        cv_text(130, 104, &FONT_XS, "PLAY USES IT", C_GRAY);
-        cv_text(214, 104, &FONT_XS, set.dp.use == pt + 1u ? "ON" : "OFF", C_WHITE);
-        cv_text(4, 115, &FONT_XS, "keys 01-16: steps   SEL: clear row", C_GRAY);
+        cv_text(130, 104, &FONT_XS, row == DP_CHAIN ? "CHAIN" : "PLAY USES IT", C_GRAY);
+        cv_text(214, 104, &FONT_XS, used ? "ON" : "OFF", C_WHITE);
+        if (row == DP_BASS) {
+            cv_text(4, 115, &FONT_XS, "K4", C_DIM);
+            cv_text(22, 115, &FONT_XS, "NOTE", C_GRAY);
+            cv_text(56, 115, &FONT_XS, DPB_NAME[ui.dpdeg ? ui.dpdeg : 1u], C_WHITE);
+            cv_text(136, 115, &FONT_XS, "keys: steps", C_GRAY);
+        } else {
+            cv_text(4, 115, &FONT_XS, row == DP_CHAIN ? "keys 01-16: this pattern there   SEL: clear"
+                                                      : "keys 01-16: steps   SEL: clear row", C_GRAY);
+        }
     } else if (ui.page == PG_DRUMS) {    /* a drum: SELECT or a white key chooses it; K1 to K4 over its four values */
         static const char *const KN[4] = {"K1", "K2", "K3", "K4"}, *const PN[4] = {"TUNE HZ", "DECAY MS", "TONE", "SNAP"};
         const dr_par_t *d = &set.drum[ui.drum % DR_N];
@@ -6420,6 +6687,12 @@ int app_expect(const char *what, int *got)
         *got = set.acc_boct;
     else if (!strcmp(what, "accbasses"))
         *got = (int)acc_bass_ons;        /* bass notes sounded so far */
+    else if (!strcmp(what, "accchords"))  /* chords struck so far */
+        *got = (int)chord_strikes;
+    else if (!strcmp(what, "accchords0")) {
+        chord_strikes = 0;
+        *got = 0;
+    }
     else if (!strcmp(what, "accbasses0")) {   /* .. counted from here */
         acc_bass_ons = 0;
         *got = 0;
@@ -6657,7 +6930,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "bars"))      /* bar lines passed, since asked last */
         *got = (int)rg_bars, rg_bars = 0;
     else if (!strcmp(what, "barsame")) { /* the last bar was as long as the tempo makes it, to two blocks of audio */
-        long long ideal = (long long)(CLK_PPQ * bar_steps() / acc.style->steps_per_beat) * CLK_FULL
+        long long ideal = (long long)bar_ticks() * CLK_FULL
             / ((long long)(hs_bpm10 ? hs_bpm10 : 1200u) * CLK_PPQ), d = (long long)rg_bar_frames - ideal;
         *got = d <= 2 * (int)APP_BLOCK && d >= -2 * (int)APP_BLOCK;
     }
@@ -6705,6 +6978,10 @@ int app_expect(const char *what, int *got)
         *got = (int)scope_peak;          /* .. the last one's loudest point */
     else if (!strcmp(what, "scopearm"))
         *got = scope.arm;                /* .. and whether the render is asked for one */
+    else if (!strcmp(what, "voicing"))   /* the notes of the chord's voicing in force; 0: none */
+        *got = vc_n;
+    else if (!strcmp(what, "voicingbad"))
+        *got = (int)vc_bad;
     else if (!strcmp(what, "dpuse"))     /* the drum pattern PLAY uses, 1..; 0: the style's drums */
         *got = set.dp.use;
     else if (!strcmp(what, "dppat"))
@@ -6714,7 +6991,17 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "dpgrid"))
         *got = set.dp.grid[set.dp.pat % DP_NPAT];
     else if (!strncmp(what, "dpstep", 6) && what[6])   /* dpstep1..16: that step of the drum under the cursor */
-        *got = (int)dp_get(set.dp.pat, ui.drum, (uint32_t)atoi(what + 6) - 1u);
+        *got = (int)dp_get(set.dp.pat, ui.dprow, (uint32_t)atoi(what + 6) - 1u);
+    else if (!strcmp(what, "dprow"))     /* the row under the cursor: the drums, then the bass, the chords, the chain */
+        *got = ui.dprow;
+    else if (!strcmp(what, "dpbass"))
+        *got = set.dq.use_bass;
+    else if (!strcmp(what, "dpchord"))
+        *got = set.dq.use_chord;
+    else if (!strcmp(what, "dpchain"))   /* the chain's length while it is on; 0: off */
+        *got = set.dq.chain_on ? (int)dp_chain_len() : 0;
+    else if (!strcmp(what, "dpnow"))     /* the pattern playing */
+        *got = dp_now;
     else if (!strcmp(what, "dpat"))      /* the pattern's step that sounded last, or -1 */
         *got = (int)dp_at();
     else if (!strcmp(what, "walkrhythm"))   /* WALK RHYTHM: ACC_WALK_* */
@@ -6831,7 +7118,7 @@ int app_expect(const char *what, int *got)
     } else if (!strcmp(what, "hbtick"))    /* the host's tick of its bar */
         *got = (int)hb_tick;
     else if (!strcmp(what, "clktick"))   /* the clock's next tick of its bar */
-        *got = (int)(clk.tick % (CLK_PPQ * bar_steps() / acc.style->steps_per_beat));
+        *got = (int)(clk.tick % bar_ticks());
     else if (!strcmp(what, "nextseq"))   /* nexts that changed something; refused */
         *got = (int)nx_seq;
     else if (!strcmp(what, "nextrefused"))
