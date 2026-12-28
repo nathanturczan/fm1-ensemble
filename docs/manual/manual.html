@@ -220,7 +220,25 @@ it a note higher, so the keys are its inversions. With the source at SCALE, midd
 the scale's root, and every other key the same on its own degree: the scale's seventh chords. A key sounds six
 notes at most. Two or three keys held can ask for more notes than VOICES allows, and the oldest then give way.
 In VOICING and BLOCK the F under middle C (the lowest key, with the octave at 0) is kept for the bass: it plays
-the chord's root alone in the octave from C2, for the left hand under the chord.</td></tr>
+the chord's root alone in the octave from C2, for the left hand under the chord.
+<span class="cap">RHYTHMICON</span> makes the FM-1 a rhythm machine, after the instrument Leon Theremin built for
+Henry Cowell. A key you hold does not sound steadily: it pulses by itself, in time with the beat. Middle C sounds
+once a bar, the key above it twice, the next three times, and so on up the keyboard, evenly; the keys under
+middle C are slower, once every two bars, every three, and on. Every key goes by the same bar whenever you press
+it, so two keys held are a cross-rhythm (three against two, five against four) and a handful are a polyrhythm. A
+key starts at its next pulse. The notes are the scale's degrees from its root at middle C, or with the source at
+CHORD the chord as the host voices it. The bar is PLAY's when it runs, and the same count at the tempo when it does
+not. A pulse lasts the arp's GATE of its own length (ARP held, K4). Twelve pulses sound at once at most.
+<span class="cap">RHYTHMICON HARMONICS</span> is the same with the notes the Rhythmicon had: middle C is the
+root in the bass, and the keys above it are its harmonics, the second to the sixteenth, so a key's pitch and its
+speed are the same number. The harmonics are tuned as they are (the seventh, eleventh, and thirteenth are well
+off their keys), which bends those keys for the accompaniment too while the mode is chosen, in place of a host's
+bent keys. Over MIDI the notes go out as the keys nearest them.
+<span class="cap">GENERATORS</span> and <span class="cap">GENERATORS HARMONICS</span> count another way, as
+Joseph Schillinger's generators do: a key sounds every so many units, middle C on every unit, the key above on
+every second, the next on every third. The unit is the note value of the arp's RATE (ARP held, K1), and the
+count runs from the moment PLAY starts, so the keys go round against the bar and meet again after as many units
+as their numbers multiplied.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td><b>Interrupt.</b> With INT lit, a note you are holding moves when the harmony changes
 under it. With it dim, a held note stays where it is until you let go.</td></tr>
 <tr><th><b class="k k4">K4</b></th><td><b>Colour.</b> How deep the note colours are drawn: NORMAL, VIVID, MORE VIVID,
@@ -921,7 +939,8 @@ held.</figcaption></figure>
 <h4>Harmony view</h4>
 <table class="ref">
 <tr><th>K1</th><td>SCALE or CHORD</td></tr>
-<tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, STACK WHITE, DEGREES, THIRDS, VOICING, BLOCK</td></tr>
+<tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, STACK WHITE, DEGREES, THIRDS, VOICING, BLOCK, RHYTHMICON,
+RHYTHMICON HARMONICS, GENERATORS, GENERATORS HARMONICS</td></tr>
 <tr><th>K3</th><td>Interrupt: held notes follow the harmony</td></tr>
 <tr><th>K4</th><td>Colour: NORMAL to MOST VIVID</td></tr>
 </table>

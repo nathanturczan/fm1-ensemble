@@ -107,6 +107,9 @@ for t in held_patterns held_arprec latch_arprec odd_style bar_style voicing_late
     rm -rf app/build/host/$t && mkdir -p app/build/host/$t
     app/build/host/ensemble_host app/tests/$t.txt app/build/host/$t
 done
+# RHYTHMICON and GENERATORS: keys that pulse (issue #56)
+rm -rf app/build/host/rhythmicon && mkdir -p app/build/host/rhythmicon
+app/build/host/ensemble_host app/tests/rhythmicon.txt app/build/host/rhythmicon
 # the device check's logic against its model of the panel (tools/device_check.py)
 python3 tools/test_device_check.py > app/build/host/device_check.log 2>&1 || { grep '^FAIL' app/build/host/device_check.log; exit 1; }
 tail -1 app/build/host/device_check.log

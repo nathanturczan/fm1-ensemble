@@ -215,7 +215,7 @@ expect note 59
 key 6 up
 wait 50
 shot thirds.png
-turn K2 3
+turn K2 7
 turn K1 1
 wait 30
 expect fix 0

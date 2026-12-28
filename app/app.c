@@ -88,6 +88,7 @@ static uint32_t hs_tune_have;
 static char hs_sname_rx[HS_NAME_MAX + 1u];
 static uint32_t hs_sname_n;
 static volatile int16_t hs_tune[12];               /* each key's tuning in tenths of a cent (0: as the key is) */
+static volatile uint8_t hs_tune_seq;               /* .. as sent again */
 static volatile uint8_t hs_bent;                   /* some key is bent */
 static volatile char hs_sname[HS_NAME_MAX + 1u];   /* the scale's name as the host writes it; empty: none sent */
 static char hs_name_rx[HS_NAME_MAX + 1u];
@@ -278,12 +279,9 @@ static void hs_cc(uint32_t cc, uint32_t v)   /* audio interrupt */
             int32_t t = hs_tune_have ? (int32_t)(hs_tune_rx[2u * i] << 7 | hs_tune_rx[2u * i + 1u]) - 8192 : 0;
             diff |= t != hs_tune[i];
             hs_tune[i] = (int16_t)t;
-            sa_synth_tune(i, t);
-#if EN_ANALOG
-            an_tune(i, t);
-#endif
             bent |= t != 0;
         }
+        hs_tune_seq++;                   /* (given to the engines by ry_tune, which may have the keys otherwise) */
         hs_bent = (uint8_t)bent;
         for (i = 0; i <= HS_NAME_MAX; i++) {
             diff |= hs_sname[i] != (i <= hs_sname_n ? hs_sname_rx[i] : 0);
@@ -345,10 +343,16 @@ static void colours_make(void);
 /* ------------------------------------------------------------- settings --- */
 /* Tonalign's three choices: where the notes come from, what is done with a note, and whether held notes move */
 enum { SRC_SCALE, SRC_CHORD, SRC_N };
-enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_DEGREES, FIX_THIRDS, FIX_VOICING, FIX_BLOCK, FIX_N };
+enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_DEGREES, FIX_THIRDS, FIX_VOICING, FIX_BLOCK,
+       FIX_RHY, FIX_RHY_H, FIX_GEN, FIX_GEN_H, FIX_N };
+/* the four pulsing modes (issue #56; below, at ry_block): a held key pulses by itself */
+#define RY_MODE() (set.fix >= FIX_RHY && set.fix <= FIX_GEN_H)
+#define RY_HARM() (set.fix == FIX_RHY_H || set.fix == FIX_GEN_H)
+#define RY_UNITS() (set.fix == FIX_GEN || set.fix == FIX_GEN_H)
 static const char *const SRC_NAME[SRC_N] = {"SCALE", "CHORD"};
 static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "STACK WHITE", "DEGREES", "THIRDS",
-                                            "VOICING", "BLOCK"};
+                                            "VOICING", "BLOCK", "RHYTHMICON", "RHYTHMICON HARMONICS",
+                                            "GENERATORS", "GENERATORS HARMONICS"};
 
 #define SET_MAGIC 0x454E5337u            /* "ENS7" */
 #define SET_MAGIC_6 0x454E5336u          /* "ENS6": the same without the drums, the parts' sounds counted from 1 */
@@ -618,6 +622,22 @@ static uint32_t block_notes(int32_t note, int16_t *out)   /* the notes of a key'
     return n;
 }
 
+/* The harmonic series over the root (issue #56), as Cowell and Theremin's Rhythmicon had it: middle C is the
+ * fundamental, in the bass octave, and the keys above it its harmonics 2 to 16, each on the key nearest it. Where
+ * a harmonic lies off its key the key is bent to it while one of these modes is chosen (ry_tune): RY_BENT, in
+ * tenths of a cent by the key's distance above the root. The keys under middle C are the fundamental. */
+static const uint8_t RY_HARMONIC[16] = {0, 12, 19, 24, 28, 31, 34, 36, 38, 40, 42, 43, 44, 46, 47, 48};
+static const int16_t RY_BENT[12] = {0, 0, 39, 0, -137, 0, -487, 20, 405, 0, -312, -117};
+static uint32_t ry_root(void)
+{
+    return (set.source == SRC_CHORD && hs_chord ? hs_croot : hs_sroot) % 12u;
+}
+static int32_t ry_harmonic(int32_t note)
+{
+    const int32_t n = note - 59, base = LOW_ROOT_OCT + (int32_t)ry_root();
+    return n < 1 ? base : n > 16 ? -1 : base + RY_HARMONIC[n - 1];
+}
+
 static int32_t map_note(int32_t note)
 {
     static const int8_t WHITE[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};
@@ -627,9 +647,17 @@ static int32_t map_note(int32_t note)
         return -1;
     if (!mask)
         return note;
-    if (note == LOW_ROOT_KEY && set.fix >= FIX_VOICING)
+    if (note == LOW_ROOT_KEY && (set.fix == FIX_VOICING || set.fix == FIX_BLOCK))
         return low_root();
     switch (set.fix) {
+    case FIX_RHY:                        /* the pulsing modes' notes: the scale's degrees from its root at middle C, */
+    case FIX_GEN:                        /* or the chord as the host voices it (its tones from its root, with none) */
+        if (set.source == SRC_CHORD && hs_chord)
+            return vc_n ? voicing_note(note - 60) : degree_note(note - 60, hs_chord & 0xFFFu, hs_croot % 12u, 1);
+        return degree_note(note - 60, mask, root, 1);
+    case FIX_RHY_H:                      /* .. or the root's harmonics */
+    case FIX_GEN_H:
+        return ry_harmonic(note);
     case FIX_FILTER:                     /* a note of the set passes, any other is silent */
         return mask >> pc & 1u ? note : -1;
     case FIX_STACK:                      /* every key is a note of the set: consecutive keys, consecutive degrees */
@@ -1209,6 +1237,8 @@ typedef struct {
     uint8_t vel, to, src;                /* to: where it is passed on (TO_*); src: 0 the keys, 1 MIDI in, 2 the
                                           * sequencer's steps */
     uint32_t at;                         /* fr_now when it started */
+    uint8_t ry;                          /* its note was struck by a pulse (ry_block) */
+    uint32_t ry_left;                    /* .. and the frames that pulse has left (0: until the next) */
 } act_t;
 /* The transpose (issue #45): semitones added to what the player's part sounds, after the mapping. The keys, the
  * arp and notes from MIDI in are mapped to the harmony as ever, and the note that results is moved: so in a mode
@@ -1525,6 +1555,10 @@ static void in_on(int32_t orig, uint32_t vel, uint32_t to, uint32_t src)
             act[i].to = (uint8_t)to;
             act[i].src = (uint8_t)src;
             act[i].at = fr_now;
+            act[i].ry = 0;
+            act[i].ry_left = 0;
+            if (RY_MODE() && src != 2u)  /* (a pulsing mode: it sounds at its next pulse) */
+                return;
             if (!gl_start(&act[i]))
                 sound_on(&act[i]);
             return;
@@ -1544,6 +1578,15 @@ static void in_remap(void)               /* the harmony or the mapping changed: 
         if (gl.a == &act[i])             /* (a run's end moves with the harmony; it sounds when the run gets there) */
             continue;
 #define SND_OF(m) ((m) < 0 || (m) + tr_now < 0 || (m) + tr_now > 127 ? -1 : (m) + tr_now)
+        if (RY_MODE() && act[i].src != 2u) {   /* a pulsing mode: a note held from another mode ends, and so does a
+                                                * pulse whose note is another now; the next pulse is the new note */
+            if (was.snd >= 0 && (!was.ry || was.snd != SND_OF(act[i].mapped))) {
+                sound_off(&act[i]);
+                act[i].ry = 0;
+                act[i].ry_left = 0;
+            }
+            continue;
+        }
         same = act[i].mapped == was.mapped && was.snd == SND_OF(act[i].mapped);
         for (x = 0; x < BLK_MAX - 1u; x++)
             same = same && act[i].xm[x] == was.xm[x] && was.xs[x] == SND_OF(act[i].xm[x]);
@@ -1561,6 +1604,126 @@ static void in_remap(void)               /* the harmony or the mapping changed: 
     for (i = 0; i < NACT; i++)           /* .. then they begin where they are now: over MIDI the note-offs lead */
         if (moved >> i & 1u)
             sound_on(&act[i]);
+}
+
+/* RHYTHMICON and GENERATORS (issue #56; K2, after BLOCK). A held key does not sound steadily: it pulses by itself,
+ * at a rate its place on the keyboard gives, and every key held pulses against the one cycle, whenever it was
+ * pressed, so two keys are a resultant and more are a polyrhythm of as many generators as fingers.
+ *   RHYTHMICON  (after Cowell and Theremin's instrument, its behaviour only): the cycle is the bar. Middle C sounds
+ *               once in it, the key above twice, the n-th key from middle C n times, evenly. The keys under middle
+ *               C divide: the first once every two bars, the next every three.
+ *   GENERATORS  (Schillinger's word): a key sounds every n units, the unit the note value the arp's rate is set
+ *               to; middle C on every unit, the key above on every second. The units are counted from the clock's
+ *               start, so the keys held go round against the bar. The keys under middle C as above.
+ * The notes are the harmony's (map_note) or, in the two HARMONICS modes, the root's harmonics. A pulse lasts the
+ * arp's GATE of its own interval. The clock is the one everything goes by: PLAY's when it runs, and the same clock
+ * at the tempo when it does not. Twelve pulses at most sound at once (RY_VOICES): a key past them waits. A key let
+ * go ends its pulse; a change of mode or of harmony ends a pulse whose note is no longer the key's (in_remap).
+ * Notes from MIDI in pulse as the keys do; the sequencer's steps sound as written. All in the audio interrupt. */
+#define RY_VOICES 12u
+static uint64_t ry_prev;                 /* the clock's place in the cycle at the last block's end */
+static uint32_t ry_cyc, ry_unit;         /* cycles and units since the clock's start */
+static uint8_t ry_start = 1;             /* the clock was started: this block's place is a first */
+static uint32_t ry_struck, ry_waited;    /* (the tests) pulses struck, and pulses left out for want of a voice */
+
+static void ry_tune(void);
+static void ry_block(uint32_t n, uint64_t place, uint64_t cycle, uint32_t bpm)
+{
+    const uint64_t unit = (uint64_t)(CLK_PPQ >> (set.arp_rate & 3u)) * CLK_FULL;
+    const int wrap = ry_start || place < ry_prev;
+    const int edge = wrap || place / unit != ry_prev / unit;
+    uint32_t i, on = 0;
+    ry_tune();
+    if (ry_start)
+        ry_cyc = ry_unit = 0;
+    else {
+        ry_cyc += (uint32_t)wrap;
+        ry_unit += (uint32_t)edge;
+    }
+    ry_start = 0;
+    for (i = 0; i < NACT; i++) {
+        act_t *a = &act[i];
+        if (a->orig < 0 || !a->ry)
+            continue;
+        if (!RY_MODE()) {                /* (another mode: the note is a held note from here, in_remap's) */
+            a->ry = 0;
+            a->ry_left = 0;
+        } else if (a->ry_left && a->ry_left <= n) {
+            sound_off(a);
+            a->ry = 0;
+            a->ry_left = 0;
+        } else if (a->ry_left) {
+            a->ry_left -= n;
+        }
+    }
+    if (RY_MODE() && cycle && bpm) {
+        for (i = 0; i < NACT; i++)
+            on += act[i].orig >= 0 && act[i].snd >= 0;
+        for (i = 0; i < NACT; i++) {
+            act_t *a = &act[i];
+            const int32_t k = a->orig - 59;      /* 1: middle C */
+            uint64_t span;                       /* the pulse's interval, in the clock's units */
+            int fire;
+            if (a->orig < 0 || a->src == 2u)
+                continue;
+            if (k < 1) {                         /* under middle C: once in 2 - k cycles */
+                fire = wrap && ry_cyc % (uint32_t)(2 - k) == 0u;
+                span = cycle * (uint32_t)(2 - k);
+            } else if (RY_UNITS()) {
+                fire = edge && ry_unit % (uint32_t)k == 0u;
+                span = unit * (uint32_t)k;
+            } else {
+                fire = wrap || place * (uint32_t)k / cycle != ry_prev * (uint32_t)k / cycle;
+                span = cycle / (uint32_t)k;
+            }
+            if (!fire)
+                continue;
+            if (a->snd >= 0) {
+                sound_off(a);
+                on--;
+            }
+            a->ry = 0;
+            a->ry_left = 0;
+            act_map(a);
+            if (a->mapped < 0)
+                continue;
+            if (on >= RY_VOICES) {
+                ry_waited++;
+                continue;
+            }
+            sound_on(a);
+            if (a->snd < 0)
+                continue;
+            on++;
+            ry_struck++;
+            a->ry = 1;
+            a->ry_left = set.arp_gate >= 100u ? 0u : (uint32_t)(span / ((uint64_t)bpm * CLK_PPQ)) * set.arp_gate / 100u;
+            if (set.arp_gate < 100u && a->ry_left < n)
+                a->ry_left = n;                  /* (a block of audio at the least) */
+        }
+    }
+    ry_prev = place;
+}
+
+/* .. and the keys' tuning: the host's bent keys as ever, or in a HARMONICS mode the root's harmonics (RY_BENT), for
+ * every part. Given to the engines when it changes. */
+static uint8_t ry_tuned = 0xFF;          /* 0: the host's; 1 + root: that root's harmonics */
+static void ry_tune(void)
+{
+    const uint8_t want = (uint8_t)(RY_HARM() ? 1u + ry_root() : 0u);
+    uint32_t i;
+    static uint8_t seq;
+    if (want == ry_tuned && seq == hs_tune_seq)
+        return;
+    seq = hs_tune_seq;
+    ry_tuned = want;
+    for (i = 0; i < 12u; i++) {
+        const int32_t t = want ? RY_BENT[(i + 12u - (want - 1u)) % 12u] : hs_tune[i];
+        sa_synth_tune(i, t);
+#if EN_ANALOG
+        an_tune(i, t);
+#endif
+    }
 }
 
 #define EVQ 32u
@@ -2692,6 +2855,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         rg_next = 0;
         rg_frames = 0;
         sq_pos = 0;
+        ry_start = 1;
     }
     bar = bar_ticks();
     per = CLK_PPQ / acc.style->steps_per_beat;
@@ -2850,6 +3014,7 @@ static void beat_run(uint32_t n)         /* audio interrupt */
         chg_off = chg_took;
     }
     chg_wait = acc_running && acc.has_pending ? chg_wait + 1u : 0u;
+    ry_block(n, (uint64_t)(clk.tick % bar ? clk.tick % bar - 1u : bar - 1u) * CLK_FULL + clk.acc, (uint64_t)bar * CLK_FULL, bpm);
 }
 
 static void midi_in(void)                /* audio interrupt */
@@ -7493,6 +7658,12 @@ int app_expect(const char *what, int *got)
         *got = (int)scope_peak;          /* .. the last one's loudest point */
     else if (!strcmp(what, "scopearm"))
         *got = scope.arm;                /* .. and whether the render is asked for one */
+    else if (!strcmp(what, "rystruck"))  /* the pulsing modes: pulses struck */
+        *got = (int)ry_struck;
+    else if (!strcmp(what, "rywaited"))  /* .. and left out, twelve sounding already */
+        *got = (int)ry_waited;
+    else if (!strcmp(what, "rytuned"))   /* .. and the keys' tuning: 0 the host's, 1 + root that root's harmonics */
+        *got = ry_tuned;
     else if (!strcmp(what, "noteburst"))     /* the most of the player's notes sent over MIDI in one block of audio */
         *got = (int)nq_burst;
     else if (!strcmp(what, "notelate"))  /* .. those that waited for a later block */

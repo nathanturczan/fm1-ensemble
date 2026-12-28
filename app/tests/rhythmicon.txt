@@ -1,0 +1,167 @@
+# RHYTHMICON and GENERATORS (issue #56): a held key pulses by itself against the bar or in units; no note is left
+# sounding by a key let go in its pulse, a change of mode, or a change of harmony; the pulses go out over MIDI; the
+# harmonics are tuned. From a first start of its own. (120 to the minute: a bar is two seconds, a sixteenth 125 ms.)
+wait 700
+listen
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 20
+wait 60
+expect rxbad 0
+turn K2 -4
+wait 30
+expect fix 8
+said MODE RHYTHMICON
+# middle C: once a bar
+out
+key 7 down
+wait 4000
+expect rystruck 2
+expect_out USB 90 3C 64
+expect_out USB 80 3C 00
+key 7 up
+wait 60
+expect gates 0
+# the fourth key from it: four times a bar; let go in the middle of a pulse
+key 10 down
+wait 2000
+expect rystruck 6
+key 10 up
+wait 1300
+key 10 down
+wait 800
+expect rystruck >6
+key 10 up
+wait 40
+expect gates 0
+# two keys held: three against two, and each key's own note (the scale's degrees from its root)
+out
+key 8 down
+key 9 down
+wait 2000
+expect_out USB 90 3E 64
+expect_out USB 90 40 64
+key 8 up
+key 9 up
+wait 40
+expect gates 0
+# the key under middle C: once in two bars
+key 6 down
+wait 4000
+key 6 up
+wait 40
+expect gates 0
+# the harmony changes under a pulse: the pulse ends if its note is another now, and the key's next is the new note
+key 10 down
+wait 2100
+midi BF 66 56
+midi BF 67 15
+midi BF 68 02
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 41
+wait 150
+out
+wait 600
+expect_out USB 90 43 64
+key 10 up
+wait 40
+expect gates 0
+# the mode changed under a held key: it is a held note in the mode chosen, and a pulsing one again
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 20
+wait 60
+key 7 down
+wait 300
+turn K2 4
+wait 60
+expect fix 0
+expect gates 1
+wait 2100
+expect gates 1
+turn K2 -4
+wait 2100
+turn K2 1
+wait 30
+expect fix 9
+said MODE RHYTHMICON HARMONICS
+expect rytuned 1
+key 7 up
+wait 40
+expect gates 0
+# the harmonics: the seventh key is the seventh harmonic over C2, on B flat
+out
+key 13 down
+wait 2000
+expect_out USB 90 46 64
+key 13 up
+wait 40
+expect gates 0
+# thirteen keys held: twelve pulses at most at once
+key 7 down
+key 8 down
+key 9 down
+key 10 down
+key 11 down
+key 12 down
+key 13 down
+key 14 down
+key 15 down
+key 16 down
+key 17 down
+key 18 down
+key 19 down
+wait 2100
+expect rywaited >0
+expect gates <13
+key 7 up
+key 8 up
+key 9 up
+key 10 up
+key 11 up
+key 12 up
+key 13 up
+key 14 up
+key 15 up
+key 16 up
+key 17 up
+key 18 up
+key 19 up
+wait 40
+expect gates 0
+# GENERATORS: every n units (sixteenths as the arp's rate is made); the second key every other sixteenth
+turn K2 1
+wait 30
+expect fix 10
+said MODE GENERATORS
+expect rytuned 0
+key 8 down
+wait 30
+out
+wait 2000
+expect_out USB 90 3E 64
+key 8 up
+wait 40
+expect gates 0
+# after a restart the mode is kept, and no key sounds
+wait 6000
+reboot
+wait 700
+expect fix 10
+expect gates 0
