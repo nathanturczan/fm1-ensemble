@@ -916,7 +916,7 @@ void acc_step_layers(acc_t *a, unsigned layers)
     } else if (h && note >= 0) {
         bass_off(a);
         a->bass_note = a->last_bass = (int16_t)note;
-        a->bass_left = (uint8_t)(blen >= 0 ? blen : !b || b->walk ? 0 : (b->len & 0x7Fu) * f);
+        a->bass_left = (uint8_t)(blen >= 0 ? blen : !b || b->walk ? 0 : (b->len & 0x7F) * f);
         if (a->grp)
             a->g_bass = (uint8_t)(h > 1 ? 108 : bvel ? bvel : 90);   /* (sounded when the group is whole) */
         else
