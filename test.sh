@@ -2,22 +2,35 @@
 # Build the host simulator and run the app's checks in it.
 set -e
 cd "$(dirname "$0")"
+# ./test.sh --san: the same, the simulator and the C tests built with the address and undefined-behaviour sanitizers
+# (slower; a finding stops the run). The simulator left in app/build/host is then the sanitizers' one: ./test.sh or
+# ./build.sh --host makes the plain one again.
+if [ "$1" = "--san" ]; then
+    mkdir -p app/build/host
+    printf '#!/bin/sh\nexec cc -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g -Wno-deprecated-declarations "$@"\n' \
+        > app/build/host/cc-san
+    chmod +x app/build/host/cc-san
+    CC="$PWD/app/build/host/cc-san"
+    ASAN_OPTIONS=detect_leaks=0:abort_on_error=0
+    UBSAN_OPTIONS=print_stacktrace=1
+    export CC ASAN_OPTIONS UBSAN_OPTIONS
+fi
 # the analogue measuring build's simulator first (issue #36), then the plain one, which the rest is run in
 ./build.sh --analog --host
 rm -rf app/build/host/analog && mkdir -p app/build/host/analog
 app/build/host/ensemble_host app/tests/analog.txt app/build/host/analog
 ./build.sh --host
 # the accompaniment's engine and styles, by themselves
-cc -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_accomp app/accomp/accomp.c app/accomp/styles.c \
+"${CC:-cc}" -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_accomp app/accomp/accomp.c app/accomp/styles.c \
     app/accomp/test_accomp.c
 app/build/host/test_accomp
 # which letters of a name are drawn as a flat or a sharp
-cc -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_names app/tests/test_names.c
+"${CC:-cc}" -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_names app/tests/test_names.c
 app/build/host/test_names
 # the 12-key rule that puts a scale with quarter tones on twelve keys, and the encoding of bent keys
 python3 tools/test_twelvekey.py
 # the player's filter, by itself
-cc -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_filter app/filter.c app/tests/test_filter.c -lm
+"${CC:-cc}" -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_filter app/filter.c app/tests/test_filter.c -lm
 app/build/host/test_filter
 app/build/host/ensemble_host app/tests/basic.txt app/build/host
 # when the accompaniment takes a new harmony (CHANGE ON), from a first start of its own
@@ -33,10 +46,10 @@ app/build/host/ensemble_host app/tests/midi.txt app/build/host/midi
 rm -rf app/build/host/play && mkdir -p app/build/host/play
 app/build/host/ensemble_host app/tests/play.txt app/build/host/play
 # the analogue-style engine's prototype (issue #36): not in the firmware's sound yet
-cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 -o app/build/host/test_an app/an.c app/tests/test_an.c -lm
+"${CC:-cc}" -std=c99 -Wall -Wextra -Werror -pedantic -O2 -o app/build/host/test_an app/an.c app/tests/test_an.c -lm
 app/build/host/test_an
 # the effects, by themselves; then on FX's page (the chorus, the delay, the reverb, the sends), from a first start
-cc -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_fx app/fx.c app/tests/test_fx.c
+"${CC:-cc}" -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_fx app/fx.c app/tests/test_fx.c
 app/build/host/test_fx
 rm -rf app/build/host/fx && mkdir -p app/build/host/fx
 app/build/host/ensemble_host app/tests/fx.txt app/build/host/fx
