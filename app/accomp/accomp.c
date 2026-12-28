@@ -194,6 +194,53 @@ static int row_hit(const char *pat, uint32_t t, int f)
     return hit(pat, (unsigned)(t / (uint32_t)f % n));
 }
 
+static unsigned gcd_of(unsigned x, unsigned y)
+{
+    while (y) {
+        unsigned t = x % y;
+        x = y;
+        y = t;
+    }
+    return x;
+}
+
+unsigned acc_resultant(unsigned a, unsigned b, unsigned c, int fractioning, uint8_t *who, unsigned max)
+{
+    unsigned n, u, k, j;
+    if (!a || !b || (fractioning && a <= b))
+        return 0;
+    if (fractioning) {
+        n = a * a;
+    } else {
+        n = a / gcd_of(a, b) * b;
+        if (c)
+            n = n / gcd_of(n, c) * c;
+    }
+    if (n > max)
+        return 0;
+    for (u = 0; u < n; u++)
+        who[u] = (uint8_t)(u % a == 0u);
+    if (fractioning) {
+        for (k = 0; k + b <= a; k++)
+            for (j = 0; j < a; j++)
+                who[k * a + j * b] |= 2u;
+    } else {
+        for (u = 0; u < n; u += b)
+            who[u] |= 2u;
+        for (u = 0; c && u < n; u += c)
+            who[u] |= 4u;
+    }
+    return n;
+}
+
+static unsigned bar_of(const acc_t *a, unsigned layer);
+/* the step a layer's rows are read at (a->rows) */
+static uint32_t row_tick(const acc_t *a, unsigned layer)
+{
+    return a->rows == ACC_ROWS_RUN ? a->barno[layer] * bar_of(a, layer) + a->pos[layer]
+           : a->rows == ACC_ROWS_FROM_BAR ? a->pos[layer] : a->cnt[layer];
+}
+
 static void bass_off(acc_t *a)
 {
     if (a->bass_note >= 0)
@@ -809,7 +856,7 @@ void acc_step_layers(acc_t *a, unsigned layers)
     const acc_fillpart_t *fp;
     const unsigned lead = layers & ACC_L_BASS ? 0 : layers & ACC_L_CHORD ? 1 : 2;
     const uint8_t step = a->pos[0];          /* the bass's place: its steps and its rows */
-    const uint32_t tick = a->cnt[0];
+    const uint32_t tick = row_tick(a, 0);
     if (!(layers & ACC_L_ALL))
         return;
     if (a->has_pending && (a->change == ACC_CHANGE_STEP || a->pos[lead] == 0 ||
@@ -917,6 +964,8 @@ void acc_step_layers(acc_t *a, unsigned layers)
             a->g_bass = 108;
     } else if (h && note >= 0) {
         bass_off(a);
+        if (a->turn)
+            chord_off(a);
         a->bass_note = a->last_bass = (int16_t)note;
         a->bass_left = (uint8_t)(blen >= 0 ? blen : !b || b->walk ? 0 : (b->len & 0x7F) * f);
         if (a->grp)
@@ -946,7 +995,8 @@ chords:
         if (!h && a->pos[1] == 0)
             chord_off(a);                /* (a figure that begins with a rest) */
     } else {
-        h = cpat ? row_hit(cpat->rhythm, a->cnt[1], acc_fit(s, cpat->steps_per_beat)) : row_hit(s->chord, a->cnt[1], 1);
+        h = cpat ? row_hit(cpat->rhythm, row_tick(a, 1), acc_fit(s, cpat->steps_per_beat))
+                 : row_hit(s->chord, row_tick(a, 1), 1);
         if (h)
             rs_chord = -1;               /* (a written hit: played as written) */
         else if (rs_chord >= 0 && !a->g_chord)
@@ -963,6 +1013,8 @@ chords:
         else
             n = acc_voice_chord(&now, a->chord_notes, a->chord_n, v, max, a->chord_lo, a->chord_hi);
         chord_off(a);
+        if (a->turn && n > 0)
+            bass_off(a);
         if (n > 0) {
             a->chord_n = (uint8_t)n;
             for (i = 0; i < a->chord_n; i++) {
@@ -1000,7 +1052,7 @@ drums:
         } else
             uf = 1;
         for (i = 0; i < nrows; i++)
-            if ((h = row_hit(rows[i].rhythm, a->fill == 1 ? a->pos[2] : a->cnt[2], uf)) != 0) {
+            if ((h = row_hit(rows[i].rhythm, a->fill == 1 ? a->pos[2] : row_tick(a, 2), uf)) != 0) {
                 if (!a->grp)
                     a->emit(a->user, ACC_PART_DRUM, rows[i].sound, h > 1 ? 120 : 90, 1);
                 else if (a->g_drum[i] < (h > 1 ? 120 : 90))

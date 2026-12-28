@@ -24,6 +24,10 @@ app/build/host/ensemble_host app/tests/analog.txt app/build/host/analog
 "${CC:-cc}" -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_accomp app/accomp/accomp.c app/accomp/styles.c \
     app/accomp/test_accomp.c
 app/build/host/test_accomp
+# the resultants' arithmetic against the thirty-nine computed vectors (issue #56)
+"${CC:-cc}" -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_resultant app/accomp/accomp.c \
+    app/tests/test_resultant.c
+app/build/host/test_resultant app/tests/resultants.txt
 # which letters of a name are drawn as a flat or a sharp
 "${CC:-cc}" -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_names app/tests/test_names.c
 app/build/host/test_names
@@ -110,6 +114,9 @@ done
 # RHYTHMICON and GENERATORS: keys that pulse (issue #56)
 rm -rf app/build/host/rhythmicon && mkdir -p app/build/host/rhythmicon
 app/build/host/ensemble_host app/tests/rhythmicon.txt app/build/host/rhythmicon
+# RESULTANT: the style made from two or three generators (issue #56)
+rm -rf app/build/host/resultant && mkdir -p app/build/host/resultant
+app/build/host/ensemble_host app/tests/resultant.txt app/build/host/resultant
 # the device check's logic against its model of the panel (tools/device_check.py)
 python3 tools/test_device_check.py > app/build/host/device_check.log 2>&1 || { grep '^FAIL' app/build/host/device_check.log; exit 1; }
 tail -1 app/build/host/device_check.log

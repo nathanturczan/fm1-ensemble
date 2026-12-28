@@ -1,0 +1,155 @@
+# RESULTANT (issue #56): the style made from two or three generators. Its numbers on the styles' page, the bass and
+# the chords in turn, the drums a generator each, the rhythm round against the bar or from it, a bar with a half
+# beat, a fill-in, a change of style on the beat, and the numbers kept. From a first start of its own.
+# (120 to the minute: an eighth is 250 ms. hits0 the kick, hits8 the rim, hits2 the closed hat.)
+wait 700
+listen
+wait 40
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 09
+midi BF 6D 30
+midi BF 6E 09
+wait 60
+expect bpm10 1200
+tap SEQ
+wait 60
+turn SELECT -1
+wait 60
+said STYLE RESULTANT
+expect style 13
+expect styles 14
+wait 60
+expect resunits 6
+expect resattacks 4
+# 3:2 in eighths: six units a round (1.5 s), attacks on units 0, 2, 3, 4: bass, chord, bass, chord
+tap PLAY
+wait 2900
+expect accrun 1
+expect stylenow 13
+expect resturn 1
+expect resrows 1
+expect accbasses 4
+expect accchords 4
+expect hits0 4
+expect hits8 6
+expect hits2 0
+expect barsteps 8
+listen
+where
+said PLAY RESULTANT 3:2. CPU
+# 5:3: seven attacks, so the turns come out even after two rounds; taken on a beat while it plays
+turn K1 1
+wait 30
+said RESULTANT 4:2
+turn K1 1
+turn K1 1
+turn K1 1
+wait 60
+said RESULTANT 5:3
+wait 600
+expect resunits 15
+expect resattacks 7
+expect stylenow 13
+expect accrun 1
+# with fractioning: twenty-five units; a third generator is not used there
+turn ALGO 1
+wait 60
+said RESULTANT FRACTIONING
+wait 600
+expect resunits 25
+turn K2 1
+wait 30
+said THIRD GENERATOR NOT WITH FRACTIONING
+turn ALGO -1
+wait 600
+said RESULTANT PLAIN
+expect resunits 30
+expect resattacks 22
+listen
+where
+said PLAY RESULTANT 5:3:2. CPU
+wait 3000
+expect hits2 >3
+# the unit, and the rhythm begun again at each bar line
+turn K3 1
+wait 30
+said UNIT TRIPLETS
+wait 600
+expect barsteps 12
+turn K3 1
+wait 30
+said UNIT SIXTEENTHS
+wait 600
+expect barsteps 16
+turn K3 -1
+turn K3 -1
+turn K3 -1
+wait 30
+said UNIT QUARTERS
+wait 1300
+expect barsteps 8
+turn ALGO 1
+turn ALGO 1
+wait 60
+said RESULTANT PLAIN FROM THE BAR
+wait 600
+expect resrows 2
+turn ALGO -1
+turn ALGO -1
+turn K3 1
+wait 600
+expect resrows 1
+# a bar with a half beat (7/8): the bar is seven of its eighths, in every layer, and the rhythm goes on against it
+press PLAY
+wait 60
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+turn SELECT 1
+wait 40
+turn SELECT 1
+wait 40
+release PLAY
+wait 4500
+expect meter 11
+expect barsteps 7
+expect bassbar 7
+expect chordbar 7
+expect drumbar 7
+expect accrun 1
+# a fill-in, and away to another style and back on the beat
+tap REC
+wait 60
+expect fill >0
+wait 4000
+expect fill 0
+turn SELECT 1
+wait 700
+expect stylenow 0
+expect resturn 0
+expect resrows 0
+turn SELECT -1
+wait 700
+expect stylenow 13
+expect resturn 1
+expect accflam 0
+tap PLAY
+wait 100
+expect accrun 0
+expect gates 0
+# its numbers are kept
+wait 6000
+reboot
+wait 700
+expect style 13
+expect resunits 30

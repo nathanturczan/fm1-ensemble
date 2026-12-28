@@ -208,7 +208,29 @@ typedef struct {
                                               * beats; the next step is in the bar's last beat; it is stepping now */
     uint8_t pbase[3];                        /* .. each layer's step at the start of the bar it is given */
     uint32_t pbarno[3];                      /* .. and its bar there */
+    uint8_t rows;                            /* setting: ACC_ROWS_*, how the rows go round (not a fill-in's) */
+    uint8_t turn;                            /* setting: the bass and the chords take turns: a bass note ends the
+                                              * chord sounding, and a chord the bass note (acc_resultant's form) */
 } acc_t;
+
+/* How a layer's rows are read. BAR (the default): by the style's bar, as written above. RUN: by the layer's steps
+ * since the start, its bars as they are (acc_set_bar), so a row of any length goes round against any bar (a
+ * polymetre with the bar) and comes back to its start with the bar only after the least common multiple of the
+ * two. FROM_BAR: by the step of the bar alone, so a row starts again at every bar line and one longer than the bar
+ * is cut off there. */
+enum { ACC_ROWS_BAR, ACC_ROWS_RUN, ACC_ROWS_FROM_BAR };
+
+/* The resultant of two or three generators (fm1-ensemble issue #56; the arithmetic of Joseph Schillinger's
+ * interference of periodicities, worked out here from the rule alone). Generator g attacks on every g-th unit.
+ *   plain (fractioning 0): the attacks of a, b, and c (0: no third) together, over the units until all meet again:
+ *     their least common multiple, which for generators with no common factor is a * b (* c). With a common factor
+ *     the pattern is the same one a * b units would repeat (6:4 is 3:2 on units twice as long; 4:2 is b's pulse
+ *     with every other attack a's as well).
+ *   with fractioning: over a * a units, a's attacks, and b's group of a attacks, b apart, begun again at 0, a,
+ *     2a .. (a - b) * a. c is not used; a must be over b.
+ * who[u], for each unit: bit 0 an attack of a, bit 1 of b, bit 2 of c (0: none). Returns the units, or 0 when the
+ * generators are not 1 or more, a is not over b with fractioning, or the units are more than max. */
+unsigned acc_resultant(unsigned a, unsigned b, unsigned c, int fractioning, uint8_t *who, unsigned max);
 
 void acc_init(acc_t *a, const acc_style_t *style, acc_emit_fn emit, void *user);
 void acc_set_style(acc_t *a, const acc_style_t *style);   /* silences, returns to the first step, keeps the harmony */

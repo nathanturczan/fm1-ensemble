@@ -446,6 +446,9 @@ typedef struct {
     uint8_t arp_own[ARP_OWN_MAX];        /* the arp's pattern of the player's own (ARP_OWN): a step 1..8 a place in
                                           * the held notes from the lowest, 9 a rest; the first 0 ends it */
     uint8_t arp_src;                     /* the notes the arp plays: ARPS_* (ARP held, ALGORITHM) */
+    uint8_t res_a, res_b, res_c;         /* RESULTANT: its generators (res_gen: 0 is 3, 2, and none) */
+    uint8_t res_unit;                    /* .. its unit: RES_U_* + 1 (0: eighths) */
+    uint8_t res_form;                    /* .. bit 0 with fractioning, bit 1 begun again at every bar line */
 } settings_t;
 #define DIM_N 4u
 static const uint8_t DIM_MIN[DIM_N] = {0, 1, 5, 15};   /* minutes */
@@ -2066,6 +2069,10 @@ static void sq_tick(uint32_t t, uint32_t tick_fr)   /* a tick of the clock the a
  * are not mapped (they are made from the harmony) and not sent on. */
 extern const acc_style_t ACC_STYLES[];
 extern const unsigned ACC_NSTYLES;
+/* .. and one more, made here from two or three numbers: RESULTANT (issue #56; res_build, below) */
+#define NSTYLES (ACC_NSTYLES + 1u)
+#define STYLE_RES ACC_NSTYLES
+static const acc_style_t *style_of(uint32_t i);
 extern const acc_pat_t ACC_CHORD_PATS[];
 extern const unsigned ACC_NCHORD_PATS;
 extern const acc_bass_t ACC_BASSES[];    /* [0] stands for the style's own */
@@ -2159,6 +2166,144 @@ static uint32_t dp_chain_len(void)       /* the chain's patterns, to the first e
         n++;
     return n;
 }
+/* RESULTANT (issue #56): a style made from two or three numbers. Each generator attacks on every so many units;
+ * the rhythm is all their attacks together (acc_resultant: plain, or with fractioning). The bass and the chords
+ * take the attacks strictly in turn, the bass first: a bass note, then the chord, each lasting until the other
+ * (acc_t.turn); where the attacks are an odd number the turns come out even after two rounds, so the rows are
+ * written two rounds long. The drums: the first generator on the kick, the second on the rim, a third on the
+ * closed hat, an attack that two share accented in both. The unit is a note value. The rhythm goes round at its
+ * own length against the bar, whatever the bar's (ACC_ROWS_RUN), or with FROM THE BAR begins again at every bar
+ * line. A fill-in is a bar of snare, a stroke a step. Everything else is a style's: the bar's length, a host
+ * followed, CHANGE ON, the polyrhythms, and a change to or from it on the beat.
+ * The rows are text the engine reads in the audio interrupt, so there are two sets: the main loop writes the one
+ * not in use and asks for it (res_want); the render takes it up as a change of style, in phase, and says which it
+ * has (res_live), and the main loop writes again only when that is the one it asked for. */
+enum { RES_U_QUARTER, RES_U_EIGHTH, RES_U_TRIPLET, RES_U_SIXTEENTH, RES_U_N };
+static const char *const RES_U_NAME[RES_U_N] = {"QUARTERS", "EIGHTHS", "TRIPLETS", "SIXTEENTHS"};
+static const char *const RES_FORM_NAME[4] = {"PLAIN", "FRACTIONING", "PLAIN FROM THE BAR", "FRACTIONING FROM THE BAR"};
+#define RES_UNITS 504u                   /* the most units: 9, 8, and 7 */
+#define RES_DRUM (RES_UNITS * 2u + 1u)   /* (quarters: two steps of the eighths' grid a unit) */
+#define RES_LINE (RES_UNITS * 4u + 1u)   /* (.. and two rounds) */
+static char res_line[2][2][RES_LINE] PLAT_POOL;   /* each set's bass and chords */
+static char res_drum[2][3][RES_DRUM] PLAT_POOL;   /* .. and its drums */
+static uint8_t res_who[RES_UNITS] PLAT_POOL;
+static acc_style_t res_style[2];
+static acc_bass_t res_bass[2];
+static const acc_role_t RES_ROLE[1] = {{ACC_CHORD, 0, 0}};
+static volatile uint8_t res_want, res_live, res_rows_want;
+static uint8_t res_dirty = 1, res_made;
+static uint32_t res_units, res_attacks;  /* (the tests, and the page) the rhythm's units and attacks */
+
+static uint32_t res_gen(uint32_t g)      /* generator 0 (3..9), 1 (2..8, under the first), 2 (0 none, 2..9) */
+{
+    const uint32_t a = set.res_a >= 3u && set.res_a <= 9u ? set.res_a : 3u;
+    const uint32_t b = set.res_b >= 2u && set.res_b <= 8u ? set.res_b : 2u;
+    return g == 0u ? a : g == 1u ? (b < a ? b : a - 1u) : set.res_c >= 2u && set.res_c <= 9u ? set.res_c : 0u;
+}
+static uint32_t res_unit(void) { return set.res_unit >= 1u && set.res_unit <= RES_U_N ? set.res_unit - 1u : RES_U_EIGHTH; }
+
+static const acc_style_t *style_of(uint32_t i)   /* main loop (the render: res_take) */
+{
+    i %= NSTYLES;
+    return i == STYLE_RES ? &res_style[res_want] : &ACC_STYLES[i];
+}
+
+static void res_write(uint32_t k)        /* set k, from the settings */
+{
+    static const uint8_t SPB[RES_U_N] = {2, 2, 3, 4};
+    static const char *const FILL[5] = {0, 0, "21", "211", "2111"};
+    const uint32_t a = res_gen(0), b = res_gen(1), frac = set.res_form & 1u, c = frac ? 0u : res_gen(2);
+    const uint32_t per = res_unit() == RES_U_QUARTER ? 2u : 1u, spb = SPB[res_unit()];
+    const uint32_t n = acc_resultant(a, b, c, (int)frac, res_who, RES_UNITS);
+    uint32_t u, r, hits = 0, rounds, turn = 0, d;
+    acc_style_t *st = &res_style[k];
+    for (u = 0; u < n; u++)
+        hits += res_who[u] != 0u;
+    rounds = hits & 1u ? 2u : 1u;
+    for (d = 0; d < 2u; d++) {
+        memset(res_line[k][d], '0', n * per * rounds);
+        res_line[k][d][n * per * rounds] = 0;
+    }
+    for (d = 0; d < 3u; d++) {
+        memset(res_drum[k][d], '0', n * per);
+        res_drum[k][d][n * per] = 0;
+    }
+    for (r = 0; r < rounds; r++)
+        for (u = 0; u < n; u++) {
+            const uint32_t w = res_who[u], shared = (w & (w - 1u)) != 0u;
+            if (!w)
+                continue;
+            res_line[k][turn++ & 1u][(r * n + u) * per] = shared ? '2' : '1';
+            for (d = 0; d < 3u && !r; d++)
+                if (w >> d & 1u)
+                    res_drum[k][d][u * per] = shared ? '2' : '1';
+        }
+    res_bass[k].name = "RESULTANT";
+    res_bass[k].steps_per_beat = (uint8_t)spb;
+    res_bass[k].rhythm = res_line[k][0];
+    res_bass[k].roles = RES_ROLE;
+    res_bass[k].nroles = 1;
+    res_bass[k].len = 0;
+    res_bass[k].walk = 0;
+    res_bass[k].contour = 0;
+    memset(st, 0, sizeof *st);
+    st->name = "RESULTANT";
+    st->steps = (uint8_t)(4u * spb);
+    st->steps_per_beat = (uint8_t)spb;
+    st->bass = &res_bass[k];
+    st->chord = res_line[k][1];
+    st->chroma = ACC_CHROMA_OFF;
+    st->drum[0].sound = DR_KICK;
+    st->drum[0].rhythm = res_drum[k][0];
+    st->drum[1].sound = DR_RIM;
+    st->drum[1].rhythm = res_drum[k][1];
+    st->drum[2].sound = DR_HAT;
+    st->drum[2].rhythm = c ? res_drum[k][2] : 0;
+    st->fill[0][0].sound = DR_SNARE;
+    st->fill[0][0].rhythm = FILL[spb];
+    res_units = n;
+    res_attacks = hits;
+}
+
+static void res_build(void)              /* main loop, every pass: the rhythm asked for, when its set is free */
+{
+    if (!res_made) {                     /* (a start: both sets hold a rhythm before the render looks at either) */
+        res_write(0);
+        res_write(1);
+        res_made = 1;
+    }
+    if (!res_dirty || res_live != res_want)
+        return;
+    res_dirty = 0;
+    res_write(res_want ^ 1u);
+    res_rows_want = (uint8_t)(set.res_form & 2u ? ACC_ROWS_FROM_BAR : ACC_ROWS_RUN);
+    res_want ^= 1u;
+}
+
+static void res_ratio_text(char *t)      /* 8 bytes: 3:2, 5:3:2 */
+{
+    char d[4];
+    uint32_t g;
+    t[0] = 0;
+    for (g = 0; g < 3u; g++) {
+        if (g == 2u && (!res_gen(2) || (set.res_form & 1u)))
+            break;
+        if (g)
+            text_cat(t, ":");
+        int_text((int32_t)res_gen(g), d);
+        text_cat(t, d);
+    }
+}
+
+static int res_is(const acc_style_t *s) { return s == &res_style[0] || s == &res_style[1]; }
+static const acc_style_t *res_take(uint32_t style)   /* audio interrupt: the style to give the engine */
+{
+    if (style % NSTYLES != STYLE_RES)
+        return &ACC_STYLES[style % NSTYLES];
+    res_live = res_want;
+    return &res_style[res_live];
+}
+
 static void dp_build(void)               /* main loop: every pattern, and what PLAY uses */
 {
     uint32_t d, j, p, n;
@@ -2577,16 +2722,19 @@ static void acc_next(void)               /* audio interrupt: what the host says 
  * then starts with it. */
 static int acc_ready(int hold)           /* audio interrupt */
 {
-    uint32_t want = acc_want, style = acc_style_want % ACC_NSTYLES, boct = acc_boct_want % ACC_NBOCT, start = 0;
+    uint32_t want = acc_want, style = acc_style_want % NSTYLES, boct = acc_boct_want % ACC_NBOCT, start = 0;
     const acc_bass_t *bass = acc_bass_want % ACC_NBASSES ? &ACC_BASSES[acc_bass_want % ACC_NBASSES] : 0;
     uint32_t dpn = dp_chain_n, dpp;
-    if (acc_style_now != style && (acc_style_now == 0xFF || !acc_running)) {   /* a style while it is stopped: from
+    if (!res_is(acc.style) || acc.style == &res_style[res_want])   /* (the set not asked for is the main loop's) */
+        res_live = res_want;
+    if ((acc_style_now != style || (style == STYLE_RES && acc.style != &res_style[res_want]))
+        && (acc_style_now == 0xFF || !acc_running)) {   /* a style while it is stopped: from
                                                                                  * its first step. (While it plays:
                                                                                  * style_switch, on a beat) */
         if (acc_style_now == 0xFF)
-            acc_init(&acc, &ACC_STYLES[style], acc_emit, 0);
+            acc_init(&acc, res_take(style), acc_emit, 0);
         else
-            acc_set_style(&acc, &ACC_STYLES[style]);
+            acc_set_style(&acc, res_take(style));
         acc.chord_lo = 55;
         acc.chord_hi = 79;
         acc_style_now = (uint8_t)style;
@@ -2597,9 +2745,13 @@ static int acc_ready(int hold)           /* audio interrupt */
     dpp = dpn && acc_style_now != 0xFF ? dp_chain[acc.barno[2] % dpn] % DP_NPAT
                                        : (uint32_t)(dp_use_want | dp_bass_want | dp_chord_want ? (dp_use_want | dp_bass_want | dp_chord_want) - 1u : 0u) % DP_NPAT;
     dp_now = (uint8_t)dpp;
+    if (res_is(acc.style))               /* RESULTANT: the rhythm is the bass line and the chords' pattern */
+        bass = 0;
     if (dp_bass_want)
         bass = &dp_bass[dpp];
-    acc.chord_pat = dp_chord_want ? &dp_chord[dpp] : &ACC_CHORD_PATS[acc_pat_want % ACC_NCHORD_PATS];
+    acc.chord_pat = dp_chord_want ? &dp_chord[dpp] : res_is(acc.style) ? 0 : &ACC_CHORD_PATS[acc_pat_want % ACC_NCHORD_PATS];
+    acc.turn = (uint8_t)res_is(acc.style);
+    acc.rows = (uint8_t)(res_is(acc.style) ? res_rows_want : ACC_ROWS_BAR);
     acc.change = (uint8_t)(chg_mode() == CH_BEAT ? ACC_CHANGE_BEAT : chg_mode() == CH_BAR ? ACC_CHANGE_BAR
                            : ACC_CHANGE_STEP);   /* (NOW and 32ND: sooner than the step where they can, chg_take) */
     if (acc.bass != bass) {
@@ -2610,7 +2762,7 @@ static int acc_ready(int hold)           /* audio interrupt */
     if (hs_bent)                         /* a scale with bent keys: an approach note outside it would be a plain
                                           * twelve-tone note among them, so the bass keeps to the scale and chord */
         acc.chroma = ACC_CHROMA_OFF;
-    acc.move = (uint8_t)(acc_move_want % 4u);
+    acc.move = (uint8_t)(res_is(acc.style) ? ACC_MOVE_MIXED : acc_move_want % 4u);
     if (acc.walk_rhythm != acc_walk_want % 3u) {
         acc.walk_rhythm = (uint8_t)(acc_walk_want % 3u);
         acc.walk_dirty = 1;
@@ -2784,19 +2936,28 @@ static void acc_even_step(uint32_t s)    /* audio interrupt */
  *   a polyrhythm and a bar of another length together: the next bar line, where the new grid is set again anyway. */
 static uint32_t style_bar(uint32_t style)   /* the clock's bar with that style, in ticks */
 {
-    const acc_style_t *s = &ACC_STYLES[style % ACC_NSTYLES];
+    const acc_style_t *s = style_of(style % NSTYLES);
     return meter_now && mtgt_now == PT_ALL ? (uint32_t)meter_now * (CLK_PPQ / 2u) : CLK_PPQ * s->steps / s->steps_per_beat;
 }
 
 static int style_waits(void)             /* audio interrupt: a style asked for while it plays */
 {
-    return acc_running && acc_style_now != 0xFF && acc_style_now != acc_style_want % ACC_NSTYLES;
+    return acc_running && acc_style_now != 0xFF
+           && (acc_style_now != acc_style_want % NSTYLES
+               || (acc_style_now == STYLE_RES && acc.style != &res_style[res_want]));   /* (RESULTANT made again) */
 }
 
 static void style_switch(void)           /* audio interrupt, on a beat, before its step */
 {
-    uint32_t style = acc_style_want % ACC_NSTYLES, from = acc.style->steps_per_beat;
-    acc_change_style(&acc, &ACC_STYLES[style]);
+    uint32_t style = acc_style_want % NSTYLES, from = acc.style->steps_per_beat;
+    acc_change_style(&acc, res_take(style));
+    acc.turn = (uint8_t)res_is(acc.style);
+    acc.rows = (uint8_t)(res_is(acc.style) ? res_rows_want : ACC_ROWS_BAR);
+    if (res_is(acc.style)) {
+        acc.bass = 0;
+        acc.chord_pat = 0;
+        acc.move = ACC_MOVE_MIXED;
+    }
     if (meter_now)                       /* a bar of the player's or the host's: the same bar on the new style's grid
                                           * (the engine carries over only what divides evenly; a half beat at the
                                           * end of a bar need not, between a style in fours and one in threes) */
@@ -3474,6 +3635,7 @@ static void settings_defaults(void)
     memset(&set.dq, 0, sizeof set.dq);
     memset(set.arp_own, 0, sizeof set.arp_own);
     set.arp_src = 0;
+    set.res_a = set.res_b = set.res_c = set.res_unit = set.res_form = 0;
     set.transpose = 0;
     set.mono = 0;
     set.glide = 0;
@@ -3655,6 +3817,8 @@ void app_init(void)
         set.arp_mode = 0;
     if (set.arp_src >= ARPS_N)
         set.arp_src = 0;
+    if (set.res_a > 9u || set.res_b > 9u || set.res_c > 9u || set.res_unit > RES_U_N || set.res_form > 3u)
+        set.res_a = set.res_b = set.res_c = set.res_unit = set.res_form = 0;
     for (i = 0; i < DR_N; i++)
         if (set.drum[i].tune < DRUM_TUNE_LO || set.drum[i].tune > DRUM_TUNE_HI || set.drum[i].decay < DRUM_DECAY_LO
             || set.drum[i].decay > DRUM_DECAY_HI || set.drum[i].tone > 127u || set.drum[i].snap > 127u || set.drum[i].level > 127u)
@@ -3662,7 +3826,7 @@ void app_init(void)
     if (n != (int)sizeof set || set.magic != SET_MAGIC
         || set.octave < -2 || set.octave > 2 || set.source >= SRC_N || set.fix >= FIX_N || set.interrupt > 1u
         || set.ble_off > 1u || set.chord_name > 1u || set.arp_rate > 3u || set.arp_oct < 1u || set.arp_oct > 3u || set.mono > 1u || set.glide > 99u
-        || set.acc_style >= ACC_NSTYLES || set.acc_pat >= ACC_NCHORD_PATS || set.acc_level > 127u
+        || set.acc_style >= NSTYLES || set.acc_pat >= ACC_NCHORD_PATS || set.acc_level > 127u
         || set.acc_bass >= ACC_NBASSES || set.acc_chroma > 3u || set.acc_boct >= ACC_NBOCT || set.acc_move > 3u
         || set.acc_dlevel > 125u || set.acc_ratio >= NPOLY || set.acc_ptgt >= PT_N)
         settings_defaults();
@@ -4627,7 +4791,7 @@ static uint32_t tempo_narrowed(void)     /* one of them is over less than everyt
 static int acc_bass_fits(uint32_t style)   /* the bass line chosen goes on that style (else the style's own plays) */
 {
     const acc_bass_t *b = &ACC_BASSES[set.acc_bass % ACC_NBASSES];
-    return !set.acc_bass || b->walk || acc_fit(&ACC_STYLES[style % ACC_NSTYLES], b->steps_per_beat);
+    return !set.acc_bass || b->walk || acc_fit(style_of(style % NSTYLES), b->steps_per_beat);
 }
 
 /* Whether the chromatic setting (K3) changes the bass line that plays on that style: a walking bass, or a line with
@@ -4636,7 +4800,7 @@ static int acc_bass_fits(uint32_t style)   /* the bass line chosen goes on that 
 static int acc_chroma_used(uint32_t style)
 {
     const acc_bass_t *b = set.acc_bass && acc_bass_fits(style) ? &ACC_BASSES[set.acc_bass % ACC_NBASSES]
-                                                               : ACC_STYLES[style % ACC_NSTYLES].bass;
+                                                               : style_of(style % NSTYLES)->bass;
     uint32_t i;
     if (!b)
         return 0;
@@ -4650,7 +4814,7 @@ static int acc_chroma_used(uint32_t style)
 
 static int acc_pat_fits(uint32_t style)
 {
-    return !set.acc_pat || acc_fit(&ACC_STYLES[style % ACC_NSTYLES], ACC_CHORD_PATS[set.acc_pat % ACC_NCHORD_PATS].steps_per_beat);
+    return !set.acc_pat || acc_fit(style_of(style % NSTYLES), ACC_CHORD_PATS[set.acc_pat % ACC_NCHORD_PATS].steps_per_beat);
 }
 
 static void transpose_text(char *t)      /* 4 bytes: +5, -12, 0 */
@@ -4671,11 +4835,11 @@ static void style_take(uint32_t k)       /* the accompaniment's style, from its 
                                           * rhythm and bass line where the player has left those the style's own.
                                           * The parts' sounds, the bottom note, and the keys' mapping stay */
 {
-    k %= ACC_NSTYLES;
+    k %= NSTYLES;
     set.acc_style = (uint8_t)k;
     acc_style_want = (uint8_t)k;
     changed();
-    app_say("STYLE", ACC_STYLES[k].name);
+    app_say("STYLE", style_of(k)->name);
 }
 
 /* ------------------------------------------------------- the home screen --- */
@@ -5385,7 +5549,7 @@ static void input(void)
             app_say(dp_row_name(row), "ROW CLEARED");
         } else if (k == B_REC && acc_want) { /* REC with the accompaniment playing: a fill-in */
             acc_fill_seq++;
-            app_say("FILL", ACC_STYLES[set.acc_style].name);
+            app_say("FILL", style_of(set.acc_style)->name);
         } else if (k == B_REC && FM1B_BLE) {
             ui.rec_t = plat_ms();
         } else if (k == B_SEL && ui.page == PG_MENU) {   /* SEL on the home screen: the place under the cursor */
@@ -5488,7 +5652,7 @@ static void input(void)
             keys_release();
             ui.keys = keys = 0;              /* (keys still down are taken up again in the new way) */
             acc_want = (uint8_t)!acc_want;
-            app_say(acc_want ? "PLAY" : "STOP", acc_want ? ACC_STYLES[set.acc_style].name : "");
+            app_say(acc_want ? "PLAY" : "STOP", acc_want ? style_of(set.acc_style)->name : "");
         }
     }
     for (k = 0; k < 2u; k++) {               /* OCT- or OCT+ let go: the octave steps, unless it was held for something */
@@ -5743,6 +5907,43 @@ static void input(void)
             mtgt_want = set.acc_mtgt;
             changed();
             app_say("BAR LENGTH OF", MT_NAME[set.acc_mtgt]);
+        } else if (ui.page == PG_STYLES && set.acc_style == STYLE_RES
+                   && (k == EN_K1 || k == EN_K2 || k == EN_K3 || k == EN_ALGO)) {
+            /* RESULTANT there: K1 the two generators (every pair from 3:2 to 9:8, in order), K2 a third or none,
+             * K3 the unit, ALGO plain or with fractioning, and whether it begins again at the bar */
+            char t[12];
+            if (k == EN_K1) {
+                uint32_t a = res_gen(0), b = res_gen(1);
+                if (e > 0 && !(a == 9u && b == 8u)) {
+                    if (++b >= a) {
+                        a++;
+                        b = 2;
+                    }
+                } else if (e < 0 && !(a == 3u && b == 2u)) {
+                    if (--b < 2u) {
+                        a--;
+                        b = a - 1u;
+                    }
+                }
+                set.res_a = (uint8_t)a;
+                set.res_b = (uint8_t)b;
+                res_ratio_text(t);
+                app_say("RESULTANT", t);
+            } else if (k == EN_K2) {
+                int32_t c = (int32_t)res_gen(2);
+                c = e > 0 ? (c ? c + 1 : 2) : c > 2 ? c - 1 : 0;
+                set.res_c = (uint8_t)clamp(c, 0, 9);
+                int_text(set.res_c, t);
+                app_say("THIRD GENERATOR", set.res_c ? set.res_form & 1u ? "NOT WITH FRACTIONING" : t : "NONE");
+            } else if (k == EN_K3) {
+                set.res_unit = (uint8_t)(clamp((int32_t)res_unit() + (e > 0 ? 1 : -1), 0, (int32_t)RES_U_N - 1) + 1);
+                app_say("UNIT", RES_U_NAME[res_unit()]);
+            } else {
+                set.res_form = (uint8_t)clamp((int32_t)(set.res_form & 3u) + (e > 0 ? 1 : -1), 0, 3);
+                app_say("RESULTANT", RES_FORM_NAME[set.res_form & 3u]);
+            }
+            res_dirty = 1;
+            changed();
         } else if (ui.page == PG_STYLES && k == EN_K1) {   /* the styles' page, K1: the chord pattern */
             set.acc_pat = (uint8_t)((set.acc_pat + (e > 0 ? 1u : ACC_NCHORD_PATS - 1u)) % ACC_NCHORD_PATS);
             acc_pat_want = set.acc_pat;
@@ -5940,7 +6141,7 @@ static void input(void)
             if (ui.page == PG_ROOMS && rl_n)
                 ui.pick = (uint8_t)(((int32_t)(ui.pick + 8u * rl_n) + clamp(e, -8, 8)) % (int32_t)rl_n);
             else if (ui.page == PG_STYLES) {     /* the style, at once (it starts from its first bar) */
-                ui.pick = (uint8_t)(((int32_t)(ui.pick + 8u * ACC_NSTYLES) + clamp(e, -8, 8)) % (int32_t)ACC_NSTYLES);
+                ui.pick = (uint8_t)(((int32_t)(ui.pick + 8u * NSTYLES) + clamp(e, -8, 8)) % (int32_t)NSTYLES);
                 style_take(ui.pick);
             }
             ui.redraw = 1;
@@ -6317,7 +6518,7 @@ static void draw(void)
                     : ui.page == PG_DESIGN ? "SOUND DESIGN" : ui.page == PG_SEQ ? "SEQUENCER"
                     : ui.page == PG_SCOPE ? "OSCILLOSCOPE" : ui.page == PG_DPAT ? "PATTERN" : APP_NAME, C_WHITE);
             if (acc_want && ui.page != PG_STYLES && x <= 124) {   /* PLAY running: the style, where the title leaves room, */
-                x = cv_text(x + 8, 9, &FONT_XS, ACC_STYLES[set.acc_style].name, C_GRAY);   /* and a polyrhythm */
+                x = cv_text(x + 8, 9, &FONT_XS, style_of(set.acc_style)->name, C_GRAY);   /* and a polyrhythm */
                 if (set.acc_ratio != POLY_ONE && x <= 160)
                     cv_text(x + 6, 9, &FONT_XS, POLY_NAME[set.acc_ratio % NPOLY], C_GRAY);
             }
@@ -6341,38 +6542,57 @@ static void draw(void)
          * and what the knobs do with PLAY held */
         char name[11], t[24];
         int fits = acc_bass_fits(ui.pick), pfits = acc_pat_fits(ui.pick);
-        uint8_t ch = set.acc_chroma ? (uint8_t)(set.acc_chroma - 1u) : ACC_STYLES[ui.pick % ACC_NSTYLES].chroma;
+        uint8_t ch = set.acc_chroma ? (uint8_t)(set.acc_chroma - 1u) : style_of(ui.pick % NSTYLES)->chroma;
         cv_rect(4, 1, 232, 20, C_WHITE);
-        cv_text(10, 3, &FONT_B, ACC_STYLES[ui.pick % ACC_NSTYLES].name, C_BLACK);
+        cv_text(10, 3, &FONT_B, style_of(ui.pick % NSTYLES)->name, C_BLACK);
         t[0] = 0;
         text_cat(t, "SELECT ");
         int_text((int32_t)ui.pick + 1, name);
         text_cat(t, name);
         text_cat(t, "/");
-        int_text((int32_t)ACC_NSTYLES, name);
+        int_text((int32_t)NSTYLES, name);
         text_cat(t, name);
         cv_text(152, 6, &FONT_XS, t, C_BLACK);
-        cv_text(10, 24, &FONT_XS, "K1", C_DIM);
-        cv_text(28, 24, &FONT_XS, "CHORDS", C_GRAY);
-        cv_text(84, 24, &FONT_XS, pfits ? ACC_CHORD_PATS[set.acc_pat].name : "(NO FIT) STYLE'S OWN", pfits ? C_WHITE : C_GRAY);
-        cv_text(10, 36, &FONT_XS, "K2", C_DIM);
-        cv_text(28, 36, &FONT_XS, "BASS", C_GRAY);
-        cv_text(84, 36, &FONT_XS, fits ? ACC_BASSES[set.acc_bass].name : "(NO FIT) STYLE'S OWN", fits ? C_WHITE : C_GRAY);
-        int_text((int32_t)set.acc_bass + 1, t);
-        cv_text(214, 36, &FONT_XS, t, C_DIM);
-        cv_text(10, 48, &FONT_XS, "K3", C_DIM);
-        cv_text(28, 48, &FONT_XS, "CHROMA", C_GRAY);
-        if (acc_chroma_used(ui.pick)) {
-            cv_text(84, 48, &FONT_XS, ACC_CHROMA_NAME[ch + 1u], set.acc_chroma ? C_WHITE : C_GRAY);   /* gray: the style's own */
-        } else {                         /* this bass line has no approach notes: dim, with a dash */
-            t[0] = 0;
-            text_cat(t, ACC_CHROMA_NAME[ch + 1u]);
-            text_cat(t, " -");
-            cv_text(84, 48, &FONT_XS, t, C_DIM);
+        if (ui.pick % NSTYLES == STYLE_RES) {   /* RESULTANT: its numbers in place of a style's lines */
+            char r[12];
+            res_ratio_text(r);
+            cv_text(10, 24, &FONT_XS, "K1", C_DIM);
+            cv_text(28, 24, &FONT_XS, "RATIO", C_GRAY);
+            cv_text(84, 24, &FONT_XS, r, C_WHITE);
+            int_text((int32_t)res_units, t);
+            text_cat(t, " UNITS");
+            cv_text(138, 24, &FONT_XS, t, C_DIM);
+            cv_text(10, 36, &FONT_XS, "K2", C_DIM);
+            cv_text(28, 36, &FONT_XS, "THIRD", C_GRAY);
+            int_text((int32_t)res_gen(2), t);
+            cv_text(84, 36, &FONT_XS, res_gen(2) ? t : "NONE", res_gen(2) && !(set.res_form & 1u) ? C_WHITE : C_GRAY);
+            cv_text(138, 36, &FONT_XS, "K3", C_DIM);
+            cv_text(156, 36, &FONT_XS, RES_U_NAME[res_unit()], C_WHITE);
+            cv_text(10, 48, &FONT_XS, "ALGO", C_DIM);
+            cv_text(44, 48, &FONT_XS, RES_FORM_NAME[set.res_form & 3u], C_WHITE);
+        } else {
+            cv_text(10, 24, &FONT_XS, "K1", C_DIM);
+            cv_text(28, 24, &FONT_XS, "CHORDS", C_GRAY);
+            cv_text(84, 24, &FONT_XS, pfits ? ACC_CHORD_PATS[set.acc_pat].name : "(NO FIT) STYLE'S OWN", pfits ? C_WHITE : C_GRAY);
+            cv_text(10, 36, &FONT_XS, "K2", C_DIM);
+            cv_text(28, 36, &FONT_XS, "BASS", C_GRAY);
+            cv_text(84, 36, &FONT_XS, fits ? ACC_BASSES[set.acc_bass].name : "(NO FIT) STYLE'S OWN", fits ? C_WHITE : C_GRAY);
+            int_text((int32_t)set.acc_bass + 1, t);
+            cv_text(214, 36, &FONT_XS, t, C_DIM);
+            cv_text(10, 48, &FONT_XS, "K3", C_DIM);
+            cv_text(28, 48, &FONT_XS, "CHROMA", C_GRAY);
+            if (acc_chroma_used(ui.pick)) {
+                cv_text(84, 48, &FONT_XS, ACC_CHROMA_NAME[ch + 1u], set.acc_chroma ? C_WHITE : C_GRAY);   /* gray: the style's own */
+            } else {                         /* this bass line has no approach notes: dim, with a dash */
+                t[0] = 0;
+                text_cat(t, ACC_CHROMA_NAME[ch + 1u]);
+                text_cat(t, " -");
+                cv_text(84, 48, &FONT_XS, t, C_DIM);
+            }
+            cv_text(132, 48, &FONT_XS, "ALGO", C_DIM);   /* a contour bass (the DROP lines): what a step up or down is */
+            cv_text(164, 48, &FONT_XS, set.acc_move == ACC_MOVE_WALK ? "BASS" : "DROP", C_GRAY);   /* (WALK: any line's) */
+            cv_text(198, 48, &FONT_XS, ACC_MOVE_NAME[set.acc_move % 4u], C_WHITE);
         }
-        cv_text(132, 48, &FONT_XS, "ALGO", C_DIM);   /* a contour bass (the DROP lines): what a step up or down is */
-        cv_text(164, 48, &FONT_XS, set.acc_move == ACC_MOVE_WALK ? "BASS" : "DROP", C_GRAY);   /* (WALK: any line's) */
-        cv_text(198, 48, &FONT_XS, ACC_MOVE_NAME[set.acc_move % 4u], C_WHITE);
         /* K4 chooses among the bass's sound, the chords' sound, and the drums' level; PRESET sets the one marked */
         acc_sound_name(0, name);
         cv_text(10, 60, &FONT_XS, ui.acc_part == 0u ? ">" : " ", C_WHITE);
@@ -7095,7 +7315,7 @@ void app_frame(void)
                 setup_text(ui.setrow, v);
                 text_cat(s, v);
             } else if (ui.page == PG_STYLES)
-                text_cat(s, ACC_STYLES[set.acc_style].name);
+                text_cat(s, style_of(set.acc_style)->name);
             if (s[0]) {
                 WCAT(": ");
                 WCAT(s);
@@ -7114,7 +7334,14 @@ void app_frame(void)
         WCAT(!hs_alive ? ". SOLO" : ui.lost ? ". LOST" : hs_from & TO_USB ? ". VIA USB" : hs_from & TO_BLE ? ". VIA BLE" : ". VIA TRS");
         if (acc_want) {
             WCAT(". PLAY ");
-            WCAT(ACC_STYLES[set.acc_style].name);
+            WCAT(style_of(set.acc_style)->name);
+            if (set.acc_style == STYLE_RES) {
+                char r[12];
+                res_ratio_text(r);
+                WCAT(" ");
+                WCAT(r);
+                WCAT(set.res_form & 1u ? " FRACTIONING" : "");
+            }
         }
         if (set.acc_meter) {             /* a bar of another length than the style's own */
             WCAT(". BAR ");
@@ -7228,6 +7455,7 @@ void app_frame(void)
         ui.redraw = 1;
     }
     sysex_take();
+    res_build();
     if (bank_ask && ui.page != PG_BANK) {    /* a bank came in: the screen asks where it goes, whatever page it was */
         ui.bank_back = ui.page;
         ui.page = PG_BANK;
@@ -7581,7 +7809,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "pick"))
         *got = ui.pick;
     else if (!strcmp(what, "styles"))
-        *got = (int)ACC_NSTYLES;
+        *got = (int)NSTYLES;
     else if (!strcmp(what, "ratio"))
         *got = set.acc_ratio;
     else if (!strcmp(what, "rationow"))
@@ -7658,6 +7886,14 @@ int app_expect(const char *what, int *got)
         *got = (int)scope_peak;          /* .. the last one's loudest point */
     else if (!strcmp(what, "scopearm"))
         *got = scope.arm;                /* .. and whether the render is asked for one */
+    else if (!strcmp(what, "resunits"))  /* RESULTANT: the rhythm's units, and its attacks */
+        *got = (int)res_units;
+    else if (!strcmp(what, "resattacks"))
+        *got = (int)res_attacks;
+    else if (!strcmp(what, "resrows"))   /* .. how the engine reads its rows now (ACC_ROWS_*), and whose turn it keeps */
+        *got = acc.rows;
+    else if (!strcmp(what, "resturn"))
+        *got = acc.turn;
     else if (!strcmp(what, "rystruck"))  /* the pulsing modes: pulses struck */
         *got = (int)ry_struck;
     else if (!strcmp(what, "rywaited"))  /* .. and left out, twelve sounding already */

@@ -93,7 +93,7 @@ switch-on (it then plays in C diatonic).
   over USB or Bluetooth (`tools/dx7_bank.py BANK.syx`), and sounds kept with SAVE held. ENV, LFO, FX (a filter with
   drive), and EDIT (every value of the DX7 voice, on the labelled black keys, with MONO and POLY) shape the loaded
   one. FX also has a chorus, a delay that follows the tempo, and a reverb, each switched on by itself.
-- **The accompaniment.** PLAY starts and stops it. SEQ opens its page: thirteen styles, the chords' rhythm, and the
+- **The accompaniment.** PLAY starts and stops it. SEQ opens its page: thirteen styles and RESULTANT (a rhythm made from two or three numbers), the chords' rhythm, and the
   bass line, which may be the style's own, a walking bass worked out every bar, one of a bank, or one of twenty
   four-bar lines kept only as a rhythm and a shape. The lowest twelve keys choose the chord's bottom note. REC is a
   fill-in.
