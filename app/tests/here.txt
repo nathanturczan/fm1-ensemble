@@ -1,0 +1,38 @@
+# Presence (issue #8; docs/PROTOCOL.md "Who is there"): the FM-1 tells the host that feeds it that it is there: at
+# once on the first state, then every five seconds at most while states arrive. From a first start of its own.
+wait 700
+expect heres 0
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 30
+wait 100
+expect heres 1
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 30
+wait 2000
+expect heres 1
+wait 3200
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 11
+midi BF 6A 01
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 30
+wait 100
+expect heres 2

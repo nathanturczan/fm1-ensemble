@@ -201,6 +201,26 @@ An FM-1 cannot reach a room itself, so it asks the host that feeds it. All on ch
 A list whose count or check is wrong is dropped. `tools/room_bridge.py` offers the rooms Ensemble Jammer's lobby
 lists (rehearsal rooms are left out), the house ensemble first, then the newest.
 
+## Who is there
+
+An FM-1 tells the host that feeds it that it is there, so a host can list its players. From the FM-1 to the host,
+on channel 16, by the way the state came (USB or Bluetooth; nothing at the MIDI jack):
+
+| CC | Value |
+|---|---|
+| 61 | the FM-1's ID, bits 14–15 |
+| 62 | the ID, bits 7–13 |
+| 63 | the ID, bits 0–6 |
+| 64 | what it is doing: bit 0 PLAY is running, bit 1 the arp is on, bit 6 it has no ID (61 to 63 are then 0) |
+| 65 | commit: the XOR of the four values, XOR `0x4D` |
+
+The ID is the four hex digits of the FM-1's name, `FM1-3B9C` (the name it has on USB and Bluetooth). It is sent
+at once when a state arrives from a host new to it, then every five seconds at most, and only in answer to states:
+an FM-1 that hears nothing says nothing. A host counts an FM-1 as gone when it has not said so for 20 seconds.
+
+`tools/room_bridge.py` prints who is there, who changes what they do, and who goes quiet (`snstate.Here`). It
+does not write this anywhere: listing FM-1s in the ensemble itself (issue #8) is the Dashboard's side to design.
+
 ## Repeats
 
 A host sends its state again every few seconds though nothing changed (`tools/room_bridge.py --repeat`, 5 by

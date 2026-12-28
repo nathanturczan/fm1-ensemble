@@ -517,6 +517,7 @@ def main():
         except Exception as e:
             box["got"] = (r, None, e)
 
+    here = snstate.Here()
     while True:
         now = time.time()
         due = now - looked_at >= a.every     # the room
@@ -600,10 +601,16 @@ def main():
                     ins[n] = mido.open_input(n)
                 except Exception:            # (gone since it was listed: the next pass looks again)
                     pass
-        asked = [m.value for port in list(ins.values()) for m in port.iter_pending()
-                 if m.type == "control_change" and m.channel == 15 and m.control == snstate.CC_PICK]
+        back = [(name, m.control, m.value) for name, port in list(ins.items()) for m in port.iter_pending()
+                if m.type == "control_change" and m.channel == 15]
         if ble:
-            asked += [m[2] for m in ble.pending() if m[0] == snstate.STATUS and m[1] == snstate.CC_PICK]
+            back += [("Bluetooth", m[1], m[2]) for m in ble.pending() if m[0] == snstate.STATUS]
+        asked = [v for _, c, v in back if c == snstate.CC_PICK]
+        for src, c, v in back:               # the FM-1s that say they are there (issue #8)
+            for line in here.feed(src, c, v, now):
+                print(time.strftime("%H:%M:%S"), line + "; %d there" % len(here.names()), flush=True)
+        for line in here.gone(now):
+            print(time.strftime("%H:%M:%S"), line + "; %d there" % len(here.names()), flush=True)
         for value in asked:                  # what the FM-1s ask for (SEL)
             try:
                 if value == 0:

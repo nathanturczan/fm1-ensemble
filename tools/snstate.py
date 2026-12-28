@@ -19,6 +19,8 @@ CC_TUNE, CC_SCALE_NAME, CC_EXT_CHECK = 20, 44, 45     # keys bent: 20..43 (two a
 CC_BEAT, CC_BEAT_END, BEAT_SALT = 46, 51, 0x2A       # the host's beat: 46..50, its commit
 CC_NEXT, CC_NEXT_END, NEXT_SALT = 52, 58, 0x15       # what comes next: 52..57, its commit
 CC_VOICE, CC_VOICE_END, VOICE_SALT, VOICE_MAX = 59, 60, 0x33, 10   # the chord's voicing: its notes, their check
+CC_HERE, CC_HERE_END, HERE_SALT = 61, 65, 0x4D       # from the FM-1: it is there (61..64), its commit
+HERE_PLAY, HERE_ARP, HERE_NO_ID = 1, 2, 0x40
 PLAY_STOPPED, PLAY_PLAYING, PLAY_UNKNOWN = 0, 1, 2
 TUNE_ZERO, TUNE_MAX = 8192, 8191                      # a key's tuning in tenths of a cent, as 8192 + tenths
 HALF_FLAT, HALF_SHARP = "<", ">"                      # how a name writes the quarter-tone signs in ASCII
@@ -185,6 +187,67 @@ def encode(scale_mask, scale_root, chord_mask=0, chord_root=0, bpm=None, name=""
             + [(STATUS, CC_FIRST + i, v) for i, v in enumerate(vals)] + [(STATUS, CC_NAME, c) for c in chars]
             + [(STATUS, CC_ROOM, c) for c in rchars] + [(STATUS, CC_COMMIT, check)])
 
+
+
+def encode_here(dev_id, flags=0):
+    """What an FM-1 sends to say it is there (the tests make these; a host only reads them): its four hex digits
+    as a number, or None for an FM-1 with no ID."""
+    if dev_id is None:
+        dev_id, flags = 0, flags | HERE_NO_ID
+    vals = [dev_id >> 14 & 3, dev_id >> 7 & 0x7F, dev_id & 0x7F, flags & 0x7F]
+    check = HERE_SALT
+    for v in vals:
+        check ^= v
+    return [(STATUS, CC_HERE + i, v) for i, v in enumerate(vals)] + [(STATUS, CC_HERE_END, check)]
+
+
+class Here:
+    """The FM-1s that say they are there, from the control changes they send back (docs/PROTOCOL.md "Who is
+    there"). feed() takes one control change with where it came from (a port's name) and the time; it and gone()
+    return lines to print: an FM-1 seen for the first time, one that changed what it does, one not heard for
+    QUIET seconds."""
+    QUIET = 20.0
+
+    def __init__(self):
+        self.rx = {}                         # source -> the values so far
+        self.seen = {}                       # name -> (last heard, flags, source)
+
+    @staticmethod
+    def doing(flags):
+        return ", ".join(w for bit, w in ((HERE_PLAY, "PLAY running"), (HERE_ARP, "arp on")) if flags & bit)
+
+    def feed(self, source, cc, value, now):
+        if CC_HERE <= cc < CC_HERE_END:
+            self.rx.setdefault(source, {})[cc - CC_HERE] = value
+            return []
+        if cc != CC_HERE_END:
+            return []
+        vals = self.rx.pop(source, {})
+        check = HERE_SALT
+        for i in range(4):
+            check ^= vals.get(i, 0)
+        if len(vals) != 4 or check != value or vals[0] > 3:
+            return []
+        flags = vals[3]
+        name = "an FM-1 with no ID" if flags & HERE_NO_ID else "FM1-%04X" % (vals[0] << 14 | vals[1] << 7 | vals[2])
+        was = self.seen.get(name)
+        self.seen[name] = (now, flags, source)
+        if was is None:
+            return ["%s is there (%s)%s" % (name, source, ": " + self.doing(flags) if self.doing(flags) else "")]
+        if was[1] != flags:
+            return ["%s: %s" % (name, self.doing(flags) or "playing by hand")]
+        return []
+
+    def gone(self, now):
+        out = []
+        for name, (at, _, _) in list(self.seen.items()):
+            if now - at >= self.QUIET:
+                del self.seen[name]
+                out.append("%s went quiet" % name)
+        return out
+
+    def names(self):
+        return sorted(self.seen)
 
 
 def encode_beat(num=0, den=0, play=PLAY_UNKNOWN, beat=0.0):

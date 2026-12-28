@@ -136,7 +136,27 @@ def main():
     check(enc[-1] == plain[-1], "the state's own check is the same with a voicing or without")
     del doc["chordInfo"]["voicing"]
     check(rb.state_of(doc, ({}, {}))[9] is None, "no voicing in the room: none")
-    print("bridge: the beat, what comes next, the voicing, and the ports, %d failures" % fails)
+    # who is there (docs/PROTOCOL.md "Who is there"): what an FM-1 sends back, and what the bridge says of it
+    check(snstate.encode_here(0x3B9C) == [(0xBF, 61, 0), (0xBF, 62, 0x77), (0xBF, 63, 0x1C), (0xBF, 64, 0),
+                                          (0xBF, 65, 0x26)], "a presence's bytes (the firmware's own: app/tests/here.txt)")
+    h = snstate.Here()
+    said = [l for _, c, v in snstate.encode_here(0x3B9C) for l in h.feed("ENSEMBLE FM-1", c, v, 0.0)]
+    check(said == ["FM1-3B9C is there (ENSEMBLE FM-1)"], "an FM-1 seen: %r" % said)
+    said = [l for _, c, v in snstate.encode_here(0x3B9C) for l in h.feed("ENSEMBLE FM-1", c, v, 5.0)]
+    check(said == [], "the same again says nothing")
+    said = [l for _, c, v in snstate.encode_here(0x3B9C, snstate.HERE_PLAY) for l in h.feed("ENSEMBLE FM-1", c, v, 10.0)]
+    check(said == ["FM1-3B9C: PLAY running"], "what it does changed: %r" % said)
+    said = [l for _, c, v in snstate.encode_here(0xFFFF, snstate.HERE_ARP) for l in h.feed("Bluetooth", c, v, 11.0)]
+    check(said == ["FM1-FFFF is there (Bluetooth): arp on"] and h.names() == ["FM1-3B9C", "FM1-FFFF"], "a second: %r" % said)
+    bad = snstate.encode_here(0x1234)
+    said = [l for _, c, v in bad[:4] + [(0xBF, 65, bad[4][2] ^ 1)] for l in h.feed("x", c, v, 12.0)]
+    check(said == [] and len(h.names()) == 2, "a wrong check is not taken")
+    said = [l for _, c, v in bad[1:] for l in h.feed("x", c, v, 12.0)]
+    check(said == [], "a message with a value missing is not taken")
+    check(h.gone(29.0) == [] and h.gone(30.5) == ["FM1-3B9C went quiet"] and h.names() == ["FM1-FFFF"], "not heard for 20 s: gone")
+    said = [l for _, c, v in snstate.encode_here(None) for l in h.feed("x", c, v, 31.0)]
+    check(said == ["an FM-1 with no ID is there (x)"], "one with no ID: %r" % said)
+    print("bridge: the beat, what comes next, the voicing, who is there, and the ports, %d failures" % fails)
     return 1 if fails else 0
 
 
