@@ -269,9 +269,9 @@ static void colours_make(void);
 /* ------------------------------------------------------------- settings --- */
 /* Tonalign's three choices: where the notes come from, what is done with a note, and whether held notes move */
 enum { SRC_SCALE, SRC_CHORD, SRC_N };
-enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_N };
+enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_DEGREES, FIX_THIRDS, FIX_N };
 static const char *const SRC_NAME[SRC_N] = {"SCALE", "CHORD"};
-static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "STACK WHITE"};
+static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "STACK WHITE", "DEGREES", "THIRDS"};
 
 #define SET_MAGIC 0x454E5337u            /* "ENS7" */
 #define SET_MAGIC_6 0x454E5336u          /* "ENS6": the same without the drums, the parts' sounds counted from 1 */
@@ -435,6 +435,24 @@ static int32_t stack_note(int32_t offset, uint32_t mask)   /* degree `offset` fr
     return r < 0 || r > 127 ? -1 : r;
 }
 
+/* The keys as degrees counted from a root (issue #3): middle C is the root, the keys above it go up the set and the
+ * keys below it go down, below the root. `stride` 1: one degree a key (DEGREES). 2: every other degree, so the keys
+ * stack thirds through the set (THIRDS: root, third, fifth, seventh, ninth ..). The root sounds within a tritone of
+ * middle C. A root outside the set starts from the set's next note above it. */
+static int32_t degree_note(int32_t offset, uint32_t mask, uint32_t root, int32_t stride)
+{
+    int32_t rel[12], n = 0, d, idx = offset * stride, deg, oct, r;
+    for (d = 0; d < 12; d++)
+        if (mask >> ((root + (uint32_t)d) % 12u) & 1u)
+            rel[n++] = d;
+    if (!n)
+        return -1;
+    deg = (idx % n + n) % n;
+    oct = (idx - deg) / n;
+    r = 60 + (int32_t)(root <= 6u ? root : root - 12u) + oct * 12 + rel[deg];
+    return r < 0 || r > 127 ? -1 : r;
+}
+
 static int32_t map_note(int32_t note)
 {
     static const int8_t WHITE[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};
@@ -453,6 +471,12 @@ static int32_t map_note(int32_t note)
         if (WHITE[pc] < 0)
             return -1;
         return stack_note((note / 12) * 7 + WHITE[pc] - 35, mask);
+    case FIX_DEGREES:                    /* degrees from the root at middle C, up and down */
+        return degree_note(note - 60, mask, set.source == SRC_CHORD && hs_chord ? hs_croot % 12u : root, 1);
+    case FIX_THIRDS:                     /* thirds stacked through the scale, from the chord's root (SOURCE at CHORD)
+                                          * or the scale's */
+        return degree_note(note - 60, scale & 0xFFFu ? scale & 0xFFFu : mask,
+                           set.source == SRC_CHORD && hs_chord ? hs_croot % 12u : root, 2);
     default:
         break;
     }
@@ -3659,7 +3683,7 @@ static void lights(uint32_t btn, uint32_t keys)
         | (ui.page == PG_MENU || ui.page == PG_SCOPE ? 1u << B_HOME : 0u) | (ui.page == PG_MENU ? 1u << B_SEL : 0u) | (ui.page == PG_SETUP ? 1u << B_GLO : 0u)
         | (ui.page == PG_FILTER ? 1u << B_FX : 0u) | (ui.page == PG_DESIGN ? 1u << B_SEL : 0u)
         | (ui.reset_arm ? 1u << B_SEL : 0u);
-    uint32_t stack = set.fix == FIX_STACK || set.fix == FIX_STACK_WHITE;
+    uint32_t stack = set.fix >= FIX_STACK;   /* (STACK, STACK WHITE, DEGREES, THIRDS) */
     uint32_t root = set.source == SRC_CHORD && hs_chord ? hs_croot : hs_sroot;
     for (k = 0; k < NKEYS; k++) {
         int32_t in = key_in(k), out = map_note(in);
@@ -5765,6 +5789,7 @@ static void draw(void)
                     white_i = (uint32_t)r;
             in_set = set.fix == FIX_STACK ? pc < n          /* stacked: the first keys carry the set */
                    : set.fix == FIX_STACK_WHITE ? !black && white_i < n
+                   : set.fix >= FIX_DEGREES ? m >= 0       /* degrees from a root: every key carries one */
                    : mask >> pc & 1u;
             if (black)
                 cv_rect(x - 1, 8, w + 2, h + 1, C_BLACK);

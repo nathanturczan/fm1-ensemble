@@ -201,7 +201,12 @@ once the host has sent one.</td></tr>
 <span class="cap">STACK</span> lays the notes out with none between: consecutive keys are consecutive notes of the
 scale or chord, counted from middle C.
 <span class="cap">STACK WHITE</span> does the same on the white keys alone, so each white key is a degree and the
-black keys are silent.</td></tr>
+black keys are silent.
+<span class="cap">DEGREES</span> counts from the root: middle C plays the root (the chord's with the source at CHORD,
+else the one the scale is named by), the keys above it go up the scale or chord a note a key, and the keys below it
+go down below the root.
+<span class="cap">THIRDS</span> is laid out the same way, with every key a third above the last through the scale:
+root, third, fifth, seventh, ninth, so any run of neighbouring keys is a chord.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td><b>Interrupt.</b> With INT lit, a note you are holding moves when the harmony changes
 under it. With it dim, a held note stays where it is until you let go.</td></tr>
 <tr><th><b class="k k4">K4</b></th><td><b>Colour.</b> How deep the note colours are drawn: NORMAL, VIVID, MORE VIVID,
@@ -835,7 +840,7 @@ held.</figcaption></figure>
 <h4>Harmony view</h4>
 <table class="ref">
 <tr><th>K1</th><td>SCALE or CHORD</td></tr>
-<tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, STACK WHITE</td></tr>
+<tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, STACK WHITE, DEGREES, THIRDS</td></tr>
 <tr><th>K3</th><td>Interrupt: held notes follow the harmony</td></tr>
 <tr><th>K4</th><td>Colour: NORMAL to MOST VIVID</td></tr>
 </table>

@@ -159,6 +159,62 @@ expect note 65
 key 11 up
 wait 50
 shot stackwhite.png
+# DEGREES (issue #3): middle C is the root (the chord's, D), the keys above go up the chord and the keys below go
+# down below the root: C4 D4, C#4 F4, B3 C4, F3 F2
+turn K2 1
+wait 30
+expect fix 4
+key 7 down
+wait 50
+expect note 62
+key 7 up
+wait 50
+key 8 down
+wait 50
+expect note 65
+key 8 up
+wait 50
+key 6 down
+wait 50
+expect note 60
+key 6 up
+wait 50
+key 0 down
+wait 50
+expect note 41
+key 0 up
+wait 50
+# THIRDS: every other note of the scale from the chord's root (D is outside this scale, so from its next note, D#):
+# C4 D#4, C#4 F#4, D4 A4, E4 E5; B3 is the third below, B3
+turn K2 1
+wait 30
+expect fix 5
+key 7 down
+wait 50
+expect note 63
+key 7 up
+wait 50
+key 8 down
+wait 50
+expect note 66
+key 8 up
+wait 50
+key 9 down
+wait 50
+expect note 69
+key 9 up
+wait 50
+key 11 down
+wait 50
+expect note 76
+key 11 up
+wait 50
+key 6 down
+wait 50
+expect note 59
+key 6 up
+wait 50
+shot thirds.png
 turn K2 1
 turn K1 1
 wait 30
