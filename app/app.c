@@ -707,6 +707,7 @@ enum { TW_ATK, TW_DEC, TW_SUS, TW_REL, TW_LSPD, TW_LDLY, TW_LPIT, TW_LAMP, TW_BR
 _Static_assert(TW_N <= SLOT_TW, "a kept sound has room for the shaping");
 #define FLT_DECAY_MADE 48                /* its envelope's fall as a sound starts with it: a quarter of a second or so */
 static int16_t tw[TW_N];
+static int16_t bri_now;                  /* what pressure adds to the brightness now (bri_run, below) */
 static uint8_t snd_base[SA_VCED_LEN];    /* the voice as loaded, and as EDIT changes it */
 
 static void sound_apply(void)            /* main loop: the loaded voice with the algorithm and the shaping over it */
@@ -734,7 +735,7 @@ static void sound_apply(void)            /* main loop: the loaded voice with the
     if (tw[TW_LPIT] > 0 && !v[143])      /* a depth with no sensitivity would do nothing */
         v[143] = 3;
     sa_synth_edit_vced(v);
-    sa_synth_macro(2, tw[TW_BRI]);
+    sa_synth_macro(2, clamp(tw[TW_BRI] + bri_now, -64, 63));
     sa_synth_macro(1, tw[TW_FB]);
     sa_synth_macro(3, tw[TW_RATIO]);
     sa_synth_macro(6, tw[TW_DET]);
@@ -1133,6 +1134,16 @@ static uint8_t vib_mw, vib_at;
 /* .. and one played here (issue #38): LFO held, or a key leaned on (PRESSURE). Main loop: its depth 0..127 and its
  * speed in tenths of a hertz. */
 static volatile uint8_t vib_ui, vib_rate_now = 55;
+/* PRESSURE (a row of the settings; issue #11): what leaning on a held key does, and what channel pressure from MIDI
+ * in does: the vibrato, the brightness (the FM modulators' level, so the index: saadet's macro 2, over what the
+ * sound's own BRIGHTNESS is set to), or both. OFF: the keys' pressure does nothing, and MIDI's is the vibrato, as
+ * it always was. */
+enum { PRS_OFF, PRS_VIBRATO, PRS_BRIGHT, PRS_BOTH, PRS_N };
+static const char *const PRS_NAME[PRS_N] = {"OFF", "VIBRATO", "BRIGHTNESS", "BOTH"};
+#define PRS_BRIGHT_MAX 40                /* full pressure: this much brighter (the macro's units, -64..63) */
+static volatile uint8_t bri_ui;          /* main loop: the keys' pressure for the brightness, 0..127 */
+static uint8_t bri_wait;                 /* audio interrupt: blocks until it may move again */
+
 static uint32_t vib_set_depth(void)
 {
     return set.vib_depth >= 1u && set.vib_depth <= 127u ? set.vib_depth : 64u;
@@ -2729,8 +2740,28 @@ static uint32_t fx_measure(const int32_t *b, uint32_t n, uint32_t *dif)
 
 static uint32_t vib_depth(void)          /* 0..127: the vibrato to play now */
 {
-    uint32_t v = vib_mw > vib_at ? vib_mw : vib_at;
+    uint32_t at = set.pressure == PRS_BRIGHT ? 0u : vib_at;   /* (channel pressure is the brightness alone there) */
+    uint32_t v = vib_mw > at ? vib_mw : at;
     return v > vib_ui ? v : vib_ui;
+}
+
+/* The brightness that pressure adds, a block of audio: it moves toward what is asked a step at a time and every
+ * fourth block at most, so a lean is a swell of about a fifth of a second. On the computer the engine's block is
+ * about 1.7 times as dear while any brightness is added, the sound's own BRIGHTNESS included (twelve voices, saadet's
+ * first voice); what that is on the FM-1 is not measured. */
+static void bri_run(void)                /* audio interrupt */
+{
+    int32_t at = set.pressure >= PRS_BRIGHT ? vib_at : 0, want = (int32_t)bri_ui > at ? (int32_t)bri_ui : at;
+    want = want * PRS_BRIGHT_MAX / 127;
+    if (bri_wait) {
+        bri_wait--;
+        return;
+    }
+    if (want == bri_now)
+        return;
+    bri_now = (int16_t)(bri_now + clamp(want - bri_now, -2, 2));
+    bri_wait = 3;
+    sa_synth_macro(2, clamp(tw[TW_BRI] + bri_now, -64, 63));
 }
 
 #ifdef PLAT_HOST
@@ -2889,6 +2920,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     sa_synth_vibrato(vib_depth(), vib_rate_now);
+    bri_run();
     fx_live = fx_on() != 0u;
     fx_lead_n = 0;
     sa_synth_render_mono(snd_mono, n);
@@ -3168,7 +3200,7 @@ void app_init(void)
         set.vib_depth = 0;
     if (set.vib_rate && (set.vib_rate < VIB_RATE_LO || set.vib_rate > VIB_RATE_HI))
         set.vib_rate = 0;
-    if (set.pressure > 1u)
+    if (set.pressure >= PRS_N)
         set.pressure = 0;
     if (set.follow > FH_N)
         set.follow = 0;
@@ -4365,7 +4397,7 @@ static void setup_text(uint32_t row, char *t)   /* 16 bytes: a setting's value a
     } else if (row == ST_BEND_UP || row == ST_BEND_DN)
         int_text(bend_range(row == ST_BEND_DN), t);
     else if (row == ST_PRESSURE)
-        text_cat(t, set.pressure ? "VIBRATO" : "OFF");
+        text_cat(t, PRS_NAME[set.pressure % PRS_N]);
     else if (row == ST_FOLLOW)
         text_cat(t, FH_NAME[follow_mode()]);
     else if (row == ST_WALK)
@@ -4510,7 +4542,7 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
         *b = (uint8_t)(clamp(bend_range(row == ST_BEND_DN) + (e > 0 ? 1 : -1), 0, BEND_MAX) + 1);
         sa_synth_bend_range((uint32_t)bend_range(0), (uint32_t)bend_range(1));   /* (the notes sound on) */
     } else if (row == ST_PRESSURE) {
-        set.pressure = (uint8_t)(e > 0);
+        set.pressure = (uint8_t)clamp((int32_t)set.pressure + (e > 0 ? 1 : -1), 0, (int32_t)PRS_N - 1);
     } else if (row == ST_FOLLOW) {
         set.follow = (uint8_t)(clamp((int32_t)follow_mode() + (e > 0 ? 1 : -1), 0, (int32_t)FH_N - 1) + 1);
     } else if (row == ST_WALK) {
@@ -5012,15 +5044,19 @@ static void input(void)
     {                                        /* the vibrato to play: LFO held past a tap, at the depth set; a key
                                               * leaned on (PRESSURE), by how hard, up to that depth */
         uint32_t d = ui.lfo_held && (ui.lfo_used || plat_ms() - ui.lfo_t >= LFO_HOLD_MS) ? vib_set_depth() : 0u;
+        uint32_t b = 0;
         if (set.pressure && !arp_on) {
             uint32_t pr = 0;
             for (k = 0; k < NKEYS; k++)
                 if ((keys >> k & 1u) && touch_sensed(k) && touch_down(k) && touch_pressure(k) > pr)
                     pr = touch_pressure(k);
-            pr = pr > PRESS_REST ? (pr - PRESS_REST) * vib_set_depth() / (127u - PRESS_REST) : 0u;
+            if (set.pressure >= PRS_BRIGHT)
+                b = pr > PRESS_REST ? (pr - PRESS_REST) * 127u / (127u - PRESS_REST) : 0u;
+            pr = pr > PRESS_REST && set.pressure != PRS_BRIGHT ? (pr - PRESS_REST) * vib_set_depth() / (127u - PRESS_REST) : 0u;
             d = pr > d ? pr : d;
         }
         vib_ui = (uint8_t)d;
+        bri_ui = (uint8_t)b;
     }
     if (ui.home_dn) {                        /* HOME let go: what HOME does; held a second: Bluetooth off or on */
         if (!(btn >> B_HOME & 1u)) {
@@ -7168,6 +7204,8 @@ int app_expect(const char *what, int *got)
         *got = gl.a != 0;
     else if (!strcmp(what, "glstruck"))  /* the notes runs struck, since asked last */
         *got = (int)gl_struck, gl_struck = 0;
+    else if (!strcmp(what, "bright"))    /* what pressure adds to the brightness now */
+        *got = bri_now;
     else if (!strcmp(what, "vibdepth"))  /* the played vibrato's depth and speed, as set */
         *got = (int)vib_set_depth();
     else if (!strcmp(what, "vibrate"))

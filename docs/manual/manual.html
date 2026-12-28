@@ -109,6 +109,7 @@ sets the tempo. The FM-1 has no internet connection of its own, so the harmony h
 are three ways: the bridge on a computer, which is the one that follows an ensemble; the Dashboard's iPhone app,
 straight over Bluetooth; and anything else that sends the message as MIDI.</p>
 <h3>The bridge, on a computer</h3>
+<p>The short way is the bridge page, <span class="url">https://www.nathanturczan.com/fm1-ensemble/bridge/</span>, opened in Chrome or Edge on the computer the FM-1 is connected to, by USB or by Bluetooth. Type the ensemble's name (it opens on LA Laptop Orchestra) and press Follow: the page shows the scale, chord, and tempo it is sending and which FM-1s it found. SEL on the FM-1 lists the ensembles and SEL again follows the one chosen, as with the bridge run from a terminal. Keep the page open and in view: a browser slows a hidden page, and an FM-1 that hears nothing for 15 seconds says LOST. The page can count the bar for every FM-1 on that computer; a DAW's beat and the Dashboard plugin on the same computer are followed only by the terminal bridge.</p>
 <p>The bridge is a small program that reads the ensemble and passes its scale, chord, tempo, and name on to the
 FM-1. Make an ensemble in the Dashboard, or use one that exists, and start the bridge with its name:</p>
 <pre>python3 tools/room_bridge.py "My Ensemble"</pre>
@@ -369,7 +370,10 @@ the notes sounding begin to waver a moment after the button goes down and stop w
 <b class="k k3">K3</b> is how deep it goes (up to half a semitone either way) and <b class="k k1">K1</b> is its
 speed, 3 to 9 times a second; both are kept with the settings. A short tap of LFO still opens this page. With
 PRESSURE set to VIBRATO on the settings page, leaning on a held key does the same, deeper the harder you lean; this
-works on the twenty keys from F3 to C5, which are the ones that sense pressure. Only your own part wavers.</p>
+works on the twenty keys from F3 to C5, which are the ones that sense pressure. Only your own part wavers.
+PRESSURE at BRIGHTNESS makes a lean brighten the sound in place of the waver (it raises the FM modulators' level,
+on top of the sound's own BRIGHTNESS), and BOTH does the two together. Channel pressure arriving at MIDI in does
+whatever PRESSURE is set to; with PRESSURE at OFF it is the vibrato.</p>
 </div>
 <figure><img src="../img/lfo.png" alt="The LFO page"><figcaption>LFO.</figcaption></figure>
 </div>
@@ -764,7 +768,7 @@ index patterns, or YOUR OWN.</td></tr>
 <tr><th>MIDI CHANNEL</th><td>The channel your notes are sent on and taken from: ANY (sent on 1), or 1, 4 to 9, or 11
 to 15.</td></tr>
 <tr><th>BEND UP, BEND DOWN</th><td>How far pitch bend from a MIDI keyboard goes each way: 0 to 24 semitones.</td></tr>
-<tr><th>PRESSURE</th><td>OFF, or VIBRATO: leaning on a held key makes it waver.</td></tr>
+<tr><th>PRESSURE</th><td>OFF, VIBRATO, BRIGHTNESS, or BOTH: what leaning on a held key does, and channel pressure from MIDI in.</td></tr>
 <tr><th>FOLLOW HOST</th><td>How far a host's beat is followed: OFF, BEAT, BAR, or PLAY. See below.</td></tr>
 <tr><th>WALK RHYTHM</th><td>How much the walking bass (K2 at WALK on the accompaniment's page) varies its rhythm:
 PLAIN is a note on every beat. SOME, as made, now and then adds a soft pickup before a beat, puts two notes in a
@@ -970,7 +974,7 @@ algorithm, K2 feedback level, K3 oscillator sync</td></tr>
 <tr><th>LISTEN TO</th><td>ANY, USB, BLUETOOTH, TRS, NONE</td></tr>
 <tr><th>MIDI CHANNEL</th><td>ANY, 1, 4 to 9, 11 to 15</td></tr>
 <tr><th>BEND UP, DOWN</th><td>0 to 24 semitones</td></tr>
-<tr><th>PRESSURE</th><td>OFF, VIBRATO</td></tr>
+<tr><th>PRESSURE</th><td>OFF, VIBRATO, BRIGHTNESS, BOTH</td></tr>
 <tr><th>FOLLOW HOST</th><td>OFF, BEAT, BAR, PLAY</td></tr>
 <tr><th>WALK RHYTHM</th><td>PLAIN, SOME, BUSY</td></tr>
 <tr><th>DIM SCREEN</th><td>NEVER, 1, 5, 15 minutes</td></tr>

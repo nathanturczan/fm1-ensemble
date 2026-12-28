@@ -56,6 +56,8 @@ on a computer, plug the FM-1 in with a USB-C cable, switch it on, and follow the
 
 The FM-1 has no internet of its own, so the harmony is carried to it, in one of three ways.
 
+**In a browser:** open the [bridge page](https://www.nathanturczan.com/fm1-ensemble/bridge/) in Chrome or Edge on the computer the FM-1s are connected to, and press Follow. Nothing to install; keep the page open and in view while you play.
+
 **The bridge, on a computer.** Make an ensemble in the Scale Navigator Dashboard (or use one that exists), then
 follow it by its name:
 
