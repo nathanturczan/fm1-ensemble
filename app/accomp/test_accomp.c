@@ -481,6 +481,37 @@ int main(void)
         CHECK("walk rhythm: BUSY varies it more", counts[ACC_WALK_BUSY] > counts[ACC_WALK_SOME] * 3 / 2, 1);
     }
 
+    /* a bass pattern written step by step (issue #33): a hit takes the role of its own step, whatever was played
+     * before it, so taking a hit away moves no other note */
+    {
+        static const acc_role_t R[8] = {{ACC_CHORD, 0, 0}, {ACC_REST, 0, 0}, {ACC_CHORD, 1, 0}, {ACC_REST, 0, 0},
+                                        {ACC_CHORD, 2, 0}, {ACC_REST, 0, 0}, {ACC_CHORD, 0, 1}, {ACC_REST, 0, 0}};
+        static const acc_bass_t ALL = {"MINE", 4, "10101010", R, 8, 0, 0, 0, 1};
+        static const acc_bass_t LESS = {"MINE", 4, "10001010", R, 8, 0, 0, 0, 1};
+        int k;
+        for (k = 0; k < 2; k++) {
+            int got[8], n = 0;
+            acc_init(&a, &SIXTEEN, emit, 0);
+            a.bass = k ? &LESS : &ALL;
+            acc_set_harmony(&a, &C_MAJ, 0);
+            for (i = 0; i < 8; i++) {
+                int j;
+                nlog = 0;
+                acc_step(&a);
+                for (j = 0; j < nlog; j++)
+                    if (log_[j].part == ACC_PART_BASS && log_[j].on && n < 8)
+                        got[n++] = log_[j].note;
+            }
+            if (!k)
+                CHECK("own bass: bottom, tone 2, tone 3, octave", n == 4 && got[1] == got[0] + 4 && got[2] == got[0] + 7
+                      && got[3] == got[0] + 12 && got[0] % 12 == 0, 1);
+            else
+                CHECK("own bass: a hit taken away moves no other", n == 3 && got[1] == got[0] + 7
+                      && got[2] == got[0] + 12, 1);
+            acc_stop(&a);
+        }
+    }
+
     /* a pattern of the player's own in place of the style's drums (issue #33): its rows are played, each going round
      * at its own length (twelve steps against a bar of sixteen drift), the style's rows are not, a fill-in is still
      * the style's, and a grid that does not fit the style (sixteenths on triplets) leaves the style's drums */

@@ -13,7 +13,7 @@ said SEQUENCER
 tap SEQ
 wait 60
 expect page 15
-said DRUM PATTERN
+said PATTERNS
 tap SEQ
 wait 60
 expect page 0

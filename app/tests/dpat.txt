@@ -22,7 +22,7 @@ wait 60
 tap SEQ
 wait 60
 expect page 15
-said DRUM PATTERN
+said PATTERNS
 expect dpuse 0
 expect dppat 0
 expect dplen 16
@@ -123,7 +123,7 @@ expect dpgrid 0
 # K1 another pattern: empty
 turn K1 1
 wait 40
-said DRUM PATTERN 2
+said PATTERN 2
 expect dppat 1
 expect dpstep5 0
 expect dplen 16
@@ -168,8 +168,203 @@ wait 30
 turn SELECT -1
 wait 30
 expect menu 9
-said HOME DRUM PATTERN
+said HOME PATTERNS
 tap SEL
 wait 60
 expect page 15
 shot dpat_home.png
+# ----------------------------------------------------------------- the bass, the chords, and the chain
+# SELECT past the eleven drums: BASS, CHORDS, CHAIN
+turn K2 1
+wait 30
+turn K2 1
+wait 30
+turn K2 1
+wait 30
+turn K2 1
+wait 30
+expect dplen 16
+turn SELECT 4
+wait 30
+turn SELECT 4
+wait 30
+turn SELECT 3
+wait 60
+said ROW BASS
+expect dprow 11
+# the bass: the bottom note on step 1, and (K4) the chord's third tone on step 9
+key 0 down
+wait 40
+key 0 up
+wait 40
+said BASS STEP 1 BOTTOM
+expect dpstep1 1
+turn K4 1
+wait 30
+turn K4 1
+wait 30
+said BASS NOTE TONE 3
+key 14 down
+wait 40
+key 14 up
+wait 40
+said BASS STEP 9 TONE 3
+expect dpstep9 3
+# the same key again takes it away, and back
+key 14 down
+wait 40
+key 14 up
+wait 40
+said BASS STEP 9 OFF
+key 14 down
+wait 40
+key 14 up
+wait 40
+turn ALGO 1
+wait 60
+said PLAY'S BASS THIS PATTERN
+expect dpbass 1
+expect dpuse 0
+# the chords: a hit on steps 5 and 13
+turn SELECT 1
+wait 60
+said ROW CHORDS
+key 7 down
+wait 40
+key 7 up
+wait 40
+said CHORDS STEP 5 HIT
+key 21 down
+wait 40
+key 21 up
+wait 40
+turn ALGO 1
+wait 60
+said PLAY'S CHORDS THIS PATTERN
+expect dpchord 1
+shot dpat_bass.png
+# two bars at 120: four bass notes and four chords, the bass's second a fifth over its first
+expect accbasses0 0
+expect accchords0 0
+tap PLAY
+wait 950
+expect accbass 60
+wait 1000
+expect accbass 67
+wait 2100
+expect accbasses 5
+expect accchords 4
+tap PLAY
+wait 200
+expect accrun 0
+# the chain: pattern 1, then pattern 2 (a bass note on every beat there), a bar each
+turn K1 1
+wait 40
+expect dppat 1
+turn SELECT -1
+wait 60
+expect dprow 11
+turn K4 -1
+wait 30
+turn K4 -1
+wait 30
+key 0 down
+wait 40
+key 0 up
+wait 40
+key 7 down
+wait 40
+key 7 up
+wait 40
+key 14 down
+wait 40
+key 14 up
+wait 40
+key 21 down
+wait 40
+key 21 up
+wait 40
+expect dpstep13 1
+turn SELECT 2
+wait 60
+said ROW CHAIN
+expect dprow 13
+turn K1 -1
+wait 40
+key 0 down
+wait 40
+key 0 up
+wait 40
+said CHAIN 1 PATTERN 1
+turn K1 1
+wait 40
+key 2 down
+wait 40
+key 2 up
+wait 40
+said CHAIN 2 PATTERN 2
+# (a place past the next free one is not taken)
+key 7 down
+wait 40
+key 7 up
+wait 40
+turn ALGO 1
+wait 60
+said CHAIN ON
+expect dpchain 2
+shot dpat_chain.png
+# bar 1 is pattern 1 (two bass notes), bar 2 pattern 2 (four), bar 3 pattern 1 again
+expect accbasses0 0
+tap PLAY
+wait 1700
+expect dpnow 0
+expect accbasses 2
+wait 2000
+expect dpnow 1
+expect accbasses 6
+wait 2000
+expect dpnow 0
+expect accbasses 8
+tap PLAY
+wait 300
+# the chain's place again with the same pattern ends the chain there; SEL empties it
+key 2 down
+wait 40
+key 2 up
+wait 40
+said CHAIN ENDS BEFORE 2
+expect dpchain 1
+tap SEL
+wait 60
+said CHAIN ROW CLEARED
+expect dpchain 0
+# kept across a restart
+wait 6000
+reboot
+wait 700
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+tap SEQ
+wait 60
+turn SELECT -4
+wait 30
+turn SELECT -4
+wait 30
+turn SELECT -4
+wait 30
+turn SELECT -4
+wait 30
+turn SELECT 4
+wait 30
+turn SELECT 4
+wait 30
+turn SELECT 3
+wait 60
+expect dpbass 1
+expect dpchord 1
+expect dppat 1
+expect dprow 11
+expect dpstep1 1
+expect dpstep5 1
