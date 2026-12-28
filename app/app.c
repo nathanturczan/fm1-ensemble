@@ -343,10 +343,10 @@ static void colours_make(void);
 /* ------------------------------------------------------------- settings --- */
 /* Tonalign's three choices: where the notes come from, what is done with a note, and whether held notes move */
 enum { SRC_SCALE, SRC_CHORD, SRC_N };
-enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_DEGREES, FIX_THIRDS, FIX_VOICING, FIX_N };
+enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_STACK_WHITE, FIX_DEGREES, FIX_THIRDS, FIX_VOICING, FIX_BLOCK, FIX_N };
 static const char *const SRC_NAME[SRC_N] = {"SCALE", "CHORD"};
 static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "STACK WHITE", "DEGREES", "THIRDS",
-                                            "VOICING"};
+                                            "VOICING", "BLOCK"};
 
 #define SET_MAGIC 0x454E5337u            /* "ENS7" */
 #define SET_MAGIC_6 0x454E5336u          /* "ENS6": the same without the drums, the parts' sounds counted from 1 */
@@ -564,6 +564,57 @@ static int32_t voicing_note(int32_t offset)
     return r < 0 || r > 127 ? -1 : r;
 }
 
+/* BLOCK (issue #54; strudel-scalenav's .block()): a key sounds a whole chord. With the source at CHORD it is the
+ * chord: the host's voicing where one is carried (middle C the voicing as the host holds it, each key above it the
+ * voicing begun a note higher: its inversions), else the chord closed from its root. With the source at SCALE, or
+ * with no chord, it is four thirds stacked through the scale from the key's own degree, middle C the scale's root:
+ * the scale's seventh chord on every degree. A key's notes are BLK_MAX at most, so that two keys held leave the
+ * twelve voices room; the engine sheds its oldest notes past the limit VOICES sets.
+ * The low root (strudel-scalenav's ens.chordRootNote): in VOICING and BLOCK, the two modes that play the chord as
+ * it is, the F under middle C (the lowest key at octave 0) is the chord's root in the bass octave, C2 to B2, alone;
+ * with no chord, the scale's. */
+#define BLK_MAX 6u
+#define LOW_ROOT_KEY 53
+#define LOW_ROOT_OCT 36
+static int32_t degree_note(int32_t offset, uint32_t mask, uint32_t root, int32_t stride);
+static int32_t voicing_note(int32_t offset);
+static uint32_t source_mask(void);
+static int32_t low_root(void)
+{
+    return LOW_ROOT_OCT + (int32_t)((hs_chord ? hs_croot : hs_sroot) % 12u);
+}
+static uint32_t block_notes(int32_t note, int16_t *out)   /* the notes of a key's chord, lowest first */
+{
+    const uint32_t chord = set.source == SRC_CHORD ? hs_chord & 0xFFFu : 0u, scale = hs_scale & 0xFFFu;
+    uint32_t n = 0, want, i, j;
+    if (note < 0 || note > 127 || !(source_mask() & 0xFFFu))
+        return 0;
+    if (note == LOW_ROOT_KEY) {
+        out[0] = (int16_t)low_root();
+        return 1;
+    }
+    if (chord) {
+        want = vc_n;
+        if (!want)
+            for (i = 0; i < 12u; i++)
+                want += chord >> i & 1u;
+    } else {
+        want = 4;
+    }
+    if (want > BLK_MAX)
+        want = BLK_MAX;
+    for (i = 0; i < want; i++) {
+        int32_t m = chord ? vc_n ? voicing_note(note - 60 + (int32_t)i)
+                                 : degree_note(note - 60 + (int32_t)i, chord, hs_croot % 12u, 1)
+                          : degree_note(note - 60 + 2 * (int32_t)i, scale, hs_sroot % 12u, 1);
+        for (j = 0; j < n && out[j] != m; j++)
+            ;
+        if (m >= 0 && j == n)
+            out[n++] = (int16_t)m;
+    }
+    return n;
+}
+
 static int32_t map_note(int32_t note)
 {
     static const int8_t WHITE[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};
@@ -573,6 +624,8 @@ static int32_t map_note(int32_t note)
         return -1;
     if (!mask)
         return note;
+    if (note == LOW_ROOT_KEY && set.fix >= FIX_VOICING)
+        return low_root();
     switch (set.fix) {
     case FIX_FILTER:                     /* a note of the set passes, any other is silent */
         return mask >> pc & 1u ? note : -1;
@@ -593,6 +646,10 @@ static int32_t map_note(int32_t note)
         if (vc_n)
             return voicing_note(note - 60);
         return degree_note(note - 60, hs_chord ? hs_chord & 0xFFFu : mask, hs_chord ? hs_croot % 12u : root, 1);
+    case FIX_BLOCK: {                    /* a chord a key: this is its lowest note (block_notes) */
+        int16_t b[BLK_MAX];
+        return block_notes(note, b) ? b[0] : -1;
+    }
     default:
         break;
     }
@@ -1139,6 +1196,7 @@ static void voice_off(int32_t note)
 typedef struct {
     int16_t orig, mapped;                /* orig -1: free; mapped -1: silent */
     int16_t snd;                         /* the note it sounds: mapped, moved by the transpose; -1: none */
+    int16_t xm[BLK_MAX - 1u], xs[BLK_MAX - 1u];   /* BLOCK: the rest of its chord, mapped and sounding; -1: none */
     uint8_t vel, to, src;                /* to: where it is passed on (TO_*); src: 0 the keys, 1 MIDI in, 2 the
                                           * sequencer's steps */
     uint32_t at;                         /* fr_now when it started */
@@ -1194,33 +1252,68 @@ static volatile uint8_t fx_cc_in[3];
 static uint32_t act_hs_seq, act_map_seq;
 static volatile uint32_t act_in_seq;     /* notes from MIDI in started or ended: the screen's arrows */
 
+static uint32_t blk_struck;              /* (the tests) notes struck beside a key's own, in BLOCK */
 static int act_shared(int32_t snd, const act_t *but)
 {
     uint32_t i;
     for (i = 0; i < NACT; i++)
-        if (&act[i] != but && act[i].orig >= 0 && act[i].snd == snd)
-            return 1;
+        if (&act[i] != but && act[i].orig >= 0) {
+            uint32_t x;
+            if (act[i].snd == snd)
+                return 1;
+            for (x = 0; x < BLK_MAX - 1u; x++)
+                if (act[i].xs[x] == snd)
+                    return 1;
+        }
     return 0;
 }
 
 static void sound_on(act_t *a)
 {
     int32_t n = a->mapped < 0 ? -1 : a->mapped + tr_now;
+    uint32_t x;
     a->snd = (int16_t)(n < 0 || n > 127 ? -1 : n);
-    if (a->snd < 0)
-        return;
-    voice_on(a->snd, a->vel);
-    plat_midi_send(0x09u | (0x90u | ch_out()) << 8 | (uint32_t)a->snd << 16 | (uint32_t)a->vel << 24, a->to);
+    if (a->snd >= 0) {
+        voice_on(a->snd, a->vel);
+        plat_midi_send(0x09u | (0x90u | ch_out()) << 8 | (uint32_t)a->snd << 16 | (uint32_t)a->vel << 24, a->to);
+    }
+    for (x = 0; x < BLK_MAX - 1u; x++) { /* BLOCK: the rest of the chord, struck with it */
+        n = a->xm[x] < 0 ? -1 : a->xm[x] + tr_now;
+        a->xs[x] = (int16_t)(n < 0 || n > 127 ? -1 : n);
+        if (a->xs[x] < 0)
+            continue;
+        voice_on(a->xs[x], a->vel);
+        plat_midi_send(0x09u | (0x90u | ch_out()) << 8 | (uint32_t)a->xs[x] << 16 | (uint32_t)a->vel << 24, a->to);
+        blk_struck++;
+    }
+}
+
+static void act_map(act_t *a)            /* the note a key gives now, and in BLOCK the rest of its chord */
+{
+    int16_t b[BLK_MAX];
+    uint32_t x, n = set.fix == FIX_BLOCK ? block_notes(a->orig, b) : 0u;
+    a->mapped = (int16_t)map_note(a->orig);
+    for (x = 0; x < BLK_MAX - 1u; x++)
+        a->xm[x] = (int16_t)(x + 1u < n ? b[x + 1u] : -1);
 }
 
 static void sound_off(act_t *a)          /* unless another held note sounds the same one */
 {
     int32_t n = a->snd;
+    uint32_t x;
     a->snd = -1;
-    if (n < 0 || act_shared(n, a))
-        return;
-    voice_off(n);
-    plat_midi_send(0x08u | (0x80u | ch_out()) << 8 | (uint32_t)n << 16, a->to);
+    if (n >= 0 && !act_shared(n, a)) {
+        voice_off(n);
+        plat_midi_send(0x08u | (0x80u | ch_out()) << 8 | (uint32_t)n << 16, a->to);
+    }
+    for (x = 0; x < BLK_MAX - 1u; x++) {
+        n = a->xs[x];
+        a->xs[x] = -1;
+        if (n < 0 || act_shared(n, a))
+            continue;
+        voice_off(n);
+        plat_midi_send(0x08u | (0x80u | ch_out()) << 8 | (uint32_t)n << 16, a->to);
+    }
 }
 
 /* A glissando to play with (issue #38; EDIT, PIT, K3: off, or its speed). With it on, a key pressed while another
@@ -1258,7 +1351,8 @@ static int gl_start(act_t *a)            /* a new note: 1 when a run to it has b
     act_t *from = 0;
     uint32_t i, mask, n = 0, skip;
     int32_t f, t, k, dir;
-    if (!gl_speed || a->mapped < 0 || a->src == 2u)   /* (the sequencer's steps are struck as they are) */
+    if (!gl_speed || a->mapped < 0 || a->src == 2u || a->xm[0] >= 0)   /* (the sequencer's steps are struck as they
+                                          * are, and a chord has no run to it) */
         return 0;
     if (gl.a) {                          /* a run under way: on from the note it was going to */
         from = gl.a;
@@ -1351,7 +1445,8 @@ static void in_on(int32_t orig, uint32_t vel, uint32_t to, uint32_t src)
         if (act[i].orig < 0) {
             act[i].orig = (int16_t)orig;
             act[i].snd = -1;
-            act[i].mapped = (int16_t)map_note(orig);
+            memset(act[i].xs, 0xFF, sizeof act[i].xs);
+            act_map(&act[i]);
             act[i].vel = (uint8_t)vel;
             act[i].to = (uint8_t)to;
             act[i].src = (uint8_t)src;
@@ -1364,20 +1459,31 @@ static void in_on(int32_t orig, uint32_t vel, uint32_t to, uint32_t src)
 
 static void in_remap(void)               /* the harmony or the mapping changed: held notes move (Interrupt) */
 {
-    uint32_t i;
+    uint32_t i, x;
     for (i = 0; i < NACT; i++) {
-        int32_t m;
+        act_t was;
+        int same;
         if (act[i].orig < 0)
             continue;
-        m = map_note(act[i].orig);
-        if (gl.a == &act[i]) {           /* (a run's end moves with the harmony; it sounds when the run gets there) */
-            act[i].mapped = (int16_t)m;
+        was = act[i];
+        act_map(&act[i]);
+        if (gl.a == &act[i])             /* (a run's end moves with the harmony; it sounds when the run gets there) */
             continue;
+#define SND_OF(m) ((m) < 0 || (m) + tr_now < 0 || (m) + tr_now > 127 ? -1 : (m) + tr_now)
+        same = act[i].mapped == was.mapped && was.snd == SND_OF(act[i].mapped);
+        for (x = 0; x < BLK_MAX - 1u; x++)
+            same = same && act[i].xm[x] == was.xm[x] && was.xs[x] == SND_OF(act[i].xm[x]);
+#undef SND_OF
+        if (same)
+            continue;                    /* (the same notes still: nothing to move) */
+        {
+            act_t now = act[i];
+            act[i] = was;
+            sound_off(&act[i]);
+            now.snd = -1;
+            memset(now.xs, 0xFF, sizeof now.xs);
+            act[i] = now;
         }
-        if (m == act[i].mapped && act[i].snd == (m < 0 || m + tr_now < 0 || m + tr_now > 127 ? -1 : m + tr_now))
-            continue;                    /* (the same note still: nothing to move) */
-        sound_off(&act[i]);
-        act[i].mapped = (int16_t)m;
         sound_on(&act[i]);
     }
 }
@@ -7192,7 +7298,17 @@ int app_expect(const char *what, int *got)
         *got = (int)scope_peak;          /* .. the last one's loudest point */
     else if (!strcmp(what, "scopearm"))
         *got = scope.arm;                /* .. and whether the render is asked for one */
-    else if (!strcmp(what, "heres"))     /* times it has told a host it is there */
+    else if (!strcmp(what, "blockstruck"))   /* notes struck beside a key's own, in BLOCK */
+        *got = (int)blk_struck;
+    else if (!strcmp(what, "gates")) {    /* the player's notes sounding, the keys' and MIDI in's, each once */
+        uint32_t g, c = 0;
+        for (g = 0; g < 4u; g++) {
+            uint32_t v = snd_gate[g];
+            for (; v; v &= v - 1u)
+                c++;
+        }
+        *got = (int)c;
+    } else if (!strcmp(what, "heres"))     /* times it has told a host it is there */
         *got = (int)ui.here_n;
     else if (!strcmp(what, "arpown"))    /* the steps of the arp's own pattern */
         *got = (int)arp_own_len();

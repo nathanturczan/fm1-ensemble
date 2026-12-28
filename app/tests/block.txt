@@ -1,0 +1,141 @@
+# BLOCK (issue #54; strudel-scalenav's .block()): a key sounds a whole chord. The source at CHORD: the chord closed
+# from its root, or the host's voicing when one is carried; the source at SCALE: four thirds through the scale from
+# the key's degree. And the low root: in VOICING and BLOCK the F under middle C is the chord's root in the bass
+# octave. Middle C is key 7, that F key 0. From a first start of its own.
+wait 700
+listen
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 02
+wait 60
+expect rxbad 0
+turn K1 1
+turn K2 7
+wait 30
+said MODE BLOCK
+expect fix 7
+# D F A, closed from the root; the next key begins a note higher: F A D
+key 7 down
+wait 50
+expect note 62
+expect gates 3
+expect blockstruck 2
+key 7 up
+wait 50
+expect gates 0
+key 8 down
+wait 50
+expect note 65
+expect gates 3
+key 8 up
+wait 50
+# the low root: D2, alone
+key 0 down
+wait 50
+expect note 38
+expect gates 1
+key 0 up
+wait 50
+expect gates 0
+# .. in VOICING too, and not in DEGREES (there that key is the chord's fifth, three octaves down)
+turn K2 -1
+wait 30
+expect fix 6
+key 0 down
+wait 50
+expect note 38
+key 0 up
+wait 50
+turn K2 -2
+wait 30
+expect fix 4
+key 0 down
+wait 50
+expect note 33
+key 0 up
+wait 50
+turn K2 3
+wait 30
+expect fix 7
+# the harmony changes under a held key: the chord moves (INTERRUPT is on), all of it, and all of it ends with the key
+key 7 down
+wait 50
+expect gates 3
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 12
+wait 60
+expect gates 4
+expect note 55
+key 7 up
+wait 50
+expect gates 0
+# the host's voicing: D3 F3 A3 C4 as it is held; the next key its first inversion
+midi BF 3B 32
+midi BF 3B 35
+midi BF 3B 39
+midi BF 3B 3C
+midi BF 3C 35
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 25
+midi BF 6A 04
+midi BF 6B 02
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 03
+wait 60
+expect voicing 4
+key 7 down
+wait 50
+expect note 50
+expect gates 4
+key 7 up
+wait 50
+key 8 down
+wait 50
+expect note 53
+expect gates 4
+key 8 up
+wait 50
+# the source at SCALE: the scale's seventh chord on each degree. C E G B, and with E G B D beside it five notes
+turn K1 -1
+wait 30
+expect source 0
+key 7 down
+wait 50
+expect note 60
+expect gates 4
+key 9 down
+wait 50
+expect gates 5
+key 7 up
+wait 50
+expect gates 4
+key 9 up
+wait 50
+expect gates 0
+# three keys are twelve notes asked of eight voices (VOICES as made): the engine keeps to its limit
+key 7 down
+key 11 down
+key 15 down
+wait 80
+expect voices 8
+key 7 up
+key 11 up
+key 15 up
+wait 50
+expect gates 0

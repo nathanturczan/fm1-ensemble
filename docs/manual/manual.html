@@ -213,7 +213,14 @@ through the scale.
 <span class="cap">VOICING</span> plays the chord as the ensemble's host holds it: middle C is the lowest note of
 the host's voicing at its real pitch, the keys above it go up through the voicing, and past its top it comes again
 higher. It needs a host that sends the voicing (the bridge does, from a room); without one the keys are the chord
-from its root, as DEGREES.</td></tr>
+from its root, as DEGREES.
+<span class="cap">BLOCK</span> makes every key a whole chord. With the source at CHORD, middle C sounds the chord:
+the host's voicing as it is held when one is sent, else the chord closed up from its root; each key above begins
+it a note higher, so the keys are its inversions. With the source at SCALE, middle C sounds four thirds stacked on
+the scale's root, and every other key the same on its own degree: the scale's seventh chords. A key sounds six
+notes at most. Two or three keys held can ask for more notes than VOICES allows, and the oldest then give way.
+In VOICING and BLOCK the F under middle C (the lowest key, with the octave at 0) is kept for the bass: it plays
+the chord's root alone in the octave from C2, for the left hand under the chord.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td><b>Interrupt.</b> With INT lit, a note you are holding moves when the harmony changes
 under it. With it dim, a held note stays where it is until you let go.</td></tr>
 <tr><th><b class="k k4">K4</b></th><td><b>Colour.</b> How deep the note colours are drawn: NORMAL, VIVID, MORE VIVID,
@@ -899,7 +906,7 @@ held.</figcaption></figure>
 <h4>Harmony view</h4>
 <table class="ref">
 <tr><th>K1</th><td>SCALE or CHORD</td></tr>
-<tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, STACK WHITE, DEGREES, THIRDS, VOICING</td></tr>
+<tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, STACK WHITE, DEGREES, THIRDS, VOICING, BLOCK</td></tr>
 <tr><th>K3</th><td>Interrupt: held notes follow the harmony</td></tr>
 <tr><th>K4</th><td>Colour: NORMAL to MOST VIVID</td></tr>
 </table>
