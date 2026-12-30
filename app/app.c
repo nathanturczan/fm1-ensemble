@@ -2255,8 +2255,11 @@ static void sq_tick(uint32_t t, uint32_t tick_fr)   /* a tick of the clock the a
  * are not mapped (they are made from the harmony) and not sent on. */
 extern const acc_style_t ACC_STYLES[];
 extern const unsigned ACC_NSTYLES;
-/* .. and one more, made here from two or three numbers: RESULTANT (issue #56; res_build, below) */
-#define NSTYLES (ACC_NSTYLES + 1u)
+extern const acc_style_t ACC_GROOVES[];
+extern const unsigned ACC_NGROOVES;
+/* .. and one more, made here from two or three numbers: RESULTANT (issue #56; res_build, below); after it the
+ * drummers' beats (grooves.inc), last, so that a style kept in the settings keeps its number */
+#define NSTYLES (ACC_NSTYLES + 1u + ACC_NGROOVES)
 #define STYLE_RES ACC_NSTYLES
 static const acc_style_t *style_of(uint32_t i);
 extern const acc_pat_t ACC_CHORD_PATS[];
@@ -2391,7 +2394,7 @@ static uint32_t res_unit(void) { return set.res_unit >= 1u && set.res_unit <= RE
 static const acc_style_t *style_of(uint32_t i)   /* main loop (the render: res_take) */
 {
     i %= NSTYLES;
-    return i == STYLE_RES ? &res_style[res_want] : &ACC_STYLES[i];
+    return i == STYLE_RES ? &res_style[res_want] : i > STYLE_RES ? &ACC_GROOVES[i - STYLE_RES - 1u] : &ACC_STYLES[i];
 }
 
 static void res_write(uint32_t k)        /* set k, from the settings */
@@ -2485,7 +2488,7 @@ static int res_is(const acc_style_t *s) { return s == &res_style[0] || s == &res
 static const acc_style_t *res_take(uint32_t style)   /* audio interrupt: the style to give the engine */
 {
     if (style % NSTYLES != STYLE_RES)
-        return &ACC_STYLES[style % NSTYLES];
+        return style_of(style);
     res_live = res_want;
     return &res_style[res_live];
 }

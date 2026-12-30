@@ -192,6 +192,22 @@ const acc_style_t ACC_STYLES[] = {
 };
 const unsigned ACC_NSTYLES = sizeof ACC_STYLES / sizeof ACC_STYLES[0];
 
+/* ---- more beats: drummers' playing, from the Groove MIDI Dataset (Google LLC, CC BY 4.0: see grooves.inc) ---- */
+/* The basses beside them that no style above has. A two-beat bass, the root and the fifth under it; the anticipated
+ * bass of son and salsa; reggae's, with 1 left empty; and a shuffle's, long and short. */
+static const acc_role_t TWO_R[] = {CT(0), CTO(2, -1)};
+static const acc_bass_t R5_B = {"TWO BEAT", 4, "2000000010000000", TWO_R, N(TWO_R), 4, 0, 0};
+static const acc_role_t TUMB_R[] = {CT(2), TG};
+static const acc_bass_t TUMBAO_B = {"TUMBAO", 4, "0000001000001000", TUMB_R, N(TUMB_R), 0, 0, 0};
+static const acc_role_t REGG_R[] = {CT(0), CT(0), CT(1), CT(2)};
+static const acc_bass_t RDROP_B = {"REGGAE", 4, "0000001020001010", REGG_R, N(REGG_R), 2, 0, 0};
+static const acc_role_t SHUF_R[] = {CT(0), CT(0), CT(2), CT(2)};
+static const acc_bass_t SHUF_B = {"SHUFFLE", 3, "200001200001", SHUF_R, N(SHUF_R), 0, 0, 0};
+const acc_style_t ACC_GROOVES[] = {
+#include "grooves.inc"
+};
+const unsigned ACC_NGROOVES = sizeof ACC_GROOVES / sizeof ACC_GROOVES[0];
+
 /* ---- the bass lines to choose from, whatever the style (acc_fit says where each can go) ---- */
 /* Written in beats (they go on every style): */
 static const acc_role_t R5_R[] = {CT(0), CTO(2, -1)};                   /* the bottom note, the fifth under it */

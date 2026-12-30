@@ -159,10 +159,10 @@ int acc_voice_chord(const acc_harmony_t *h, const uint8_t *prev, int nprev, uint
 }
 
 /* ------------------------------------------------------------- engine --- */
-static int hit(const char *pat, unsigned step)   /* 0 none, 1 a hit, 2 an accent */
+static int hit(const char *pat, unsigned step)   /* 0 none, 1 a hit, 2 an accent, 3 a ghost */
 {
     char c = pat ? pat[step] : 0;
-    return c == '2' || c == 'X' ? 2 : c == '1' || c == 'x' ? 1 : 0;
+    return c == '2' || c == 'X' ? 2 : c == '1' || c == 'x' ? 1 : c == '3' ? 3 : 0;
 }
 
 static unsigned pat_len(const char *p)
@@ -1053,10 +1053,11 @@ drums:
             uf = 1;
         for (i = 0; i < nrows; i++)
             if ((h = row_hit(rows[i].rhythm, a->fill == 1 ? a->pos[2] : row_tick(a, 2), uf)) != 0) {
+                uint8_t v = h == 3 ? 45 : h == 2 ? 120 : 90;
                 if (!a->grp)
-                    a->emit(a->user, ACC_PART_DRUM, rows[i].sound, h > 1 ? 120 : 90, 1);
-                else if (a->g_drum[i] < (h > 1 ? 120 : 90))
-                    a->g_drum[i] = (uint8_t)(h > 1 ? 120 : 90);
+                    a->emit(a->user, ACC_PART_DRUM, rows[i].sound, v, 1);
+                else if (a->g_drum[i] < v)
+                    a->g_drum[i] = v;
                 a->drum_on |= (uint16_t)(1u << i);
                 a->drum_note[i] = rows[i].sound;
             }

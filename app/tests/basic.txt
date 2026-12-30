@@ -1188,7 +1188,7 @@ tap HOME
 wait 60
 expect style 3
 expect bassfits 1
-expect styles 14
+expect styles 72
 # SELECT on SEQ's page is the style, at once; SEQ again only leaves the page. A style has no sounds of its own: the
 # bass's and the chords' sounds stay as chosen, and so do the player's sound, the keys' mapping, and the octave
 tap SEQ

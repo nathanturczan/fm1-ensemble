@@ -97,7 +97,7 @@ switch-on (it then plays in C diatonic).
   over USB or Bluetooth (`tools/dx7_bank.py BANK.syx`), and sounds kept with SAVE held. ENV, LFO, FX (a filter with
   drive), and EDIT (every value of the DX7 voice, on the labelled black keys, with MONO and POLY) shape the loaded
   one. FX also has a chorus, a delay that follows the tempo, and a reverb, each switched on by itself.
-- **Accompaniment.** PLAY starts and stops it. SEQ opens its page: thirteen styles and RESULTANT (a rhythm made from two or three numbers), chords' rhythm, and bass line, which may be the style's own, a walking bass worked out every bar, one of a bank, or one of twenty
+- **Accompaniment.** PLAY starts and stops it. SEQ opens its page: thirteen styles, RESULTANT (a rhythm made from two or three numbers), and 58 more beats taken from drummers' playing (Google's Groove MIDI Dataset), then chords' rhythm, and bass line, which may be the style's own, a walking bass worked out every bar, one of a bank, or one of twenty
   four-bar lines kept only as a rhythm and a shape. The lowest twelve keys choose the chord's bottom note. REC is a
   fill-in.
 - **Step sequencer.** SEQ twice: sixteen patterns of up to sixteen steps on your own sound, entered with REC and
@@ -136,7 +136,8 @@ Every push is built by GitHub Actions, which keeps the `.fwsc` as the run's arti
   `app/clock.h` the beat; `app/sa/` and `app/third_party/` the FM voice
 - `tools/snstate.py` sends a state from a computer (or prints it for the simulator); `tools/room_bridge.py`
   follows a Scale Navigator room and passes its state on; `tools/dx7_bank.py` sends DX7 voices;
-  `tools/bass_contours.py` counts bass figures in a folder of MIDI files
+  `tools/bass_contours.py` counts bass figures in a folder of MIDI files; `tools/grooves.py` makes the drummers' beats
+  from the Groove MIDI Dataset
 - `docs/manual/` the manual's source; `docs/PROTOCOL.md` the message; `docs/FM1-NOTES.md` what is known about the
   device; `docs/RESEARCH.md` sources
 - Ideas and open work are [issues](https://github.com/nathanturczan/fm1-ensemble/issues)
@@ -156,6 +157,7 @@ Not Nathan Turczan's work, and used under its makers' licences:
 | The instrument around the engine (`app/sa/`): voices, mono and poly, the engine's fit to the FM-1 | [RemoteFM1](https://github.com/Quixotic7/RemoteFM1) by Quixotic7 and contributors, with changes made here | MPL-2.0 |
 | The platform (`base/`): device support, installer, simulator | [fm1-base](https://github.com/charlesvestal/fm1-base) by Charles Vestal, on [felucca-bsp](https://github.com/hugelton/felucca-bsp) by Leo Kuroshita, whose Felucca it grew from | MPL-2.0 |
 | Bluetooth and Wi-Fi (in `base/`) | Henri David, from [Optimist](https://github.com/w0ts/optimist) | MPL-2.0 |
+| The 58 beats after RESULTANT, ROCK 2 to FREVO (drums only) | Adapted from the [Groove MIDI Dataset](https://magenta.withgoogle.com/datasets/groove), Google LLC: played by ten drummers; collected by Jon Gillick, Adam Roberts, Jesse Engel, Douglas Eck, and David Bamman. Changed: two bars taken from each performance, quantized, three loudness levels, fewer drums | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | The letters on the screen | Barlow (The Barlow Project Authors) and Terminus (Dimitar Toshkov Zhekov) | OFL-1.1 |
 | The reverb's arrangement | Freeverb, by Jezar at Dreampoint | public domain |
 | The filter's method | Andrew Simper's published design; the code is written here | |

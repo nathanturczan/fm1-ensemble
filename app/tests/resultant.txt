@@ -18,11 +18,12 @@ wait 60
 expect bpm10 1200
 tap SEQ
 wait 60
-turn SELECT -1
+turn SELECT 7
+turn SELECT 6
 wait 60
 said STYLE RESULTANT
 expect style 13
-expect styles 14
+expect styles 72
 wait 60
 expect resunits 6
 expect resattacks 4
@@ -133,11 +134,21 @@ wait 60
 expect fill >0
 wait 4000
 expect fill 0
-turn SELECT 1
+turn SELECT -7
+turn SELECT -6
 wait 700
 expect stylenow 0
 expect resturn 0
 expect resrows 0
+turn SELECT 7
+turn SELECT 6
+turn SELECT 1
+wait 700
+# after RESULTANT, the drummers' beats (grooves.inc), taken on a beat as any style
+said STYLE ROCK 2
+expect style 14
+expect stylenow 14
+expect resturn 0
 turn SELECT -1
 wait 700
 expect stylenow 13

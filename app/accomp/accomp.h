@@ -60,7 +60,7 @@ typedef struct {
 } acc_role_t;
 
 /* A rhythm is text, a character a step, read left to right: '0' or '.' no hit, '1' or 'x' a hit, '2' or 'X' an
- * accented one. It is as long as it is written and goes round at that length, whatever the bar's.
+ * accented one; in a drum row '3' is a ghost note (soft). It is as long as it is written and goes round at that length, whatever the bar's.
  *
  * A bass pattern: WHEN (a rhythm on a grid of steps_per_beat steps a beat) and WHAT (a list of roles), apart. Each
  * hit takes the next role, and the list goes round at its own length: sixteen steps of rhythm against five roles

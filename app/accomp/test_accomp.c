@@ -8,6 +8,8 @@
 
 extern const acc_style_t ACC_STYLES[];
 extern const unsigned ACC_NSTYLES;
+extern const acc_style_t ACC_GROOVES[];
+extern const unsigned ACC_NGROOVES;
 static int fails;
 #define CHECK(what, got, want)                                                                    \
     do {                                                                                          \
@@ -632,6 +634,45 @@ int main(void)
                 acc_stop(&a);
                 CHECK(s->name, held(ACC_PART_BASS, -1) + held(ACC_PART_CHORD, -1) + held(ACC_PART_DRUM, -1), 0);
             }
+    }
+    /* the drummers' beats (grooves.inc): each is a bar of four with a bass, chords, and figures for its fills; its rows
+     * are one or two bars long, every hit written is struck (the second bar's too, then the first again), at its own
+     * loudness, and nothing is left sounding */
+    CHECK("there are drummers' beats", ACC_NGROOVES >= 50, 1);
+    for (k = 0; k < ACC_NGROOVES; k++) {
+        const acc_style_t *s = &ACC_GROOVES[k];
+        unsigned r, n, len, bad = 0, st;
+        CHECK("a bar of four", s->steps, 4 * s->steps_per_beat);
+        CHECK("its bass on its grid", s->bass->steps_per_beat, s->steps_per_beat);
+        CHECK("its name fits the screen", strlen(s->name) <= 14, 1);
+        CHECK("its fills have figures", s->fill[0][0].rhythm && s->fillp[0].bass && s->fillp[0].chord && s->fill[1][0].rhythm
+              && s->fillp[1].bass && s->fillp[1].chord, 1);
+        for (n = 0; n < ACC_NSTYLES + ACC_NGROOVES; n++)
+            if (n != ACC_NSTYLES + k)
+                bad += !strcmp(s->name, n < ACC_NSTYLES ? ACC_STYLES[n].name : ACC_GROOVES[n - ACC_NSTYLES].name);
+        CHECK("its name is its own", bad, 0);
+        for (r = 0; r < ACC_DRUMS && s->drum[r].rhythm; r++) {
+            len = (unsigned)strlen(s->drum[r].rhythm);
+            CHECK("one bar or two", len == s->steps || len == 2u * s->steps, 1);
+            CHECK("written in 0 to 3", strspn(s->drum[r].rhythm, "0123"), len);
+        }
+        CHECK("it has drums", r > 0, 1);
+        acc_init(&a, s, emit, 0);
+        acc_set_harmony(&a, &C_MAJ, &G_MAJ);
+        for (st = 0; st < 4u * s->steps; st++) {
+            nlog = 0;
+            acc_step(&a);
+            for (r = 0; r < ACC_DRUMS && s->drum[r].rhythm; r++) {
+                char c = s->drum[r].rhythm[st % strlen(s->drum[r].rhythm)];
+                int want = c == '3' ? 45 : c == '2' ? 120 : c == '1' ? 90 : 0, got = 0;
+                for (i = 0; i < nlog; i++)
+                    if (log_[i].on && log_[i].part == ACC_PART_DRUM && log_[i].note == s->drum[r].sound)
+                        got = log_[i].vel;
+                bad += got != want;
+            }
+        }
+        CHECK(s->name, bad, 0);
+        acc_stop(&a);
     }
     /* every bass line of the bank goes on at least one style, and the ones in beats on all of them */
     {

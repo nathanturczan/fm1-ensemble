@@ -60,7 +60,7 @@ MAIN_ROWS = ["BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "FOLLOW HOST"
 ADV_ROWS = ["MIDI CHANNEL", "BEND UP", "BEND DOWN", "PRESSURE", "CHANGE ON", "FACTORY SOUNDS", "RESET EVERYTHING"]
 ARPS = ["KEYS", "SCALE", "VOICING", "CLOSED", "THIRDS"]
 ROWS_KEPT = ["VOICES", "DIM SCREEN", "BEND UP", "BEND DOWN", "PRESSURE"]
-MAX_ROWS = 40                            # more detents than any page has rows
+MAX_ROWS = 90                            # more detents than any page has rows
 
 
 # ------------------------------------------------------------------ the line --
