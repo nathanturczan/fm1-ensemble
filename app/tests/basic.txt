@@ -1250,6 +1250,24 @@ tap HOME
 wait 60
 expect page 0
 expect style 5
+# (FILLS at WRITTEN: the style's own two)
+tap GLO
+wait 40
+turn SELECT 4
+wait 20
+turn SELECT 4
+wait 20
+turn K1 1
+wait 20
+turn K1 1
+wait 40
+said FILLS WRITTEN
+turn SELECT -4
+wait 20
+turn SELECT -4
+wait 20
+tap GLO
+wait 60
 # REC while it plays: a fill-in for the rest of the bar (POPS at 120: a bar is two seconds), the drums' own again at
 # the bar line; in a bar's last beat, the whole of the next bar
 tap PLAY
@@ -1948,9 +1966,9 @@ turn K1 1
 wait 60
 expect mono 0
 turn SELECT 4
-turn SELECT 1
+turn SELECT 2
 wait 30
-expect setrow 8
+expect setrow 9
 expect setadv 0
 shot settings.png
 # ADVANCED: SEL opens the second list, HOME goes back to the first
@@ -1972,7 +1990,7 @@ tap HOME
 wait 80
 expect page 9
 expect setadv 0
-expect setrow 8
+expect setrow 9
 tap SEL
 wait 30
 expect setadv 1
@@ -1982,7 +2000,7 @@ expect page 0
 tap GLO
 wait 60
 expect setadv 0
-expect setrow 8
+expect setrow 9
 tap GLO
 wait 60
 expect page 0
@@ -2486,6 +2504,8 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
+spin SELECT 1
+wait 40
 tap SEL
 wait 40
 spin SELECT 4
@@ -2546,6 +2566,8 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
+spin SELECT 1
+wait 40
 tap SEL
 wait 40
 spin SELECT 4
@@ -2586,7 +2608,7 @@ expect page 0
 tap GLO
 wait 60
 expect resetarm 0
-expect setrow 8
+expect setrow 9
 tap SEL
 wait 40
 spin SELECT 4
@@ -3879,7 +3901,7 @@ tap SEQ
 wait 60
 expect clkstarts 10
 expect styletaken 6
-expect bars 300
+expect bars 301
 tap PLAY
 wait 100
 expect accrun 1

@@ -687,6 +687,67 @@ int main(void)
         CHECK(s->name, bad, 0);
         acc_stop(&a);
     }
+    /* the drummers' fills (issue #66): each is whole, wherever it is asked for: it ends on a bar line, begins less than a
+     * bar after it is asked for, every hit is at its own place, the style's drums are out while it plays and back after,
+     * and a figure for the bass and the chords comes only with a fill of just the bar */
+    CHECK("there are drummers' fills", ACC_NPLAYED > 600, 1);
+    {
+        unsigned bad = 0, notend = 0, long_wait = 0, own = 0, back = 0, badfig = 0, lens = 0, q;
+        for (q = 0; q < ACC_NPLAYED; q++) {
+            const acc_played_t *p = &ACC_PLAYED[q];
+            const acc_style_t *s = &ACC_STYLES[p->steps_per_beat == 4 ? 0 : 3];
+            const unsigned at = q * 7u % s->steps, len = (unsigned)p->beats * p->steps_per_beat;
+            unsigned st, j, end;
+            int w;
+            lens |= 1u << p->beats;
+            for (j = 0; j < p->n; j++)
+                bad += p->hit[j].step >= len || p->hit[j].row > 10 || !p->hit[j].vel || p->hit[j].off < -64 || p->hit[j].off > 63
+                       || (j && p->hit[j].step < p->hit[j - 1].step);
+            acc_init(&a, s, emit, 0);
+            a.late = late;
+            acc_set_harmony(&a, &C_MAJ, 0);
+            for (st = 0; st < s->steps + at; st++)
+                acc_step(&a);
+            nlate = 0;
+            w = acc_fill_played(&a, p, q % 5u == 0, 1);
+            long_wait += w < 0 || w >= (int)s->steps;
+            badfig += (a.lfill[0] != 0) != (len == s->steps);
+            end = st + (unsigned)w + len;
+            notend += end % s->steps != 0;
+            for (; st < end; st++) {
+                const int before = nlog = 0;
+                late_step = (int)st;
+                acc_step(&a);
+                for (i = before; i < nlog; i++)
+                    own += log_[i].part == ACC_PART_DRUM && log_[i].on && st >= end - len;
+            }
+            notend += a.played != 0;
+            for (j = 0; j < p->n; j++) {
+                const acc_feel_t *h = &p->hit[j];
+                const int t = (int)(end - len + h->step) * 128 + (q % 5u ? h->off : 0);
+                int got = 0;
+                for (i = 0; i < nlate; i++)
+                    got += late_[i].note == ACC_FILL_DRUM[h->row]
+                           && (late_[i].at == t || (!w && !h->step && h->off < 0 && late_[i].at == t - h->off));
+                bad += !got;
+            }
+            bad += q % 5u ? nlate != p->n : nlate > p->n;
+            nlog = 0;
+            acc_step(&a);
+            for (i = 0, j = 0; i < nlog; i++)
+                j += log_[i].part == ACC_PART_DRUM && log_[i].on;
+            back += !j;
+        }
+        CHECK("every hit of every fill at its own place", bad, 0);
+        CHECK("every fill ends on a bar line", notend, 0);
+        CHECK("none begins a bar late or more", long_wait, 0);
+        CHECK("the style's drums are out while it plays", own, 0);
+        CHECK("and back on the 1", back, 0);
+        CHECK("a figure only with a fill of the bar", badfig, 0);
+        CHECK("lengths from one beat to four bars", (lens >> 1 & 1u) && (lens >> 8 & 1u) && (lens >> 16 & 1u), 1);
+        acc_init(&a, &ACC_STYLES[0], emit, 0);
+        CHECK("not without a way to place it", acc_fill_played(&a, &ACC_PLAYED[0], 0, 0), -1);
+    }
     /* .. and the same beats as they were played (issue #62): over the fifth to the eighth bar every hit is given once,
      * at its own place and loudness; from the start the first ones that come early are on the 1; a fill-in has the
      * drums to itself; and the rows strike nothing */

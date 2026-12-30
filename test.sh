@@ -32,7 +32,7 @@ app/build/host/ensemble_host app/tests/wifikept.txt app/build/host/wifijoin
     app/accomp/test_accomp.c
 app/build/host/test_accomp
 # the resultants' arithmetic against the thirty-nine computed vectors (issue #56)
-"${CC:-cc}" -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_resultant app/accomp/accomp.c \
+"${CC:-cc}" -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_resultant app/accomp/accomp.c app/accomp/styles.c \
     app/tests/test_resultant.c
 app/build/host/test_resultant app/tests/resultants.txt
 # which letters of a name are drawn as a flat or a sharp
@@ -93,6 +93,9 @@ grep -q "BF 41 26" app/build/host/here/midi_out.txt   # (its commit, as tools/te
 rm -rf app/build/host/ensembles_late && mkdir -p app/build/host/ensembles_late
 app/build/host/ensemble_host app/tests/ensembles_late.txt app/build/host/ensembles_late
 [ "$(grep -c "BF 71 00" app/build/host/ensembles_late/midi_out.txt)" = 4 ]   # (at 0, 2, 4, and 6 seconds)
+# REC's fills: a drummer's, or the style's own
+rm -rf app/build/host/fills && mkdir -p app/build/host/fills
+app/build/host/ensemble_host app/tests/fills.txt app/build/host/fills
 # THIRDS from the chord's root, through the scale
 rm -rf app/build/host/thirds && mkdir -p app/build/host/thirds
 app/build/host/ensemble_host app/tests/thirds.txt app/build/host/thirds

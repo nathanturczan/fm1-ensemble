@@ -1,0 +1,50 @@
+# FILLS (issue #66): REC plays a drummer's whole fill, at its own length, ending on a bar line. BY STYLE, ALL STYLES, WRITTEN.
+wait 700
+listen
+tap SEQ
+wait 60
+turn SELECT 5
+wait 60
+tap PLAY
+wait 900
+# at 120: six seconds are three bars, a bar of waiting and a fill of two; a longer one is let end
+tap REC
+wait 60
+said FILL
+expect fill >0
+expect fillbeats >0
+shot fill_said.png
+wait 10000
+expect fill 0
+# it goes with PLAY: stopped, nothing waits
+tap REC
+wait 60
+expect fill >0
+tap PLAY
+wait 200
+expect fill 0
+# the setting
+tap GLO
+wait 40
+turn SELECT 4
+wait 20
+turn SELECT 4
+wait 40
+expect setrow 8
+shot settings_fills.png
+turn K1 1
+wait 40
+said FILLS ALL STYLES
+turn K1 1
+wait 40
+said FILLS WRITTEN
+tap GLO
+wait 40
+tap PLAY
+wait 400
+tap REC
+wait 60
+expect fillbeats 0
+expect fill 1
+wait 2000
+expect fill 0

@@ -49,6 +49,8 @@ spin SELECT 4
 wait 10
 spin SELECT 4
 wait 11
+spin SELECT 1
+wait 40
 press SEL
 wait 20
 release SEL

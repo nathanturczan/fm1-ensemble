@@ -157,6 +157,17 @@ typedef struct {
     const acc_feel_t *hit;
     uint16_t n;
 } acc_feels_t;
+/* a fill as a drummer played it (fills.inc): from the beat its first hit is in to the bar line it leads to. A hit's row
+ * is an index of ACC_FILL_DRUM. */
+enum { ACC_FAM_ROCK, ACC_FAM_PUNK, ACC_FAM_POP, ACC_FAM_COUNTRY, ACC_FAM_FUNK, ACC_FAM_SOUL, ACC_FAM_GOSPEL, ACC_FAM_NEWORLEANS,
+       ACC_FAM_HIPHOP, ACC_FAM_JAZZ, ACC_FAM_REGGAE, ACC_FAM_LATIN, ACC_FAM_AFROCUBAN, ACC_NFAM };
+typedef struct {
+    const acc_feel_t *hit;
+    uint8_t n, steps_per_beat, beats, fam;
+} acc_played_t;
+extern const acc_played_t ACC_PLAYED[];
+extern const unsigned ACC_NPLAYED;
+extern const uint8_t ACC_FILL_DRUM[];
 /* a hit to be struck `after` 128ths of a step from the step being sounded (0: now) */
 typedef void (*acc_late_fn)(void *user, uint8_t note, uint8_t vel, uint8_t after);
 
@@ -231,6 +242,9 @@ typedef struct {
                                               * acc_poly_step a hit before its step is struck on it */
     acc_late_fn late;
     uint8_t fed;                             /* .. the step (+ 1) whose early hits are given already; 0 none */
+    const acc_played_t *played;              /* a drummer's fill (acc_fill_played), waiting or playing; null: none */
+    uint8_t pl_wait, pl_at, pl_fed;          /* .. the steps until it begins; its next step; that step's early hits given */
+    uint8_t pl_grid;                         /* .. on the grid, at three levels */
     uint8_t turn;                            /* setting: the bass and the chords take turns: a bass note ends the
                                               * chord sounding, and a chord the bass note (acc_resultant's form) */
 } acc_t;
@@ -338,6 +352,11 @@ void acc_poly_step(acc_t *a, unsigned layers, unsigned s, unsigned n, unsigned m
  * the next bar's first step. Asked for in a bar's last beat (or before its first step), it takes the whole of the
  * next bar. A style with two fills gives them in turn. The bass and the chords play on. */
 void acc_fill(acc_t *a);
+/* A drummer's fill, whole: it begins at the first beat from which it ends on a bar line (now, or within a bar), and
+ * takes the drums' place until then. The bass and the chords play on, or with `join` (1, 2: the style's first or second
+ * figure) and a fill of just the bar play that. grid: its hits on their steps, at three levels. Returns the steps until
+ * it begins, or -1: it does not fit the style's grid, or the drums are placed by a polyrhythm. Needs a->late. */
+int acc_fill_played(acc_t *a, const acc_played_t *p, int grid, int join);
 void acc_stop(acc_t *a);                 /* silence everything and return to the first step */
 
 /* The pieces, usable alone (and by the tests). */

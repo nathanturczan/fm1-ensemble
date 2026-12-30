@@ -474,7 +474,9 @@ typedef struct {
     } ch;
     uint8_t quant;                       /* QUANTIZE (issue #62): 0 the drummers' beats and the chants as they were
                                           * played and as they are sung; 1 every note on the grid's steps */
+    uint8_t fills;                       /* FILLS: FL_*, what REC plays */
 } settings_t;
+enum { FL_STYLE, FL_ANY, FL_WRITTEN, FL_N };   /* a drummer's fill that suits the style; any drummer's; the style's two */
 #define DIM_N 4u
 static const uint8_t DIM_MIN[DIM_N] = {0, 1, 5, 15};   /* minutes */
 #define VIB_RATE_LO 30u
@@ -2826,6 +2828,25 @@ static int acc_rise[2], acc_bass_min = 128;   /* (the tests: accchordrise, accba
 static uint8_t acc_style_now = 0xFF, acc_bottom_done;
 static volatile uint8_t acc_fill_seq;    /* main loop: REC asked for a fill-in */
 static uint8_t acc_fill_done;
+static volatile uint16_t fill_i;         /* the drummer's fill chosen, + 1; 0: the style's own (the message) */
+static volatile uint8_t fill_seq;        /* .. counted, for the main loop to say it */
+static uint16_t fill_had[8];             /* the last ones: not again so soon */
+static const char *const FAM_NAME[ACC_NFAM] = {"ROCK", "PUNK", "POP", "COUNTRY", "FUNK", "SOUL", "GOSPEL", "NEW ORLEANS",
+                                               "HIP HOP", "JAZZ", "REGGAE", "LATIN", "AFRO CUBAN"};
+#define FM_(f) (1u << ACC_FAM_##f)
+/* whose fills suit a style, by the start of its name (the first that is it); a style not here: the last row */
+static const struct { const char *name; uint16_t fam; } FILL_FOR[] = {
+    {"ROCK SHUFFLE", FM_(ROCK) | FM_(FUNK) | FM_(JAZZ)}, {"ROCK", FM_(ROCK) | FM_(POP)}, {"SLOW ROCK", FM_(ROCK) | FM_(FUNK)},
+    {"HALF TIME", FM_(ROCK)}, {"PUNK", FM_(PUNK)}, {"POPS", FM_(POP) | FM_(ROCK) | FM_(SOUL)}, {"COUNTRY", FM_(COUNTRY)},
+    {"BLUES", FM_(ROCK) | FM_(FUNK) | FM_(JAZZ)}, {"FUNK", FM_(FUNK)}, {"LATIN FUNK", FM_(FUNK) | FM_(LATIN)},
+    {"PURDIE", FM_(FUNK)}, {"NEW ORLEANS", FM_(NEWORLEANS)}, {"SECOND LINE", FM_(NEWORLEANS)}, {"SOUL", FM_(SOUL) | FM_(GOSPEL)},
+    {"MOTOWN", FM_(SOUL) | FM_(GOSPEL)}, {"HIP HOP", FM_(HIPHOP)}, {"BREAKBEAT", FM_(HIPHOP) | FM_(FUNK)},
+    {"DISCO", FM_(FUNK) | FM_(SOUL) | FM_(POP)}, {"DANCE", FM_(FUNK) | FM_(SOUL) | FM_(POP)}, {"16 BEAT", FM_(FUNK) | FM_(SOUL) | FM_(POP)},
+    {"SWING", FM_(JAZZ)}, {"JAZZ FUNK", FM_(JAZZ) | FM_(FUNK)}, {"REGGAETON", FM_(LATIN) | FM_(HIPHOP)}, {"REGGAE", FM_(REGGAE) | FM_(SOUL)},
+    {"SLOW REGGAE", FM_(REGGAE) | FM_(SOUL)}, {"AFROBEAT", FM_(AFROCUBAN) | FM_(FUNK)}, {"AFRO CUBAN", FM_(AFROCUBAN)},
+    {"BEMBE", FM_(AFROCUBAN)}, {"RUMBA", FM_(AFROCUBAN)}, {"LATIN SWING", FM_(AFROCUBAN) | FM_(JAZZ)},
+    {"", FM_(LATIN) | FM_(AFROCUBAN)},
+};
 static volatile uint8_t dr_aud, dr_aud_seq;   /* main loop: a drum to be heard (its page) */
 static uint8_t dr_aud_done;
 static uint32_t acc_lsteps[3];           /* each layer's steps (the tests) */
@@ -2948,6 +2969,51 @@ static void feel_take(void)              /* audio interrupt: the style's drums a
     const acc_style_t *s = acc.style;
     acc.late = acc_late;
     acc.feel = !set.quant && s >= ACC_GROOVES && s < ACC_GROOVES + ACC_NGROOVES ? &ACC_GROOVE_FEEL[s - ACC_GROOVES] : 0;
+}
+
+/* REC: a fill-in. The drummers' are of four beats a bar and a grid of sixteenths or triplets; elsewhere, and under a
+ * polyrhythm of the drums, the style's own. */
+static void fill_play(void)              /* audio interrupt */
+{
+    const acc_style_t *s = acc.style;
+    const uint32_t spb = s->steps_per_beat, bar = acc.bar[2] ? acc.bar[2] : s->steps;
+    static const uint8_t JOIN[4] = {0, 0, 1, 2};   /* the bass and the chords with it, every other time */
+    static uint32_t rng;
+    uint32_t fam = 0xFFFFu, i, n = 0, k, pass;
+    fill_i = 0;
+    if (set.fills % FL_N != FL_WRITTEN && bar == 4u * spb) {
+        if (set.fills % FL_N == FL_STYLE) {
+            for (i = 0; strncmp(s->name, FILL_FOR[i].name, strlen(FILL_FOR[i].name)); i++)
+                ;
+            fam = FILL_FOR[i].fam;
+        }
+        for (pass = 0; pass < 2u && n < 12u; pass++) {   /* (few for that style on this grid: any style's) */
+            if (pass)
+                fam = 0xFFFFu;
+            for (i = n = 0; i < ACC_NPLAYED; i++)
+                n += ACC_PLAYED[i].steps_per_beat == spb && fam >> ACC_PLAYED[i].fam & 1u;
+        }
+        for (pass = 0; n && pass < 16u; pass++) {
+            rng = (rng ^ plat_ms() ^ clk.acc) * 1664525u + 1013904223u;
+            k = (rng >> 12) % n;
+            for (i = 0; i < ACC_NPLAYED; i++)
+                if (ACC_PLAYED[i].steps_per_beat == spb && fam >> ACC_PLAYED[i].fam & 1u && !k--)
+                    break;
+            for (k = 0; k < 8u && fill_had[k] != i + 1u; k++)
+                ;
+            if (k == 8u)
+                break;
+        }
+        if (n && acc_fill_played(&acc, &ACC_PLAYED[i], set.quant, JOIN[rng >> 8 & 3u]) >= 0) {
+            memmove(fill_had + 1, fill_had, sizeof fill_had - sizeof fill_had[0]);
+            fill_had[0] = fill_i = (uint16_t)(i + 1u);
+        }
+    }
+    if (!fill_i) {
+        acc.played = 0;
+        acc_fill(&acc);
+    }
+    fill_seq++;
 }
 
 static void part_sound(uint32_t part, uint32_t k)   /* main loop: a part's sound, of all the sounds PRESET has */
@@ -3325,7 +3391,7 @@ static int acc_ready(int hold)           /* audio interrupt */
     }
     if (acc_fill_done != acc_fill_seq) {
         acc_fill_done = acc_fill_seq;
-        acc_fill(&acc);
+        fill_play();
     }
     return (int)start;
 }
@@ -4196,6 +4262,7 @@ static void settings_defaults(void)
     sq_defaults();
     memset(&set.ch, 0, sizeof set.ch);
     set.quant = 0;
+    set.fills = 0;
 }
 
 static void settings_apply(void)         /* main loop: the settings as they are, given to the synth and the accompaniment */
@@ -4332,6 +4399,8 @@ void app_init(void)
         memset(&set.ch, 0, sizeof set.ch);
     if (set.quant > 1u)
         set.quant = 0;
+    if (set.fills >= FL_N)
+        set.fills = 0;
     if (set.acc_change > CH_N)
         set.acc_change = 0;
     if (set.colour > CV_N)
@@ -5442,17 +5511,18 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"LFO", "LFO", PG_LFO},
     {"FILTER AND FX", "FX", PG_FILTER},  /* the filter's rows, then the effects' (SELECT) */
 };
-/* The settings (GLO): eight rows a player sets, and under the ninth, ADVANCED (SEL opens it, HOME goes back), the
+/* The settings (GLO): nine rows a player sets, and under the tenth, ADVANCED (SEL opens it, HOME goes back), the
  * eight that are set once or seldom. What has a place of its own is not here: the arp's rate, octaves, and pattern
  * are ARP held with K1, K2, and K3, and the walking bass's rhythm is on the accompaniment's page. */
-enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_FOLLOW, ST_LISTEN, ST_DIM, ST_QUANT, ST_ADVANCED,
+enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_FOLLOW, ST_LISTEN, ST_DIM, ST_QUANT, ST_FILLS, ST_ADVANCED,
        ST_CHANNEL, ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_CHANGE, ST_FACTORY, ST_RESET, ST_CREDITS, ST_N };
 static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "FOLLOW HOST", "LISTEN TO",
-                                         "DIM SCREEN", "QUANTIZE", "ADVANCED", "MIDI CHANNEL", "BEND UP", "BEND DOWN", "PRESSURE",
+                                         "DIM SCREEN", "QUANTIZE", "FILLS", "ADVANCED", "MIDI CHANNEL", "BEND UP", "BEND DOWN", "PRESSURE",
                                          "CHANGE ON", "FACTORY SOUNDS", "RESET EVERYTHING", "CREDITS"};
 #define ST_MAIN_N (ST_ADVANCED + 1u)     /* the first list is rows 0 .. ST_ADVANCED, the second the rest */
 #define ST_FIRST(row) ((row) > ST_ADVANCED ? ST_MAIN_N : 0u)
 #define ST_COUNT(row) ((row) > ST_ADVANCED ? ST_N - ST_MAIN_N : ST_MAIN_N)
+static const char *const FL_NAME[FL_N] = {"BY STYLE", "ALL STYLES", "WRITTEN"};
 static const char *const FACT_NAME[3] = {"NO", "THIS SOUND", "ALL SOUNDS"};
 static const char *const FH_NAME[FH_N] = {"OFF", "BEAT", "BAR", "PLAY"};
 static const char *const WALK_NAME[3] = {"PLAIN", "SOME", "BUSY"};
@@ -5619,6 +5689,8 @@ static void setup_text(uint32_t row, char *t)   /* 16 bytes: a setting's value a
         text_cat(t, DIM_NAME[set.dim % DIM_N]);
     else if (row == ST_QUANT)
         text_cat(t, set.quant ? "ON" : "OFF");
+    else if (row == ST_FILLS)
+        text_cat(t, FL_NAME[set.fills % FL_N]);
     else if (row == ST_FACTORY)
         text_cat(t, FACT_NAME[ui.fact_arm % 3u]);
     else
@@ -5782,6 +5854,8 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
         set.dim = (uint8_t)clamp((int32_t)set.dim + (e > 0 ? 1 : -1), 0, (int32_t)DIM_N - 1);
     } else if (row == ST_QUANT) {
         set.quant = (uint8_t)(e > 0);
+    } else if (row == ST_FILLS) {
+        set.fills = (uint8_t)clamp((int32_t)set.fills + (e > 0 ? 1 : -1), 0, (int32_t)FL_N - 1);
     }
     changed();
     setup_text(row, t);
@@ -6195,8 +6269,7 @@ static void input(void)
             ui.redraw = 1;
             app_say(dp_row_name(row), "ROW CLEARED");
         } else if (k == B_REC && acc_want) { /* REC with the accompaniment playing: a fill-in */
-            acc_fill_seq++;
-            app_say("FILL", style_of(set.acc_style)->name);
+            acc_fill_seq++;              /* (said when it is chosen: app_frame) */
         } else if (k == B_REC && FM1B_BLE) {
             ui.rec_t = plat_ms();
         } else if (k == B_SEL && ui.page == PG_MENU) {   /* SEL on the home screen: the place under the cursor */
@@ -7691,7 +7764,7 @@ static void draw(void)
     } else if (ui.page == PG_SETUP) {    /* the settings without a page of their own: SELECT the row, K1 its value */
         uint32_t r;
         char v[16];
-        /* the list the row chosen is in: nine rows at most above the firmware's line, so each list is whole */
+        /* the list the row chosen is in: ten rows at most, so each list is whole; the firmware's line is under ADVANCED's */
         const uint32_t first = ST_FIRST(ui.setrow), count = ST_COUNT(ui.setrow);
         for (r = first; r < first + count; r++) {
             int32_t y = 2 + (int32_t)(r - first) * 11;
@@ -7701,8 +7774,10 @@ static void draw(void)
             setup_text(r, v);
             cv_text(150, y, &FONT_XS, r == ST_ADVANCED || r == ST_CREDITS ? ">" : v, r == ui.setrow ? C_BLACK : C_WHITE);
         }
-        cv_text(10, 103, &FONT_XS, "FIRMWARE", C_DIM);
-        cv_text(150, 103, &FONT_XS, APP_VERSION, C_DIM);
+        if (count < 10u) {
+            cv_text(10, 103, &FONT_XS, "FIRMWARE", C_DIM);
+            cv_text(150, 103, &FONT_XS, APP_VERSION, C_DIM);
+        }
         cv_text(10, 117, &FONT_XS, ui.setrow == ST_FACTORY ? (ui.fact_arm ? "SEL: as made again   K1 back to NO"
                                                                            : "K1 to choose, then SEL   HOME back")
                 : ui.setrow == ST_ADVANCED ? "SEL opens ADVANCED   HOME back"
@@ -8341,6 +8416,23 @@ void app_frame(void)
     }
     sysex_take();
     res_build();
+    {
+        static uint8_t said;
+        if (said != fill_seq) {          /* a fill-in was chosen: whose, and how long */
+            const uint32_t i = fill_i;
+            char t[28], d[4];
+            said = fill_seq;
+            t[0] = 0;
+            text_cat(t, i ? FAM_NAME[ACC_PLAYED[i - 1u].fam] : style_of(set.acc_style)->name);
+            if (i) {
+                text_cat(t, " ");
+                int_text(ACC_PLAYED[i - 1u].beats, d);
+                text_cat(t, d);
+                text_cat(t, ACC_PLAYED[i - 1u].beats == 1u ? " BEAT" : " BEATS");
+            }
+            app_say("FILL", t);
+        }
+    }
     if (bank_ask && ui.page != PG_BANK) {    /* a bank came in: the screen asks where it goes, whatever page it was */
         ui.bank_back = ui.page;
         ui.page = PG_BANK;
@@ -8778,7 +8870,11 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "stepsreset"))
         *got = (int)(acc_lsteps[0] = acc_lsteps[1] = acc_lsteps[2] = 0);
     else if (!strcmp(what, "fill"))
-        *got = acc.fill;
+        *got = acc.played ? 1 + (acc.pl_wait != 0) : acc.fill;
+    else if (!strcmp(what, "fillbeats"))   /* the last drummer's fill: its beats, and its style (ACC_FAM_*) */
+        *got = fill_i ? ACC_PLAYED[fill_i - 1u].beats : 0;
+    else if (!strcmp(what, "fillfam"))
+        *got = fill_i ? ACC_PLAYED[fill_i - 1u].fam : -1;
     else if (!strcmp(what, "fills"))
         *got = acc.fill_i;               /* fill-ins played */
     else if (!strcmp(what, "drumlevel"))

@@ -285,7 +285,7 @@ expect chsounds -1
 tap GLO
 wait 60
 turn SELECT 4
-turn SELECT 4
+turn SELECT 5
 wait 60
 tap SEL
 wait 60

@@ -57,7 +57,7 @@ SRC = ["SCALE", "CHORD"]                 # (and HARMONICS, K1's third place in R
 ARP_PATTERNS = ["UP", "DOWN", "UP DOWN", "UP DOWN ENDS", "RANDOM", "AS PLAYED", "EACH TWICE", "0 2 1 3", "0 1 0 2",
                 "0 3 1 2", "YOUR OWN"]
 MAIN_ROWS = ["BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "FOLLOW HOST", "LISTEN TO", "DIM SCREEN", "QUANTIZE",
-             "ADVANCED"]
+             "FILLS", "ADVANCED"]
 ADV_ROWS = ["MIDI CHANNEL", "BEND UP", "BEND DOWN", "PRESSURE", "CHANGE ON", "FACTORY SOUNDS", "RESET EVERYTHING", "CREDITS"]
 ARPS = ["KEYS", "SCALE", "VOICING", "CLOSED", "THIRDS"]
 ROWS_KEPT = ["VOICES", "DIM SCREEN", "BEND UP", "BEND DOWN", "PRESSURE"]
@@ -148,7 +148,7 @@ class FakeDev:
     VALS = {"BLUETOOTH": ["ON", "OFF"], "BACKING LEVEL": [str(v) for v in range(0, 130, 5)],
             "DRUM LEVEL": [str(v) for v in range(0, 130, 5)], "VOICES": ["MONO", "POLY"], "FOLLOW HOST": ["OFF", "PLAY"],
             "LISTEN TO": ["ANY", "USB", "BLUETOOTH", "TRS", "NONE"], "DIM SCREEN": ["NEVER", "1 MIN", "5 MIN", "15 MIN"],
-            "QUANTIZE": ["OFF", "ON"],
+            "QUANTIZE": ["OFF", "ON"], "FILLS": ["BY STYLE", "ALL STYLES", "WRITTEN"],
             "ADVANCED": ["SEL OPENS"], "MIDI CHANNEL": ["ANY", "1", "4"], "BEND UP": [str(v) for v in range(25)],
             "BEND DOWN": [str(v) for v in range(25)], "PRESSURE": ["OFF", "VIBRATO", "BRIGHTNESS", "BOTH"],
             "CHANGE ON": ["NOW", "32ND", "STEP", "BEAT", "BAR"], "FACTORY SOUNDS": ["NO"], "RESET EVERYTHING": ["NO"], "CREDITS": ["SEL OPENS"]}

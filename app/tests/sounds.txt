@@ -118,7 +118,7 @@ tap GLO
 wait 40
 turn SELECT 4
 wait 30
-turn SELECT 4
+turn SELECT 5
 wait 30
 tap SEL
 wait 30

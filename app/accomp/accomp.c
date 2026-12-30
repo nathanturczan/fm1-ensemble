@@ -292,6 +292,23 @@ static void feel_hits(acc_t *a, unsigned at, int early, unsigned base)
     }
 }
 
+/* .. and those of the drummer's fill at its step pl_at */
+static void played_hits(acc_t *a, int early, unsigned base)
+{
+    const acc_played_t *p = a->played;
+    unsigned i;
+    for (i = 0; i < p->n; i++) {
+        const acc_feel_t *f = &p->hit[i];
+        if (f->step != a->pl_at)
+            continue;
+        if (!a->pl_grid) {
+            if ((f->off < 0) == early)
+                a->late(a->user, ACC_FILL_DRUM[f->row], f->vel, (uint8_t)(early ? (base ? (int)base + f->off : 0) : f->off));
+        } else if (!early && !(i && f[-1].step == f->step && f[-1].row == f->row))   /* (a flam is one hit there) */
+            a->late(a->user, ACC_FILL_DRUM[f->row], f->vel < 62 ? 45 : f->vel < 104 ? 90 : 120, 0);
+    }
+}
+
 static int bottom_chosen(const acc_t *a, const acc_harmony_t *h)
 {
     return a->bottom != ACC_BOTTOM_NONE && (a->bottom == ACC_BOTTOM_PC || h->chord);
@@ -389,6 +406,7 @@ void acc_stop(acc_t *a)
     a->cnt[0] = a->cnt[1] = a->cnt[2] = 0;
     a->barno[0] = a->barno[1] = a->barno[2] = 0;
     a->fill = 0;
+    a->played = 0;
     a->lfill[0] = a->lfill[1] = 0;
     a->bass_hits = 0;
     a->contour_i = 0;
@@ -746,6 +764,27 @@ static void walk_plan(acc_t *a, unsigned from, const acc_harmony_t *now, const a
 
 void acc_step(acc_t *a) { acc_step_layers(a, ACC_L_ALL); }
 
+int acc_fill_played(acc_t *a, const acc_played_t *p, int grid, int join)
+{
+    const unsigned bar = bar_of(a, 2), len = (unsigned)p->beats * p->steps_per_beat;
+    unsigned to = bar - a->pos[2];       /* steps to the bar line */
+    if (p->steps_per_beat != a->style->steps_per_beat || !a->late || a->pon & ACC_L_DRUM)
+        return -1;
+    while (to < len)
+        to += bar;
+    a->fill = 0;
+    a->lfill[0] = a->lfill[1] = 0;
+    a->played = p;
+    a->pl_wait = (uint8_t)(to - len);
+    a->pl_at = a->pl_fed = 0;
+    a->pl_grid = (uint8_t)(grid != 0);
+    if (join && len == bar && a->style->fillp[join - 1].bass) {
+        a->lfill_i = (uint8_t)(join - 1);
+        a->lfill[0] = a->lfill[1] = 2;
+    }
+    return a->pl_wait;
+}
+
 void acc_fill(acc_t *a)
 {
     const acc_style_t *s = a->style;
@@ -1055,10 +1094,18 @@ drums:
     {
         const acc_drum_t *rows = s->drum;
         uint8_t nrows = ACC_DRUMS;
-        int uf = 1, own, asplayed;
+        int uf = 1, own, asplayed, filled;
+        if (a->played && (a->grp || a->placed || a->played->steps_per_beat != s->steps_per_beat))
+            a->played = 0;               /* (the grid is no longer its own) */
+        filled = a->played && !a->pl_wait;
         own = a->udrum && acc_fit(s, a->udrum_spb) != 0;
         asplayed = a->feel && a->late && !a->grp && !own;
-        if (asplayed && a->fill != 1) {
+        if (filled) {
+            if (!a->pl_fed)              /* (it begins now: nothing was given on the step before) */
+                played_hits(a, 1, 0);
+            played_hits(a, 0, 0);
+        }
+        if (asplayed && a->fill != 1 && !filled) {
             const unsigned at = row_tick(a, 2) % (2u * s->steps);
             if (a->fed != at + 1u)       /* (the start, or a change: there was no step before to give them on) */
                 feel_hits(a, at, 1, 0);
@@ -1071,7 +1118,7 @@ drums:
             nrows = a->udrum_n > ACC_UDRUMS ? ACC_UDRUMS : a->udrum_n;
         } else
             uf = 1;
-        if (asplayed && a->fill != 1)
+        if (filled || (asplayed && a->fill != 1))
             nrows = 0;
         for (i = 0; i < nrows; i++)
             if ((h = row_hit(rows[i].rhythm, a->fill == 1 ? a->pos[2] : row_tick(a, 2), uf)) != 0) {
@@ -1085,7 +1132,16 @@ drums:
             }
         advance(a, 2u);
         a->fed = 0;
-        if (asplayed && !a->placed && (a->pos[2] ? a->fill != 1 : a->fill != 2)) {   /* the next step's early hits */
+        if (a->played) {
+            if (a->pl_wait)
+                a->pl_wait--;
+            else if (++a->pl_at == a->played->beats * a->played->steps_per_beat)
+                a->played = 0;
+            a->pl_fed = a->played && !a->pl_wait;
+            if (a->pl_fed)
+                played_hits(a, 1, 128);
+        }
+        if (asplayed && !a->placed && !(a->played && !a->pl_wait) && (a->pos[2] ? a->fill != 1 : a->fill != 2)) {   /* the next step's early hits */
             const unsigned at = row_tick(a, 2) % (2u * s->steps);
             feel_hits(a, at, 1, 128);
             a->fed = (uint8_t)(at + 1u);

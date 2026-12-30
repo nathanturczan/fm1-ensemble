@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Make app/accomp/grooves.inc and grooves_feel.inc: drum beats from the Groove MIDI Dataset (Google LLC, CC BY 4.0), as styles.
+"""Make app/accomp/grooves.inc, grooves_feel.inc, and fills.inc: drum beats from the Groove MIDI Dataset (Google LLC, CC BY 4.0), as styles.
 
     python3 tools/grooves.py DIR        DIR holds the dataset's info.csv (groove-v1.0.0-midionly.zip, unpacked)
 
@@ -11,6 +11,7 @@ or eighth triplets where the playing sits on those), its loudness to one of thre
 accent), and each drum to the nearest the FM-1 has (it has no cymbals: a ride is the hat, its bell the cowbell, crashes
 are left out, and so is the hat's pedal). grooves_feel.inc has the same bars as they were played (QUANTIZE OFF, issue
 #62): each hit's place before or after its step, and its own loudness. The bass and chord rhythms beside the beats are not from the dataset.
+fills.inc has the dataset's fills (REC), each whole and as played.
 
 Needs mido."""
 import cmath, collections, csv, math, os, sys
@@ -207,6 +208,7 @@ def main(root):
         for i, c in enumerate(got):
             out.append((name + (" %d" % (first + i) if first else ""), beside, c))
     write(out)
+    write_fills(root)
 
 
 def text(b1, b2, d, n):
@@ -257,6 +259,62 @@ def write(out):
             f.write("    {FEEL_%d, N(FEEL_%d)},\n" % (i, i))
         f.write("};\n")
     print(len(out), "beats,", sum(len(h) for _, h in feel), "hits")
+
+
+FAMILY = ["rock", "punk", "pop", "country", "funk", "soul", "gospel", "neworleans", "hiphop", "jazz", "reggae", "latin", "afrocuban"]
+
+
+def fills_of(root):
+    """-> [(file, family, grid, beats, [(step, drum, 128ths, velocity)])]: each fill whole, from the beat of its first hit to
+    the downbeat it leads to; not those over four bars (solos), or of under four hits"""
+    out, seen = [], set()
+    for r in csv.DictReader(open(os.path.join(root, "info.csv"))):
+        if r["beat_type"] != "fill" or r["time_signature"] != "4-4":
+            continue
+        ev = load(os.path.join(root, r["midi_filename"]))
+        if len(ev) < 4:
+            continue
+        spb = 4 if off(ev, 4) <= off(ev, 3) else 3
+        n, lag = 4 * spb, lag_of(ev, spb)
+        v = sorted(x for _, _, x in ev)
+        top = max(60, v[int(len(v) * 0.95)])     # (against the whole fill, so that one that grows still does)
+        hits = []
+        for b, d, x in ev:
+            s = max(0, round((b - lag) * spb))
+            hits.append((s, ORDER.index(d), max(-64, min(63, round(((b - lag) * spb - s) * 128))), max(1, min(127, round(x / top * 118)))))
+        while hits and hits[-1][0] and hits[-1][0] % n == 0:     # the downbeat it arrives on is the beat's own
+            hits.pop()
+        if len(hits) < 4:
+            continue
+        first = min(h[0] for h in hits) // spb
+        beats = (max(h[0] for h in hits) // n + 1) * 4 - first
+        if beats > 16:
+            continue
+        hits = sorted((s - first * spb, d, o, x) for s, d, o, x in hits)
+        key = (spb, beats, frozenset(h[:2] for h in hits))
+        if key not in seen:
+            seen.add(key)
+            out.append((r["midi_filename"], FAMILY.index(r["style"].split("/")[0]), spb, beats, hits))
+    return sorted(out, key=lambda f: (f[1], f[2], f[0]))
+
+
+def write_fills(root):
+    fills, at = fills_of(root), 0
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "accomp", "fills.inc"), "w") as f:
+        f.write(HEAD.split("Changed:")[0].replace("Drum beats", "Fills").rstrip(" *\n") + "\n * Changed: each fill is whole, without the downbeat it leads to; its drums are the nearest this firmware has (crashes\n"
+                " * are left out); its lead or lag as a whole was taken off, and its loudness set against its loud hits. */\n")
+        f.write("const uint8_t ACC_FILL_DRUM[] = {%s};\n" % ", ".join("DR_" + d.replace("BELL", "COWBELL") for d in ORDER))
+        f.write("/* a hit: its step, its drum (above), 128ths of a step after (before) the step, velocity */\nstatic const acc_feel_t FILL_HIT[] = {\n")
+        for name, _, _, _, hits in fills:
+            f.write("    /* %s */\n" % name)
+            for j in range(0, len(hits), 10):
+                f.write("    " + " ".join("{%d,%d,%d,%d}," % h for h in hits[j:j + 10]) + "\n")
+        f.write("};\n/* its hits, how many, steps a beat, beats, its style (ACC_FAM_*) */\nconst acc_played_t ACC_PLAYED[] = {\n")
+        for name, fam, spb, beats, hits in fills:
+            f.write("    {&FILL_HIT[%d], %d, %d, %d, %d},\n" % (at, len(hits), spb, beats, fam))
+            at += len(hits)
+        f.write("};\nconst unsigned ACC_NPLAYED = sizeof ACC_PLAYED / sizeof ACC_PLAYED[0];\n")
+    print(len(fills), "fills,", at, "hits; beats:", sorted(collections.Counter(f[3] for f in fills).items()))
 
 
 if __name__ == "__main__":
