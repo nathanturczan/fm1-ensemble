@@ -15,6 +15,46 @@ wait 60
 tap SEL
 wait 60
 expect page 16
+# a new scale, G diatonic, one note away from C: the final stays on D and the F (the chant's first note) is F sharp.
+# SEL: the chant goes with the root, its final A; SEL again: back
+expect chfollow 0
+expect chnote0 65
+expect chnote3 62
+midi BF 66 55
+midi BF 67 15
+midi BF 68 07
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 47
+wait 60
+expect chnote0 66
+expect chnote3 62
+tap SEL
+wait 60
+said NEW SCALE TRANSPOSES
+expect page 16
+expect chfollow 1
+expect chnote0 60
+expect chnote3 57
+shot chant_transpose.png
+tap SEL
+wait 60
+said NEW SCALE FINAL STAYS
+expect chnote3 62
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 20
+wait 60
+expect chnote0 65
 # choosing a chant has PLAY run it; it starts on the bar line, as sung in C diatonic: F E F D E C D D (Dies irae)
 turn SELECT 1
 turn SELECT -1
@@ -41,7 +81,8 @@ expect chstruck 6
 # K1: the final on the next tone of the scale, E: the same shape from there, at the next note
 turn K1 1
 wait 250
-said FINAL ON 3 OF 7
+said FINAL 3 OF 7
+expect chmodeno 1
 expect chsounds 64
 # the gate: with the shortest a note is over before its step is
 spin K4 -4

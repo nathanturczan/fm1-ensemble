@@ -18,7 +18,19 @@ CLASSES = [([0, 2, 4, 5, 7, 9, 11], 12), ([0, 2, 4, 6, 7, 9, 10], 12), ([0, 2, 3
 PLACE = {7: [0, 1, 2, 3, 4, 5, 6], 8: [0, 1, 2, 3, 5, 6, 7], 6: [0, 1, 2, 3, 3, 4, 5]}
 
 
-def note(scale, root, own, start, deg):
+def note(scale, root, own, start, deg, follow=0):
+    """the final by its sung note, the melody up and down the scale from it"""
+    if follow:
+        return transposed(scale, root, own, start, deg)
+    pcs, sung, n = {(root + x) % 12 for x in scale}, {1: 62, 2: 64, 3: 65, 4: 67}[own], len(scale)
+    ladder = [x for x in range(-24, 160) if x % 12 in pcs]
+    at = ladder.index(min(ladder, key=lambda x: (abs(x - sung), x))) + start
+    while start and ladder[at] > 68:
+        at -= n
+    return ladder[at + deg // 7 * n + PLACE[n][deg % 7]]
+
+
+def transposed(scale, root, own, start, deg):
     """the scale as an endless ladder of tones from its root; the final's rung, then the melody's"""
     n = len(scale)
     rung = lambda white: white // 7 * n + PLACE[n][white % 7] + start
@@ -28,12 +40,15 @@ def note(scale, root, own, start, deg):
     return pitch(rung(own + deg)) + lift
 
 
-chants = [(m[1], int(m[2]), m[3]) for m in re.finditer(r'\{"([^"]+)", (\d), "([^"]+)",\s+"[^"]+"\}', (ROOT.parent / "app/chants.inc").read_text())]
+chants = [(m[1], int(m[2]), m[3]) for m in re.finditer(r'\{"([^"]+)", (\d), [1-8], "([^"]+)",\s+"[^"]+"\}', (ROOT.parent / "app/chants.inc").read_text())]
 fails = 0
 if len(chants) != 32 or any(not re.fullmatch(r"[a-z][a-z.\-]*", t) or len(t) % 8 or len(t) > 250 or len(n) > 16 for n, _, t in chants):
     fails += 1
     print("FAIL chants.inc: a chant is not as it should be")
-sung = re.findall(r'\{"[^"]+", \d, "([^"]+)",\s+"([^"]+)"\}', (ROOT.parent / "app/chants.inc").read_text())
+sung = re.findall(r'\{"[^"]+", \d, [1-8], "([^"]+)",\s+"([^"]+)"\}', (ROOT.parent / "app/chants.inc").read_text())
+if any((int(m) - 1) // 2 + 1 != int(o) for o, m in re.findall(r'", (\d), ([1-8]), "', (ROOT.parent / "app/chants.inc").read_text())):
+    fails += 1                           # modes 1 and 2 on D, 3 and 4 on E, 5 and 6 on F, 7 and 8 on G
+    print("FAIL chants.inc: a mode that is not its final's")
 for (name, _, _), (tune, r) in zip(chants, sung):    # as sung: a character a note, and long where the grid is long
     k = [ord(c) - 48 for c in r]
     long = [m[0].endswith("-") for m in re.finditer(r"[a-z]-*", tune)]
@@ -43,13 +58,20 @@ for (name, _, _), (tune, r) in zip(chants, sung):    # as sung: a character a no
 for scale, count in CLASSES:             # the contour, over every chant and start
     for name, own, tune in chants:
         for start in range(len(scale)):
+          for follow in (0, 1):
             d = [ord(c) - 104 for c in tune if c.isalpha()]
-            v = [note(scale, 0, own, start, x) for x in d]
+            v = [note(scale, 0, own, start, x, follow) for x in d]
             for i in range(1, len(d)):
                 a, b = d[i] - d[i - 1], v[i] - v[i - 1]
                 if a * b < 0 or (a == 0) != (b == 0) and (a == 0 or len(scale) > 6):
                     fails += 1
                     print("FAIL %s: the contour at %d" % (name, i))
+every = [(s, r, frozenset((r + x) % 12 for x in s)) for s, c in CLASSES for r in range(c)]
+far = [abs(note(s, r, own, 0, g) - note(z, q, own, 0, g)) for s, r, a in every for z, q, b in every
+       if a != b and len(a - b) < 2 and len(b - a) < 2 for own in (1, 2, 3, 4) for g in range(-3, 8)]
+if max(far) > 3 or sum(x > 1 for x in far) > len(far) * 0.06:    # a scale one note away does not make the melody leap
+    fails += 1
+    print("FAIL a neighbouring scale moves a note by %d" % max(far))
 lines, at, start, checks, k = ["wait 700", "tap HOME", "wait 60", "turn SELECT 8", "turn SELECT 8", "wait 60", "tap SEL",
                                "wait 60", "expect page 16"], 0, 0, 0, 0
 for scale, count in CLASSES:
@@ -66,9 +88,12 @@ for scale, count in CLASSES:
             lines += ["turn SELECT %d" % (pick - at), "wait 20"]
             at = pick
             name, own, tune = chants[at]
-            for deg in sorted(set(tune) - set(".-")):
-                lines.append("expect chnote%d %d" % (tune.index(deg), note(scale, root, own, start, ord(deg) - 104)))
-                checks += 1
+            for follow in (0, 1):
+                lines.append("expect chfollow %d" % follow)
+                for deg in sorted(set(tune) - set(".-")):
+                    lines.append("expect chnote%d %d" % (tune.index(deg), note(scale, root, own, start, ord(deg) - 104, follow)))
+                    checks += 1
+                lines += ["tap SEL", "wait 20"]
 out = pathlib.Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 (out / "chants57.txt").write_text("\n".join(lines) + "\n")

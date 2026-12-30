@@ -468,6 +468,7 @@ typedef struct {
         uint8_t rate;                    /* a step's length: 0 an eighth, else ARP_RATE_NAME[] + 1 (K2) */
         int8_t oct;                      /* octaves from the middle, -2..2 (K3) */
         uint8_t gate;                    /* a note's last step, %: 0 for 90, else 20..100 (K4) */
+        uint8_t follow;                  /* 0 the final stays by its sung note, 1 it goes with the scale's root (SEL) */
     } ch;
     uint8_t quant;                       /* QUANTIZE (issue #62): 0 the drummers' beats and the chants as they were
                                           * played and as they are sung; 1 every note on the grid's steps */
@@ -2268,9 +2269,9 @@ static void sq_tick(uint32_t t, uint32_t tick_fr)   /* a tick of the clock the a
  * contour is the chant's. Seven degrees go one for one on a scale of seven notes. On eight (octatonic) they keep
  * their order and one scale tone is left out; on six (hexatonic, whole tone) two neighbours share a tone. The final is
  * the scale tone it has in a diatonic scale (D for a chant of the first mode in C diatonic: as it is sung) and as many
- * scale tones over that as K1 says, near middle C. A note sounding when the harmony changes moves with it as a held
+ * scale tones over that as K1 says (ch_note has where it goes in another scale). A note sounding when the harmony changes moves with it as a held
  * key does; the next is of the new scale anyway. */
-static const struct { const char *name; uint8_t own; const char *tune, *sung; } CHANT[] = {
+static const struct { const char *name; uint8_t own, mode; const char *tune, *sung; } CHANT[] = {
 #include "chants.inc"
 };
 #define CHANT_N (sizeof CHANT / sizeof CHANT[0])
@@ -2309,16 +2310,45 @@ static int32_t ch_tone(int32_t white, int32_t n)   /* a degree of seven, from th
     return (white - d) / 7 * n + (d * n * 2 + 7) / 14;
 }
 
+static int32_t ch_walk(uint32_t m, int32_t v, int32_t k)   /* k tones of the scale up (down) from v, one of them */
+{
+    const int32_t by = k < 0 ? -1 : 1;
+    for (; k; k -= by)
+        do
+            v += by;
+        while (v >= 0 && v < 128 && !(m >> (uint32_t)(v % 12) & 1u));
+    return v;
+}
+
+/* The final stays where it is sung, D 4, E 4, F 4, or G 4, or on the scale's nearest note to that (the lower of two),
+ * and the melody goes up and down the scale from there: a new scale changes the notes it must and the melody does not
+ * leap. With TRANSPOSE (SEL) the final keeps its place counted from the scale's root instead, and the chant moves with
+ * the root. K1 puts it on another tone of the scale either way. */
 static int32_t ch_note(int32_t deg)      /* a degree from the final: its note now, or -1 */
 {
+    static const uint8_t HOME[5] = {60, 62, 64, 65, 67};
     uint32_t n;
     const uint32_t m = ch_scale(&n), root = hs_sroot % 12u;
     const int32_t own = CHANT[set.ch.tune % CHANT_N].own, up = (int32_t)(set.ch.start % n);
-    int32_t fin = degree_note(ch_tone(own, (int32_t)n) + up, m, root, 1), sh = 12 * set.ch.oct, v;
-    while (fin + sh - 12 * set.ch.oct > 67)      /* the final from G sharp 3 to G 4 */
-        sh -= 12;
-    v = degree_note(ch_tone(own + deg, (int32_t)n) + up, m, root, 1);
-    v = v < 0 ? -1 : v + sh;
+    int32_t fin, v, d = 0;
+    if (set.ch.follow) {
+        int32_t sh = 0;
+        fin = degree_note(ch_tone(own, (int32_t)n) + up, m, root, 1);
+        while (fin + sh > 67)            /* the final from G sharp 3 to G 4 */
+            sh -= 12;
+        v = degree_note(ch_tone(own + deg, (int32_t)n) + up, m, root, 1);
+        v = v < 0 ? -1 : v + sh + 12 * set.ch.oct;
+        return v < 0 || v > 127 ? -1 : v;
+    }
+    fin = HOME[own % 5];
+    while (d < 6 && !(m >> (uint32_t)((fin - d) % 12) & 1u) && !(m >> (uint32_t)((fin + d) % 12) & 1u))
+        d++;
+    fin += m >> (uint32_t)((fin - d) % 12) & 1u ? -d : d;
+    if (up)
+        fin = ch_walk(m, fin, up);
+    while (up && fin > 68)
+        fin -= 12;
+    v = ch_walk(m, fin, ch_tone(deg, (int32_t)n)) + 12 * set.ch.oct;
     return v < 0 || v > 127 ? -1 : v;
 }
 
@@ -4256,7 +4286,7 @@ void app_init(void)
     if (!sq_valid())
         sq_defaults();
     if (set.ch.mode >= SQ_NMODE || set.ch.tune >= CHANT_N || set.ch.start > 11u || set.ch.rate > 4u || set.ch.oct < -2
-        || set.ch.oct > 2 || set.ch.gate > 100u || (set.ch.gate && set.ch.gate < 20u))
+        || set.ch.oct > 2 || set.ch.gate > 100u || (set.ch.gate && set.ch.gate < 20u) || set.ch.follow > 1u)
         memset(&set.ch, 0, sizeof set.ch);
     if (set.quant > 1u)
         set.quant = 0;
@@ -5112,7 +5142,7 @@ static void lights(uint32_t btn, uint32_t keys)
         | (ui.page == PG_STYLES || ui.page == PG_SEQ || ui.page == PG_DPAT ? 1u << B_SEQ : 0u) | (acc_want ? 1u << B_PLAY : 0u)
         | (ui.sq_rec || ui.arp_rec ? 1u << B_REC : 0u)
         | (ui.page == PG_MENU || ui.page == PG_SCOPE ? 1u << B_HOME : 0u) | (ui.page == PG_MENU ? 1u << B_SEL : 0u) | (ui.page == PG_SETUP ? 1u << B_GLO : 0u)
-        | (ui.page == PG_FILTER ? 1u << B_FX : 0u) | (ui.page == PG_DESIGN ? 1u << B_SEL : 0u)
+        | (ui.page == PG_FILTER ? 1u << B_FX : 0u) | (ui.page == PG_DESIGN || ui.page == PG_CHANT ? 1u << B_SEL : 0u)
         | (ui.reset_arm ? 1u << B_SEL : 0u);
     uint32_t stack = set.fix >= FIX_STACK;   /* (STACK, STACK WHITE, DEGREES, THIRDS) */
     uint32_t root = set.source == SRC_CHORD && hs_chord ? hs_croot : hs_sroot;
@@ -5727,10 +5757,12 @@ static void ch_start_text(char *t)       /* the final's note by its place in the
 {
     char d[4];
     uint32_t n;
-    int32_t at;
-    (void)ch_scale(&n);
-    at = (ch_tone(CHANT[set.ch.tune % CHANT_N].own, (int32_t)n) + (int32_t)(set.ch.start % n)) % (int32_t)n;
-    int_text(at + 1, t);
+    const uint32_t m = ch_scale(&n), fin = (uint32_t)(ch_note(0) + 12) % 12u;
+    uint32_t pc = hs_sroot % 12u;
+    int32_t at = 1;
+    for (; pc != fin; pc = (pc + 1u) % 12u)
+        at += m >> pc & 1u;
+    int_text(at, t);
     text_cat(t, " OF ");
     int_text((int32_t)n, d);
     text_cat(t, d);
@@ -6080,6 +6112,10 @@ static void input(void)
             ui.sq_rec_t = plat_ms();
         } else if (k == B_SEL && ui.page == PG_SEQ && ui.sq_rec) {   /* SEL while steps are entered: a rest */
             sq_enter(0);
+        } else if (k == B_SEL && ui.page == PG_CHANT) {   /* SEL on MELODY MAKER: what a new scale does to the final */
+            set.ch.follow = !set.ch.follow;
+            changed();
+            app_say("NEW SCALE", set.ch.follow ? "TRANSPOSES" : "FINAL STAYS");
         } else if (k == B_SEL && ui.page == PG_DPAT) {   /* SEL on a pattern's page: the row under the cursor is cleared */
             const uint32_t pt = set.dp.pat % DP_NPAT, row = ui.dprow % DP_ROWS;
             if (row == DP_CHAIN) {
@@ -6629,7 +6665,7 @@ static void input(void)
             } else if (k == EN_K1) {
                 set.ch.start = (uint8_t)((set.ch.start % n + (e > 0 ? 1u : n - 1u)) % n);
                 ch_start_text(t);
-                app_say("FINAL ON", t);
+                app_say("FINAL", t);
             } else if (k == EN_K2) {
                 set.ch.rate = (uint8_t)(clamp((int32_t)ch_rate() + one, 0, 3) + 1);
                 app_say("NOTE LENGTH", ARP_RATE_NAME[ch_rate()]);
@@ -7492,14 +7528,16 @@ static void draw(void)
             len++;
         cv_rect(4, 1, 232, 20, C_WHITE);
         cv_text(10, 3, &FONT_B, CHANT[set.ch.tune % CHANT_N].name, C_BLACK);
-        t[0] = 0;
-        text_cat(t, "SELECT ");
-        int_text((int32_t)set.ch.tune + 1, num);
+        t[0] = 0;                        /* its mode is the chant's own, whatever the scale and wherever K1 has the final */
+        text_cat(t, "MODE ");
+        int_text(CHANT[set.ch.tune % CHANT_N].mode, num);
         text_cat(t, num);
+        cv_text(152, 6, &FONT_XS, t, C_BLACK);
+        int_text((int32_t)set.ch.tune + 1, t);
         text_cat(t, "/");
         int_text((int32_t)CHANT_N, num);
         text_cat(t, num);
-        cv_text(152, 6, &FONT_XS, t, C_BLACK);
+        cv_text(202, 6, &FONT_XS, t, C_BLACK);
         y0 = 54;
         cv_rect(6, y0 + 1, 228, 1, C_DIM);
         for (i = 0; i < len; i = j) {
@@ -7513,12 +7551,11 @@ static void draw(void)
                     at >= (uint32_t)i && at < (uint32_t)j ? C_WHITE : LOGO_CYAN);
         }
         cv_text(10, 70, &FONT_XS, "K1", C_DIM);
-        cv_text(30, 70, &FONT_XS, "FINAL ON", C_GRAY);
+        cv_text(30, 70, &FONT_XS, "FINAL", C_GRAY);
         ch_start_text(num);
         cv_text(134, 70, &FONT_XS, num, C_WHITE);
         if (fin >= 0)
             note_draw(82, 68, 0, (uint32_t)fin % 12u, C_WHITE);
-        cv_text(180, 70, &FONT_XS, set.ch.start ? "MOVED" : "ITS OWN", C_GRAY);
         cv_text(10, 84, &FONT_XS, "K2", C_DIM);
         cv_text(30, 84, &FONT_XS, "NOTE", C_GRAY);
         cv_text(82, 84, &FONT_XS, ARP_RATE_NAME[ch_rate()], C_WHITE);
@@ -7530,6 +7567,8 @@ static void draw(void)
         cv_text(30, 98, &FONT_XS, "GATE", C_GRAY);
         int_text((int32_t)ch_gate(), num);
         cv_text(82, 98, &FONT_XS, num, C_WHITE);
+        cv_text(134, 98, &FONT_XS, "SEL", C_DIM);
+        cv_text(158, 98, &FONT_XS, set.ch.follow ? "TRANSPOSE" : "FINAL STAYS", C_WHITE);
         cv_text(10, 114, &FONT_XS, "ALGO", C_DIM);
         cv_text(44, 114, &FONT_XS, "PLAY RUNS THE CHANT", C_GRAY);
         cv_text(160, 114, &FONT_XS, SQ_MODE_NAME[set.ch.mode % SQ_NMODE], C_WHITE);
@@ -7819,7 +7858,8 @@ static void draw(void)
     cv_blit(0, 36);
     /* Tonalign's keyboard (its MappingVisualizer): one octave, C to B. A key of the scale or chord is in the
      * scale's colour, any other is white, and each key is labelled with the note it sounds. A grey arrow above marks
-     * a key being played, a coloured arrow below the key that sounds for it; an x above, a note that is silent. */
+     * a key being played, a coloured arrow below the key that sounds for it; an x above, a note that is silent; a white dot below, a
+     * chant's final. */
     cv_begin(240, 72, C_BLACK);
     {
         static const uint8_t WPC[7] = {0, 2, 4, 5, 7, 9, 11}, BPC[5] = {1, 3, 6, 8, 10}, BAT[5] = {1, 2, 4, 5, 6};
@@ -7875,6 +7915,8 @@ static void draw(void)
             in_dots |= 1u << ((uint32_t)o % 12u);
             out_dots |= 1u << ((uint32_t)m % 12u);
         }
+        if (ui.page == PG_CHANT && ch_note(0) >= 0)   /* MELODY MAKER: a white dot under the final */
+            cv_rect(cx[(uint32_t)ch_note(0) % 12u] - 2, 47, 5, 5, C_WHITE);
         for (pc = 0; pc < 12u; pc++) {
             if (x_dots >> pc & 1u)
                 cv_text(cx[pc] - 3, -4, &FONT_XS, "x", C_GRAY);
@@ -8012,7 +8054,10 @@ void app_frame(void)
             else if (ui.page == PG_CHANT) {
                 char v[12];
                 text_cat(s, CHANT[set.ch.tune % CHANT_N].name);
-                text_cat(s, " FINAL ON ");
+                text_cat(s, " MODE ");
+                int_text(CHANT[set.ch.tune % CHANT_N].mode, v);
+                text_cat(s, v);
+                text_cat(s, " FINAL ");
                 ch_start_text(v);
                 text_cat(s, v);
             }
@@ -8480,6 +8525,10 @@ int app_expect(const char *what, int *got)
         *got = (int)late_struck;
     else if (!strcmp(what, "latewait"))
         *got = (int)late_n;
+    else if (!strcmp(what, "chfollow"))
+        *got = set.ch.follow;
+    else if (!strcmp(what, "chmodeno"))
+        *got = CHANT[set.ch.tune].mode;
     else if (!strcmp(what, "chshakes"))
         *got = (int)ch_shakes;
     else if (!strcmp(what, "quant"))

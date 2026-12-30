@@ -143,7 +143,8 @@ def main(root):
     with open(here, "w", encoding="utf-8") as f:
         f.write("/* Made by tools/chants.py from GregoBaseCorpus v0.4 (https://github.com/bacor/gregobasecorpus), CC0-1.0:\n"
                 " * do not edit by hand. A letter a step: h is the final, g and i the degrees under and over it; '-' the note\n"
-                " * held a step more, '.' a rest. The number is the final's place in a diatonic scale (C 0, D 1 .. G 4). Under it a\n"
+                " * held a step more, '.' a rest. The numbers are the final's place in a diatonic scale (C 0, D 1 .. G 4) and\n"
+                " * the chant's mode, 1 to 8, as its edition has it. Under the melody a\n"
                 " * character a note, as it is sung: '0' + 15 if it trembles + 3 * length + loudness (2, 3, 4, 6, 8 quarters of a step). */\n")
         for cid, name in WANT:
             row = rows[str(cid)]
@@ -163,7 +164,7 @@ def main(root):
             t = t.rstrip(".") + "."
             t += "." * (-len(t) % 8)
             print("%-16s mode %s %3d notes %3d steps, %3d to %2d, ends %+d" % (name, row["mode"], len(degs), len(t), min(degs), max(degs), last - fin))
-            f.write('{"%s", %d, "%s",\n "%s"},   /* GregoBase %d: %s */\n' % (name, own, t, r, cid, row["incipit"]))
+            f.write('{"%s", %d, %s, "%s",\n "%s"},   /* GregoBase %d: %s */\n' % (name, own, row["mode"], t, r, cid, row["incipit"]))
 
 
 if __name__ == "__main__":
