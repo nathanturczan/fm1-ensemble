@@ -20,18 +20,18 @@
   <h2 class="plain">Contents</h2>
   <ol>
     <li><a href="#what">What it is</a><span class="pg" data-for="what"></span></li>
-    <li><a href="#panel">The panel</a><span class="pg" data-for="panel"></span></li>
+    <li><a href="#panel">Panel</a><span class="pg" data-for="panel"></span></li>
     <li><a href="#install">Installing it</a><span class="pg" data-for="install"></span></li>
     <li><a href="#follow">Following an ensemble</a><span class="pg" data-for="follow"></span></li>
-    <li><a href="#harmony">The harmony view</a><span class="pg" data-for="harmony"></span></li>
+    <li><a href="#harmony">Harmony view</a><span class="pg" data-for="harmony"></span></li>
     <li><a href="#sounds">Sounds</a><span class="pg" data-for="sounds"></span></li>
     <li><a href="#design">Sound design</a><span class="pg" data-for="design"></span></li>
-    <li><a href="#arp">The arpeggiator</a><span class="pg" data-for="arp"></span></li>
-    <li><a href="#accomp">The accompaniment</a><span class="pg" data-for="accomp"></span></li>
+    <li><a href="#arp">Arpeggiator</a><span class="pg" data-for="arp"></span></li>
+    <li><a href="#accomp">Accompaniment</a><span class="pg" data-for="accomp"></span></li>
     <li><a href="#poly">Polyrhythm and bar length</a><span class="pg" data-for="poly"></span></li>
-    <li><a href="#drums">The drums</a><span class="pg" data-for="drums"></span></li>
+    <li><a href="#drums">Drums</a><span class="pg" data-for="drums"></span></li>
     <li><a href="#settings">Settings</a><span class="pg" data-for="settings"></span></li>
-    <li><a href="#home">The home screen</a><span class="pg" data-for="home"></span></li>
+    <li><a href="#home">Home screen</a><span class="pg" data-for="home"></span></li>
     <li><a href="#quick">Quick reference</a><span class="pg" data-for="quick"></span></li>
     <li><a href="#notyet">Not there yet</a><span class="pg" data-for="notyet"></span></li>
     <li><a href="#trouble">When something is wrong</a><span class="pg" data-for="trouble"></span></li>
@@ -54,20 +54,20 @@ works every note out from the harmony of the moment and so follows the ensemble 
 everything in this manual works the same way.</p>
 <p class="note">This manual describes release v0.6.0 of the firmware.</p>
 </div>
-<figure><img src="../img/title.png" alt="The title screen"><figcaption>The title at switch-on. It stays for under
+<figure><img src="../img/title.png" alt="Title screen"><figcaption>The title at switch-on. It stays for under
 two seconds, and anything you touch ends it.</figcaption></figure>
 </div>
 </section>
 
 <!-- ------------------------------------------------------------------ -->
 <section class="chapter" id="panel">
-<h2><span class="n">2</span>The panel</h2>
-<p>The firmware follows the words printed on the FM-1 wherever it can. The panel prints PRESETS, ALGORITHM, and
+<h2><span class="n">2</span>Panel</h2>
+<p>The firmware follows the words printed on the FM-1 wherever it can. Panel prints PRESETS, ALGORITHM, and
 KNOB1 to KNOB4; this manual and the screen shorten them to <b class="k">PRESET</b>, <b class="k">ALGO</b>, and
 <b class="k">K1</b> to <b class="k">K4</b>. The four coloured labels on a page always belong to K1, K2, K3, and K4,
 left to right.</p>
 <figure class="wide"><img src="../img/panel.svg" alt="A diagram of the FM-1's panel and what each control does"></figure>
-<p>The white keys are printed 01 to 16 for the sequencer's steps: on the sequencer's page their lights show the
+<p>The white keys are printed 01 to 16 for sequencer steps: on sequencer page their lights show the
 pattern. The eleventh black key has no label and no special job.</p>
 </section>
 
@@ -89,7 +89,7 @@ python3 -m pip install -r requirements.txt</pre></li>
 <span class="url">Releases</span> page.</li>
 <li>Plug the FM-1 into the computer, switch it on, and install:
 <pre>python3 base/tools/fm1_install.py ensemble.fwsc</pre>
-The installer asks before it writes. It takes about a minute, and the FM-1 restarts into the title screen.</li>
+The installer asks before it writes. It takes about a minute, and the FM-1 restarts and shows its title.</li>
 </ol>
 <h3>Putting M-VAVE's firmware back</h3>
 <p>M-VAVE publishes its firmware as a file named <code>FM-1.fwsc</code> on its download page, and the same installer
@@ -108,7 +108,7 @@ install is ever interrupted and the FM-1 does not start, the recovery tools list
 sets the tempo. The FM-1 has no internet connection of its own, so the harmony has to be carried to it, and there
 are three ways: the bridge on a computer, which is the one that follows an ensemble; the Dashboard's iPhone app,
 straight over Bluetooth; and anything else that sends the message as MIDI.</p>
-<h3>The bridge, on a computer</h3>
+<h3>Bridge, on a computer</h3>
 <p>The short way is the bridge page, <span class="url">https://www.nathanturczan.com/fm1-ensemble/bridge/</span>, opened in Chrome or Edge on the computer the FM-1 is connected to, by USB or by Bluetooth. Type the ensemble's name (it opens on LA Laptop Orchestra) and press Follow: the page shows the scale, chord, and tempo it is sending and which FM-1s it found. SEL on the FM-1 lists the ensembles and SEL again follows the one chosen, as with the bridge run from a terminal. Keep the page open and in view: a browser slows a hidden page, and an FM-1 that hears nothing for 15 seconds says LOST. The page can count the bar for every FM-1 on that computer; a DAW's beat and the Dashboard plugin on the same computer are followed only by the terminal bridge.</p>
 <p>The bridge is a small program that reads the ensemble and passes its scale, chord, tempo, and name on to the
 FM-1. Make an ensemble in the Dashboard, or use one that exists, and start the bridge with its name:</p>
@@ -119,7 +119,7 @@ second, so the FM-1 follows about a second behind the host.</p>
 <p>Whatever hosts the ensemble leads the FM-1 this way, the Dashboard's plugin in a DAW included: with the plugin
 hosting an ensemble inside Ableton Live and the bridge following it, pressing play in Live moves the FM-1 through
 the piece's scales and chords, quarter tones and all.</p>
-<h3>The beat, from a DAW</h3>
+<h3>Beat, from a DAW</h3>
 <pre>python3 tools/room_bridge.py --clock "IAC Driver Bus 1"</pre>
 <p>The ensemble carries a tempo and no beat, so by itself the FM-1's bar starts wherever its own PLAY was pressed.
 With <code>--clock</code> the bridge also listens to a DAW's MIDI clock and tells the FM-1 where the beat and the
@@ -131,12 +131,11 @@ of beats, and PLAY pressed on the FM-1 starts on the host's next bar line.</p>
 <p>With no DAW, <code>--own-beat</code> has the bridge count the bar itself at the ensemble's tempo, so that all the
 FM-1s on that bridge share one downbeat.</p>
 <p>The bridge also passes on the harmony the host is about to move to, when the ensemble says so: the scale or
-chord under the Dashboard's pointer before it is clicked, or the next change of a prewritten piece. The
-accompaniment's bass aims its approach notes there.</p>
+chord under the Dashboard's pointer before it is clicked, or the next change of a prewritten piece. Accompaniment's bass aims its approach notes there.</p>
 <h3>Without the cable</h3>
 <pre>python3 tools/room_bridge.py --ble</pre>
 <p>With <code>--ble</code> the bridge also finds every FM-1 in Bluetooth range and feeds it in the same way. The
-FM-1's Bluetooth must be on (the settings page, or <b class="k">HOME</b> held for a second) and not connected to another computer or phone. The FM-1 does not appear in the computer's list of Bluetooth
+FM-1's Bluetooth must be on (settings page, or <b class="k">HOME</b> held for a second) and not connected to another computer or phone. The FM-1 does not appear in the computer's list of Bluetooth
 devices, and it does not need to: the bridge connects to it directly.</p>
 <h3>Choosing an ensemble from the FM-1</h3>
 <p><b class="k">SEL</b> lists the ensembles that anyone may join, the ones Ensemble Jammer's lobby lists. The page
@@ -159,7 +158,7 @@ the Dashboard's branch <code>fm1-bluetooth</code> and is not in the App Store's 
 phone and a bridge sending together overwrite each other every few seconds, so stop one before starting the other:
 quit the bridge, or turn the app's FM-1 control off. Anything else that sends the message as MIDI on channel 16 can
 lead in the same way (the project's <code>docs/PROTOCOL.md</code>). When two senders must both stay on, LISTEN TO
-on the settings page makes the FM-1 follow one input alone: USB, Bluetooth, or the MIDI jack.</p>
+on settings page makes the FM-1 follow one input alone: USB, Bluetooth, or the MIDI jack.</p>
 <h3>What the corner of the screen says</h3>
 
 <table class="def">
@@ -176,7 +175,7 @@ battery bars at the bottom right turns pink. Everything goes on playing.</td></t
 
 <!-- ------------------------------------------------------------------ -->
 <section class="chapter" id="harmony">
-<h2><span class="n">5</span>The harmony view</h2>
+<h2><span class="n">5</span>Harmony view</h2>
 <div class="with-screen">
 <div>
 <p>This is the view the FM-1 starts in and the one you play from. <b class="k">HOME</b> returns to it from any
@@ -186,8 +185,7 @@ scale class, filled with the colour of its root, with the root and the class wri
 and whole tone scales are transposition-limited and have no single root, so the FM-1 shows them without a root
 letter. To the right is the chord: the name the host gives it, large, and under it each of its notes in its own colour,
 spelled the way the scale spells it. When the host sends no name the notes take the large place. Flats and sharps are
-drawn as the signs, <span class="acc">♭</span> and <span class="acc">♯</span>, in the chord's name and in an ensemble's name as well. Below are the
-tempo, the sound, and the octave.</p>
+drawn as the signs, <span class="acc">♭</span> and <span class="acc">♯</span>, in the chord's name and in an ensemble's name as well. Below are tempo, sound, and octave.</p>
 <p>Along the bottom is a keyboard of one octave, C to B. The keys that belong to the scale, or to the chord when you
 are playing from the chord, are in the scale's colour, and the rest are white. Every key is labelled with the note
 it will actually sound. When you hold a key, a grey arrow above marks the key you pressed and a coloured arrow below
@@ -220,7 +218,7 @@ the host's voicing as it is held when one is sent, else the chord closed up from
 it a note higher, so the keys are its inversions. With the source at SCALE, middle C sounds four thirds stacked on
 the scale's root, and every other key the same on its own degree: the scale's seventh chords. A key sounds six
 notes at most. Two or three keys held can ask for more notes than VOICES allows, and the oldest then give way.
-In VOICING and BLOCK the F under middle C (the lowest key, with the octave at 0) is kept for the bass: it plays
+In VOICING and BLOCK the F under middle C (the lowest key, with octave at 0) is kept for bass: it plays
 the chord's root alone in the octave from C2, for the left hand under the chord.
 <span class="cap">RHYTHMICON</span> makes the FM-1 a rhythm machine, after the instrument Leon Theremin built for
 Henry Cowell. A key you hold does not sound steadily: it pulses by itself, in time with the beat. Middle C sounds
@@ -229,17 +227,17 @@ middle C are slower, once every two bars, every three, and on. Every key goes by
 it, so two keys held are a cross-rhythm (three against two, five against four) and a handful are a polyrhythm. A
 key starts at its next pulse. The notes are the scale's degrees from its root at middle C, or with the source at
 CHORD the chord as the host voices it. The bar is PLAY's when it runs, and the same count at the tempo when it does
-not. A pulse lasts the arp's GATE of its own length (ARP held, K4). Twelve pulses sound at once at most.
+not. A pulse lasts the GATE of arp of its own length (ARP held, K4). Twelve pulses sound at once at most.
 RHYTHMICON has two options, each on a knob that has nothing else to do in this mode, shown on the screen's
 bottom line and said by a screen reader.
 <b class="k k1">K1</b> has a third source there, <b>HARMONICS</b>, after SCALE and CHORD: the notes the
 Rhythmicon had. Middle C is the root in the bass, and the keys above it are its harmonics, the second to the
 sixteenth, so a key's pitch and its speed are the same number. The harmonics are tuned as they are (the seventh,
-eleventh, and thirteenth are well off their keys), which bends those keys for the accompaniment too while it is
+eleventh, and thirteenth are well off their keys), which bends those keys for accompaniment too while it is
 chosen, in place of a host's bent keys. Over MIDI the notes go out as the keys nearest them.
 <b class="k k3">K3</b> chooses how the pulses are counted: <b>BAR</b>, as above, or <b>UNITS</b>, as Joseph
 Schillinger's generators count: a key sounds every so many units, middle C on every unit, the key above on every
-second, the next on every third. The unit is the note value of the arp's RATE (ARP held, K1), and the count runs
+second, the next on every third. The unit is the note value of arp RATE (ARP held, K1), and the count runs
 from the moment PLAY starts, so the keys go round against the bar and meet again after as many units as their
 numbers multiplied.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td><b>Interrupt.</b> With INT lit, a note you are holding moves when the harmony changes
@@ -254,10 +252,10 @@ down, which makes it more saturated. It starts at VIVID, and NORMAL is the Dashb
 greys stay as they are.</p>
 </div>
 <div class="stack">
-<figure><img src="../img/harmony.png" alt="The harmony view while following an ensemble"><figcaption>Following an ensemble in A<span class="acc">♭</span> diatonic. D<span class="acc">♭</span> is held, and sounds itself.</figcaption></figure>
+<figure><img src="../img/harmony.png" alt="Harmony view while following an ensemble"><figcaption>Following an ensemble in A<span class="acc">♭</span> diatonic. D<span class="acc">♭</span> is held, and sounds itself.</figcaption></figure>
 <figure><img src="../img/harmony_normal.png" alt="The same view with the note colours at NORMAL"><figcaption>The same
 with K4 at NORMAL: the first picture is VIVID.</figcaption></figure>
-<figure><img src="../img/harmony_solo.png" alt="The harmony view with no host"><figcaption>SOLO: no host yet, so C
+<figure><img src="../img/harmony_solo.png" alt="Harmony view with no host"><figcaption>SOLO: no host yet, so C
 diatonic.</figcaption></figure>
 <figure><img src="../img/harmony_name.png" alt="The chord G13♭9 over an octatonic scale"><figcaption>G13<span class="acc">♭</span>9 over an
 octatonic scale, which has no root letter.</figcaption></figure>
@@ -273,14 +271,13 @@ roots. A key you are holding is fully lit.</p>
 <div>
 <p>A host's scale can hold pitches between the keys: a quarter tone, or any other tuning. It still sits on twelve
 keys. Each such pitch takes a key the scale leaves free, and that key is bent to it, in every octave, for your keys,
-the arpeggiator, and the accompaniment alike. Nothing changes in how you play: the four modes work on the keys as
+arpeggiator, and accompaniment alike. Nothing changes in how you play: the four modes work on the keys as
 before, and a key that is bent simply sounds where the scale puts it. If the harmony changes while you hold a note
 and only the tuning of its key moves, the note slides to the new pitch.</p>
 <p>A key bent a quarter tone keeps the letter the scale spells it with and takes one of the four standard
 quarter-tone signs, which counts that letter's own flat or sharp and the bend together. The scale's badge shows the
 host's own name for the scale, drawn with the same signs. Chords arrive from the host in twelve-key terms, so each
-chord note that lies within a quarter tone of a bent scale pitch takes that pitch. While keys are bent the
-accompaniment's bass leaves out its chromatic approach notes. Notes passed on to MIDI out are plain note numbers and
+chord note that lies within a quarter tone of a bent scale pitch takes that pitch. While keys are bent, accompaniment's bass leaves out its chromatic approach notes. Notes passed on to MIDI out are plain note numbers and
 do not carry the tuning.</p>
 <p>The bridge carries bent keys, and so does the iPhone app on its branch. A piece with quarter-tone scales has been
 played into an FM-1 this way, from the Dashboard's plugin through the bridge, with the bent keys arriving state by
@@ -304,23 +301,23 @@ G a quarter tone flat.</figcaption></figure>
 <figure><img src="../img/harmony_bent_sharp.png" alt="D diatonic with its C sharp bent down and its F sharp bent up"><figcaption>Sharps bent:
 C a quarter tone sharp, F three quarters sharp.</figcaption></figure>
 </div>
-<h3>The octave, the transpose, and MIDI</h3>
+<h3>Octave, transpose, and MIDI</h3>
 <p><b class="k">OCT−</b> and <b class="k">OCT+</b> move the keys two octaves either way; each acts when you let it
 go. Hold either one and turn <b class="k">ALGO</b> to transpose, up to twelve semitones up or down; the screen shows
-the amount beside the octave. The transpose is added to what your part sounds after the keys have been mapped. In a
+the amount beside octave. Transpose is added to what your part sounds after the keys have been mapped. In a
 mode that follows the scale your notes are therefore the ensemble's notes moved by that interval, in parallel with
 it, as on a transposing instrument: seven semitones up plays everything a fifth above the harmony. The keyboard on
-the screen and the keys' lights go on showing the harmony's own notes. The arpeggiator and the notes passed on over
-MIDI are moved the same; the accompaniment is not. Press <b class="k">OCT−</b> and <b class="k">OCT+</b> together to
-put the octave and the transpose back to 0. Turned by itself, ALGO is still the sound's algorithm.</p>
+the screen and the keys' lights go on showing the harmony's own notes. Arpeggiator and the notes passed on over
+MIDI are moved the same; accompaniment is not. Press <b class="k">OCT−</b> and <b class="k">OCT+</b> together to
+put octave and transpose back to 0. Turned by itself, ALGO is still the sound's algorithm.</p>
 <p>Notes arriving over MIDI go
 through the same mapping as the keys, are sounded, and are passed on to USB and Bluetooth, so a larger keyboard
 plugged in plays in the ensemble's harmony too. Pitch bend from that keyboard bends your part, by the ranges BEND UP
-and BEND DOWN under ADVANCED in the settings (2 semitones each to begin with), and the bend is added to a key's own tuning when
+and BEND DOWN under ADVANCED in settings (2 semitones each to begin with), and the bend is added to a key's own tuning when
 the scale has quarter tones. Its wheel (control change 1) and channel pressure are a vibrato, its pedal (64) holds
 notes, and control changes 5 and 65 are the glide's time and switch. The bend, the wheel, the pressure, and the
 pedal are passed on with the notes, to the outputs they did not come in at. Notes are taken from any channel but 2 and 3,
-which play the accompaniment's bass and chords, 10, which plays the drums, and 16; MIDI CHANNEL under ADVANCED in the settings
+which play accompaniment's bass and chords, 10, which plays drums, and 16; MIDI CHANNEL under ADVANCED in settings
 names one channel instead, which is then also the channel your keys send on (channel 1 otherwise). The harmony
 itself is ordinary MIDI on channel 16, so anything that can send it can lead an FM-1; the message is written down
 in the project's <code>docs/PROTOCOL.md</code>.</p>
@@ -336,7 +333,7 @@ BASS, BELLS, MARIMBA, CLAVINET, DRAWBARS, STRINGS, GLASS PAD, SYNC LEAD, HARP, K
 and TUBULAR. They sit in the first sixteen of 128 places for sounds. PRESET goes through the places that hold
 something, and after them the first empty place, which plays the DX7's INIT VOICE, a plain starting point for
 building a sound.</p>
-<p>To see them as a list, open SOUNDS from the home screen. <b class="k">SELECT</b> or <b class="k">PRESET</b> moves
+<p>To see them as a list, open SOUNDS from home screen. <b class="k">SELECT</b> or <b class="k">PRESET</b> moves
 through it, and each sound is loaded as it is reached, so you can hold a key and audition as you go.</p>
 <p><b class="k">ALGO</b> changes the loaded sound's FM algorithm, 1 to 32.</p>
 <h3>Keeping a sound: SAVE held</h3>
@@ -344,8 +341,8 @@ through it, and each sound is loaded as it is reached, so you can hold a key and
 and it is kept there: the whole voice as edited, with its envelope, LFO, and tone shaping, its filter, and its
 effects. To keep it somewhere else, turn <b class="k">PRESET</b> while SAVE is held, to any of the 128 places, and
 let go. <b class="k">HOME</b> while SAVE is held keeps nothing. A kept sound is marked "kept" in the list, and
-choosing it with PRESET brings back its effects as well. A short press of SAVE keeps the settings, as before.</p>
-<p><b>FACTORY SOUNDS</b>, under ADVANCED in the settings, puts places back as they were made: <b class="k k1">K1</b> to THIS
+choosing it with PRESET brings back its effects as well. A short press of SAVE keeps settings, as before.</p>
+<p><b>FACTORY SOUNDS</b>, under ADVANCED in settings, puts places back as they were made: <b class="k k1">K1</b> to THIS
 SOUND or ALL SOUNDS, then <b class="k">SEL</b>. A built-in sound returns to its place, and any other place is empty
 again.</p>
 <h3>Your own DX7 sounds</h3>
@@ -359,7 +356,7 @@ kind, or with a wrong checksum is refused, the screen says why, and nothing is c
 with the firmware.</p>
 </div>
 <div class="stack">
-<figure><img src="../img/sounds.png" alt="The list of sounds"><figcaption>SOUNDS, from the home
+<figure><img src="../img/sounds.png" alt="The list of sounds"><figcaption>SOUNDS, from home
 screen.</figcaption></figure>
 <figure><img src="../img/bank.png" alt="The screen asking which bank takes the 32 voices received"><figcaption>A bank
 has arrived: a knob to choose, SEL to keep.</figcaption></figure>
@@ -370,7 +367,7 @@ has arrived: a knob to choose, SEL to keep.</figcaption></figure>
 <!-- ------------------------------------------------------------------ -->
 <section class="chapter" id="design">
 <h2><span class="n">7</span>Sound design</h2>
-<p>Four pages shape the loaded sound. Each has its own button, and SOUND DESIGN on the home screen lists all four.
+<p>Four pages shape the loaded sound. Each has its own button, and SOUND DESIGN on home screen lists all four.
 On every one of them <b class="k">K1</b> to <b class="k">K4</b> are the four values shown, and the button again, or
 <b class="k">HOME</b>, goes back.</p>
 <p class="note">A shaped sound lasts until the next sound is chosen with PRESET. To keep it, hold
@@ -378,13 +375,13 @@ On every one of them <b class="k">K1</b> to <b class="k">K4</b> are the four val
 
 <div class="with-screen">
 <div>
-<h3>ENV: the envelope</h3>
+<h3>ENV: envelope</h3>
 <p>The loudness of a note over time, drawn as its shape: <b class="k k1">K1</b> attack, <b class="k k2">K2</b>
 decay, <b class="k k3">K3</b> sustain, and <b class="k k4">K4</b> release, each segment in its knob's colour. The
 values are offsets on the loaded sound. At 0 a segment is as the sound was made, which the thin line under the shape
 keeps showing, so you can always see how far you have moved it.</p>
 </div>
-<figure><img src="../img/envelope.png" alt="The envelope page"><figcaption>ENV, with a slower attack and a longer
+<figure><img src="../img/envelope.png" alt="Envelope page"><figcaption>ENV, with a slower attack and a longer
 release.</figcaption></figure>
 </div>
 
@@ -399,8 +396,8 @@ starts it again, and <b class="k k3">K3</b> how far it reaches the pitch, 0 to 7
 <p>That vibrato belongs to the sound and is always there. For one you play, hold <b class="k">LFO</b> on any page:
 the notes sounding begin to waver a moment after the button goes down and stop when you let it go. While it is held,
 <b class="k k3">K3</b> is how deep it goes (up to half a semitone either way) and <b class="k k1">K1</b> is its
-speed, 3 to 9 times a second; both are kept with the settings. A short tap of LFO still opens this page. With
-PRESSURE set to VIBRATO under ADVANCED in the settings, leaning on a held key does the same, deeper the harder you lean; this
+speed, 3 to 9 times a second; both are kept with settings. A short tap of LFO still opens this page. With
+PRESSURE set to VIBRATO under ADVANCED in settings, leaning on a held key does the same, deeper the harder you lean; this
 works on the twenty keys from F3 to C5, which are the ones that sense pressure. Only your own part wavers.
 PRESSURE at BRIGHTNESS makes a lean brighten the sound in place of the waver (it raises the FM modulators' level,
 on top of the sound's own BRIGHTNESS), and BOTH does the two together. Brightness added this way makes
@@ -408,31 +405,31 @@ every sounding note cost more to compute, so with many notes held the FM-1 may d
 until you choose otherwise. Channel pressure arriving at MIDI in does
 whatever PRESSURE is set to; with PRESSURE at OFF it is the vibrato.</p>
 </div>
-<figure><img src="../img/lfo.png" alt="The LFO page"><figcaption>LFO.</figcaption></figure>
+<figure><img src="../img/lfo.png" alt="LFO page"><figcaption>LFO.</figcaption></figure>
 </div>
 
 <div class="with-screen">
 <div>
-<h3>FX: the filter and the effects</h3>
+<h3>FX: filter and effects</h3>
 <p>An FM voice has no filter of its own, so the firmware adds one over your part: a little drive, then a resonant
 low-pass. <b class="k k1">K1</b> is the cutoff, and turned all the way up it reads OPEN, which means no filter at
-all. <b class="k k2">K2</b> is the resonance. <b class="k k3">K3</b> is how far the filter's own envelope moves the
-cutoff at each new note, up or down. <b class="k k4">K4</b> is the drive, a soft saturation ahead of the filter.
+all. <b class="k k2">K2</b> is the resonance. <b class="k k3">K3</b> is how far filter's own envelope moves the
+cutoff at each new note, up or down. <b class="k k4">K4</b> is the drive, a soft saturation ahead of filter.
 <b class="k">SELECT</b> turns to a second row: <b class="k k1">K1</b> key tracking, and <b class="k k2">K2</b> and
-<b class="k k3">K3</b> the attack and decay of the filter's envelope.</p>
-<p>All the notes you play pass through the one filter, and each new note restarts its envelope. The accompaniment's
+<b class="k k3">K3</b> the attack and decay of filter's envelope.</p>
+<p>All the notes you play pass through the one filter, and each new note restarts its envelope. Accompaniment's
 bass, chords, and drums are not filtered.</p>
 </div>
-<figure><img src="../img/filter.png" alt="The filter page"><figcaption>FX: the filter closed to about 2 kHz, with
+<figure><img src="../img/filter.png" alt="Filter page"><figcaption>FX: filter closed to about 2 kHz, with
 some resonance.</figcaption></figure>
 </div>
 
 <div class="with-screen">
 <div>
-<p><b class="k">SELECT</b> turns on past the filter's two rows to the effects, a row each, and round to the filter
+<p><b class="k">SELECT</b> turns on past filter's two rows to effects, a row each, and round to filter
 again: CHORUS, DELAY, REVERB, and SENDS. On an effect's row <b class="k k4">K4</b> switches it on or off, and the
 picture is dim while it is off. All three are off until you switch them on, and an effect that is off takes no
-processing at all. They are kept with the settings, so they stay as you change sounds.</p>
+processing at all. They are kept with settings, so they stay as you change sounds.</p>
 <p><b>CHORUS</b> thickens the sound with a copy of it that drifts a little late and back. <b class="k k1">K1</b> is
 how fast it drifts, <b class="k k2">K2</b> how far, and <b class="k k3">K3</b> how much of it you hear.</p>
 <p><b>DELAY</b> repeats what you play. <b class="k k1">K1</b> is the time between repeats: first note values that
@@ -443,27 +440,26 @@ second, so a note value longer than that at a slow tempo plays at half its lengt
 are.</p>
 <p><b>REVERB</b> puts the sound in a space. <b class="k k1">K1</b> chooses ROOM, HALL, or PLATE,
 <b class="k k2">K2</b> is how long it rings, and <b class="k k3">K3</b> how much of it you hear.</p>
-<p><b>SENDS</b> decides what else goes through the effects. As made, only your own part does. <b class="k k1">K1</b>
-sends the accompaniment's bass and chords, and <b class="k k2">K2</b> sends its drums, each from 0 to 127. The
-effects always add to the sound and never replace it: the chorus feeds the delay, and both feed the reverb.</p>
-<p>Over MIDI, on the notes' channel, control change 93 sets the chorus's mix, 94 the delay's, and 91 the reverb's.
+<p><b>SENDS</b> decides what else goes through effects. As made, only your own part does. <b class="k k1">K1</b>
+sends accompaniment's bass and chords, and <b class="k k2">K2</b> sends its drums, each from 0 to 127. Effects always add to the sound and never replace it: chorus feeds delay, and both feed reverb.</p>
+<p>Over MIDI, on the notes' channel, control change 93 sets chorus's mix, 94 delay's, and 91 reverb's.
 A value of 0 switches that effect off, and any other value switches it on at that mix.</p>
 </div>
-<figure><img src="../img/fx_delay.png" alt="The delay's row on the FX page"><figcaption>FX, the delay's row: a
+<figure><img src="../img/fx_delay.png" alt="Delay's row on the FX page"><figcaption>FX, delay's row: a
 dotted eighth at 120 beats a minute.</figcaption></figure>
 </div>
 
 <div class="with-screen">
 <div>
-<h3>EDIT: the operators</h3>
-<p>EDIT works the way the panel prints it. While it is open the labelled black keys choose what the four knobs edit,
+<h3>EDIT: operators</h3>
+<p>EDIT works the way panel prints it. While it is open the labelled black keys choose what the four knobs edit,
 and do not sound; they glow, and the chosen one glows brighter. The white keys still play, so you can hear what you
 are doing.</p>
 <table class="def">
 <tr><th>OP1 to OP6</th><td>One of the six operators, in six rows that <b class="k">SELECT</b> turns through; the
 page names the row and counts it. Level and pitch: <b class="k k1">K1</b> level, <b class="k k2">K2</b> ratio,
 <b class="k k3">K3</b> fine, <b class="k k4">K4</b> detune. Envelope rates 1 to 4, then envelope levels 1 to 4, as a
-DX7 has them. Velocity, key rate, the LFO's reach on its level, and fixed pitch. Key scaling: the break point as a
+DX7 has them. Velocity, key rate, LFO reach on its level, and fixed pitch. Key scaling: the break point as a
 key, and the depth to its left and right. The curves of those two slopes. Another operator's black key keeps the
 row, so one value can be compared across all six. The page says whether the operator is a carrier or a modulator in
 the loaded algorithm.</td></tr>
@@ -477,17 +473,17 @@ voice. <b class="k">SELECT</b>: the voice's own algorithm, feedback level, and o
 this is the lead sound.</td></tr>
 <tr><th>POLY</th><td>Twelve voices.</td></tr>
 </table>
-<p><b>Twelve notes, shared.</b> The twelve voices are your playing's, the bass's, and the chords' together. While
-the accompaniment plays it has up to five of them, and when all twelve are sounding its notes come in at the
+<p><b>Twelve notes, shared.</b> Your playing, bass, and chords share the twelve voices. While
+accompaniment plays it has up to five of them, and when all twelve are sounding its notes come in at the
 expense of your oldest held note, never your lowest, until you hold seven; your own new notes then replace your
 own oldest. A note that has been let go and is still ringing is always the first to give way.</p>
-<p><b>When the FM-1 runs short of time.</b> Twelve voices with the accompaniment and all three effects can ask for
+<p><b>When the FM-1 runs short of time.</b> Twelve voices with accompaniment and all three effects can ask for
 more than the processor has. Before the sound can break up, one voice is given up, a ringing one first, and the
 number of voices allowed comes down to what was sounding, six at the least. It comes back a voice at a time, two
 seconds apart, once the load has eased. You hear one note end early where you would otherwise hear a click.</p>
 <p><b>The glissando.</b> With GLISS on, hold one key and press another: the notes of the harmony that lie between
 the two are run through, one after the other, and the key you pressed sounds at the end of the run and stays. The
-run uses the scale's notes or the chord's, whichever <b class="k k1">K1</b> on the harmony view is set to, so it is
+run uses the scale's notes or the chord's, whichever <b class="k k1">K1</b> on harmony view is set to, so it is
 always in the ensemble's harmony. Keys pressed together, within about a twentieth of a second, are a chord and
 sound as usual; letting the new key go stops the run; neighbouring notes, with nothing between them, simply sound.
 At speed 1 each note of the run lasts about an eighth of a second, and at 9 about a fortieth.</p>
@@ -497,7 +493,7 @@ At speed 1 each note of the run lasts about an eighth of a second, and at 9 abou
 OP2.</figcaption></figure>
 <figure><img src="../img/edit_scaling.png" alt="The EDIT page on operator 2's key scaling"><figcaption>SELECT turned
 to the fifth row: key scaling.</figcaption></figure>
-<figure><img src="../img/design.png" alt="The sound design list"><figcaption>SOUND DESIGN, from the home
+<figure><img src="../img/design.png" alt="Sound design list"><figcaption>SOUND DESIGN, from home
 screen.</figcaption></figure>
 </div>
 </div>
@@ -505,7 +501,7 @@ screen.</figcaption></figure>
 
 <!-- ------------------------------------------------------------------ -->
 <section class="chapter flow" id="arp">
-<h2><span class="n">8</span>The arpeggiator</h2>
+<h2><span class="n">8</span>Arpeggiator</h2>
 <p><b class="k">ARP</b> plays the keys you hold one at a time, at the ensemble's tempo. Press it again for LATCH:
 the notes go on after you let the keys go, they move with the harmony, and a key pressed when none is held starts a
 new set. Press it a third time to turn it off. With <b class="k">ARP</b> held, <b class="k k1">K1</b> is the rate,
@@ -524,7 +520,7 @@ first, so 50 is straight and 67 is a triplet feel.</p>
 <tr><th>EACH TWICE</th><td>Upward, every note played twice.</td></tr>
 <tr><th>0 2 1 3, 0 1 0 2, 0 3 1 2</th><td>Four steps that name places among the notes, counted from the lowest as
 0. A place past the highest note wraps round to the lowest.</td></tr>
-<tr><th>YOUR OWN</th><td>A string of places you enter, up to sixteen steps, kept with the settings. Empty, it
+<tr><th>YOUR OWN</th><td>A string of places you enter, up to sixteen steps, kept with settings. Empty, it
 goes upward.</td></tr>
 </table>
 <p>To enter YOUR OWN: hold <b class="k">ARP</b> and press <b class="k">REC</b>, which empties the pattern and
@@ -533,7 +529,7 @@ so on, by the same counting as the index patterns with the printed number one hi
 rest. No key sounds while you enter. Press REC again to finish; the pattern is then the one in use.</p>
 <p>Every pattern works with LATCH and the range, and the notes are mapped to the harmony as your keys are.</p>
 <h3>With nothing held: the harmony's own notes</h3>
-<p>Hold <b class="k">ARP</b> and turn <b class="k">ALGORITHM</b> to choose the notes the arp plays. KEYS is the
+<p>Hold <b class="k">ARP</b> and turn <b class="k">ALGORITHM</b> to choose the notes arp plays. KEYS is the
 held keys, as above. The others are the ensemble's harmony itself, and need no key:</p>
 <table class="ref">
 <tr><th>SCALE</th><td>The scale, from its root upward.</td></tr>
@@ -541,69 +537,67 @@ held keys, as above. The others are the ensemble's harmony itself, and need no k
 <tr><th>CLOSED</th><td>The chord's notes closed up from its root.</td></tr>
 <tr><th>THIRDS</th><td>Root, third, fifth, and seventh through the scale from the chord's root.</td></tr>
 </table>
-<p>With one of these chosen, ARP starts the arp at once and ARP again stops it; there is no latch, since nothing
+<p>With one of these chosen, ARP starts it at once and ARP again stops it; there is no latch, since nothing
 is held. The notes follow the harmony as it changes. The rate, range, pattern, gate, and swing work as ever, YOUR
 OWN included, and the keys are free to play by hand over it. The roots sound within a tritone of middle C, as in
-the key modes; the choice is kept with the settings.</p>
-<p>The arpeggiator, the accompaniment, and the light in PLAY step from one clock, so the arp starts on the
-accompaniment's steps and they keep one beat.</p>
+the key modes; the choice is kept with settings.</p>
+<p>Arpeggiator, accompaniment, and the light in PLAY step from one clock, so arp starts on accompaniment's steps and they keep one beat.</p>
 </section>
 
 <!-- ------------------------------------------------------------------ -->
 <section class="chapter" id="accomp">
-<h2><span class="n">9</span>The accompaniment</h2>
+<h2><span class="n">9</span>Accompaniment</h2>
 <div class="with-screen">
 <div>
 <p><b class="k">PLAY</b> starts a bass, chords, and drums in the ensemble's chord and scale, at its tempo, and
 <b class="k">PLAY</b> again stops them. Nothing in it is a recording. Every style is a set of rhythms and of roles,
 such as the root, the fifth, or a step up, and the notes are worked out from the harmony at the moment they sound.
-When the host changes the chord, the accompaniment takes it up on its next step, a sixteenth away in most styles: a
+When the host changes the chord, accompaniment takes it up on its next step, a sixteenth away in most styles: a
 chord that is being held is struck again as the new chord, and a bass note the new harmony does not have moves to
-its bottom note. CHANGE ON, under ADVANCED in the settings, makes that sooner or later: at once, half a step on, the next
+its bottom note. CHANGE ON, under ADVANCED in settings, makes that sooner or later: at once, half a step on, the next
 step, the next beat, or the next bar.</p>
-<p>The bass and the chords have FM sounds of their own, SOLID BASS and TINE EP to begin with, and your own sound
+<p>Bass and chords have FM sounds of their own, SOLID BASS and TINE EP to begin with, and your own sound
 stays as it is. PLAY's green light flashes on the beat, and for longer on beat 1.</p>
-<h3>The bottom note</h3>
-<p>While the accompaniment plays, the lowest twelve keys do not sound. They glow, and a key there chooses the
-chord's bottom note, the inversion, at the pitch of the key itself: a higher key gives a higher chord, and the bass
+<h3>Bottom note</h3>
+<p>While accompaniment plays, the lowest twelve keys do not sound. They glow, and a key there chooses the
+chord's bottom note, the inversion, at the pitch of the key itself: a higher key gives a higher chord, and bass
 stands on that note. The same key again gives the root back. The keys above them play as usual.</p>
 </div>
 <div class="stack">
-<figure><img src="../img/harmony_play.png" alt="The harmony view while the accompaniment plays"><figcaption>PLAY
+<figure><img src="../img/harmony_play.png" alt="Harmony view while accompaniment plays"><figcaption>PLAY
 shows in the corner while it runs.</figcaption></figure>
-<figure><img src="../img/accompaniment.png" alt="The accompaniment's page"><figcaption>SEQ: the accompaniment's
+<figure><img src="../img/accompaniment.png" alt="Accompaniment page"><figcaption>SEQ: accompaniment
 page, on POPS.</figcaption></figure>
 </div>
 </div>
 
-<h3>The accompaniment's page</h3>
-<p><b class="k">SEQ</b> opens it. <b class="k">SEQ</b> again goes on to the sequencer's page, and a third time, or
+<h3>Accompaniment page</h3>
+<p><b class="k">SEQ</b> opens it. <b class="k">SEQ</b> again goes on to sequencer page, and a third time, or
 <b class="k">HOME</b>, leaves. Each line on the page is named by the knob that sets it.</p>
 <table class="def">
 <tr><th>SELECT</th><td><b>The style</b>, taken on the next beat with the beat kept: ROCK, BOSSA NOVA, WALTZ, SWING, DANCE,
 POPS, DISCO, 16 BEAT, SLOW ROCK (in 12/8), SAMBA, TANGO, BEGUINE, LATIN SWING, and RESULTANT, the one you make
 from numbers (below). A style brings its drums, and its
 own chord rhythm and bass line where you have left those on STYLE'S OWN. It leaves the sounds, the bottom note, and
-the keys alone. While the accompaniment plays, the new style comes in on the beat of the bar the old one had
+the keys alone. While accompaniment plays, the new style comes in on the beat of the bar the old one had
 reached, so beat 3 stays beat 3; where its bar is shorter, as WALTZ's three beats are, the count goes round in it.
 With a polyrhythm and a bar of another length together, it waits for the bar line.</td></tr>
-<tr><th><b class="k k1">K1</b></th><td><b>The chords' rhythm.</b> STYLE'S OWN, or one written on a grid: SON CLAVE, 1 4 11 13,
+<tr><th><b class="k k1">K1</b></th><td><b>Chords' rhythm.</b> STYLE'S OWN, or one written on a grid: SON CLAVE, 1 4 11 13,
 CM600 ROCK 3, 3 6 9 12, 5 8 11, EVERY BEAT, and BEATS 2 AND 4.</td></tr>
-<tr><th><b class="k k2">K2</b></th><td><b>The bass line</b>, chosen apart from the style. STYLE'S OWN comes first. WALK is a
+<tr><th><b class="k k2">K2</b></th><td><b>Bass line</b>, chosen apart from the style. STYLE'S OWN comes first. WALK is a
 walking bass worked out afresh every bar. Then a bank: ROOT, ROOT BEATS, ROOT FIFTH, ROOT 5 OCTAVE, EIGHTHS, BOSSA 5
 UNDER, TUMBAO, ONE DROP, BOOGIE, BOOGIE SHUFFLE, WALTZ ROOT 5, and FIVE ROUND. Last come twenty DROP lines, DROP 1
 to DROP 20, four bars each. A quick turn moves three at a time, and the list stops at its ends.</td></tr>
-<tr><th><b class="k k3">K3</b></th><td><b>How chromatic the bass may be:</b> STYLE'S OWN, OFF, LIGHT, or FULL. With it off,
-the bass never leaves the scale and the chord. It acts on WALK, on SWING's and TANGO's own lines, on any line while
+<tr><th><b class="k k3">K3</b></th><td><b>How chromatic bass may be:</b> STYLE'S OWN, OFF, LIGHT, or FULL. With it off,
+bass never leaves the scale and the chord. It acts on WALK, on SWING's and TANGO's own lines, on any line while
 ALGO is at WALK, and on a fill-in's run; with any other bass line the page shows it dim with a dash.</td></tr>
 <tr><th>ALGO</th><td><b>What a DROP line's step is:</b> MIXED (a chord tone on a beat, a scale step between beats),
 CHORD, or SCALE. The fourth value, <b>WALK</b>, is for any bass line: the line chosen with K2 keeps its rhythm and
-the length of its notes, and the walking bass chooses the notes, with its approach notes into each bar as K3
+the length of its notes, and walking bass chooses the notes, with its approach notes into each bar as K3
 allows.</td></tr>
-<tr><th><b class="k k4">K4</b></th><td><b>What PRESET sets on this page:</b> the bass's sound, the chords' sound, or the
-drums' level; and with the bass line at WALK a fourth, WALK RHYTHM. The arrow on the page marks which.</td></tr>
-<tr><th>PRESET</th><td><b>That part's sound</b>, from all the sounds, or the level of the drums beside the bass and
-chords. <b>WALK RHYTHM</b> is how much the walking bass varies its rhythm: PLAIN is a note on every beat. SOME, as
+<tr><th><b class="k k4">K4</b></th><td><b>What PRESET sets on this page:</b> bass sound, chord sound, or drum level; and with bass line at WALK a fourth, WALK RHYTHM. The arrow on the page marks which.</td></tr>
+<tr><th>PRESET</th><td><b>That part's sound</b>, from all the sounds, or the level of drums beside bass and
+chords. <b>WALK RHYTHM</b> is how much walking bass varies its rhythm: PLAIN is a note on every beat. SOME, as
 made, now and then adds a soft pickup before a beat, puts two notes in a beat, drops through a triplet (in the
 triplet styles), or holds a note through the next beat. BUSY does so about twice as often.</td></tr>
 </table>
@@ -626,10 +620,9 @@ is not used there. <b>FROM THE BAR</b>, either way, starts the rhythm again at e
 rhythm runs at its own length against the bar, whatever the bar's length, and the two meet again only now and
 then: a 7:4 of twenty-eight eighths over bars of eight.</td></tr>
 </table>
-<p>The bass and the chords take the strokes strictly in turn: a bass note, then the chord, then the bass, each
-lasting until the other. The drums play the numbers apart: the first on the kick, the second on the rim, a third
-on the closed hat, and a stroke that two share is accented. Turn the drums down (K4 to DRUMS, PRESET) to hear the
-bass and chords alone. The bass line, the chords' rhythm, CHROMA, and the bass's movement are not used on this
+<p>Bass and chords take the strokes strictly in turn: a bass note, then the chord, then bass, each
+lasting until the other. Drums play the numbers apart: the first on the kick, the second on the rim, a third
+on the closed hat, and a stroke that two share is accented. Turn drums down (K4 to DRUMS, PRESET) to hear bass and chords alone. Bass line, chords' rhythm, CHROMA, and bass's movement are not used on this
 style. Everything else works as on any style: the bar's length, FOLLOW HOST, CHANGE ON, the polyrhythms, REC for a
 fill-in, and changing to and from it on the beat. A new ratio is taken on the next beat.</p>
 <p>A DROP line is a rhythm and a shape. Each of its notes is marked only as the same as the note before, higher, or
@@ -638,33 +631,32 @@ A bass line or chord rhythm written on a grid of sixteenths does not fit a style
 round; the page then says NO FIT and the style's own plays.</p>
 
 <h3>With PLAY held</h3>
-<p>Holding <b class="k">PLAY</b> turns the knobs into the accompaniment's main controls, from any page. Letting go
+<p>Holding <b class="k">PLAY</b> turns the knobs into accompaniment's main controls, from any page. Letting go
 does not stop it; only a tap does.</p>
 <table class="def">
-<tr><th><b class="k k1">K1</b></th><td>The accompaniment's level beside your own playing.</td></tr>
-<tr><th><b class="k k2">K2</b></th><td>The bass's octave: low, middle, high, or highest.</td></tr>
+<tr><th><b class="k k1">K1</b></th><td>Accompaniment's level beside your own playing.</td></tr>
+<tr><th><b class="k k2">K2</b></th><td>Bass's octave: low, middle, high, or highest.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td>A polyrhythm (the next chapter).</td></tr>
-<tr><th><b class="k k4">K4</b></th><td>What the polyrhythm is over.</td></tr>
-<tr><th>PRESET</th><td>How the polyrhythm is made: EVEN or SNAPPED.</td></tr>
+<tr><th><b class="k k4">K4</b></th><td>What polyrhythm is over.</td></tr>
+<tr><th>PRESET</th><td>How polyrhythm is made: EVEN or SNAPPED.</td></tr>
 <tr><th>SELECT</th><td>The bar's length in beats.</td></tr>
 <tr><th>ALGO</th><td>What has that length.</td></tr>
 </table>
 
-<h3>The fill-in</h3>
-<p><b class="k">REC</b>, while the accompaniment plays, is a fill-in for the rest of the bar, and the patterns come
+<h3>Fill-in</h3>
+<p><b class="k">REC</b>, while accompaniment plays, is a fill-in for the rest of the bar, and the patterns come
 back on the next downbeat. Pressed in a bar's last beat, the fill takes the whole of the next bar. Each style has
-one or two fills, which take turns. The drums lead, and the bass and the chords play figures of their own in place
-of their patterns: under a run of toms the bass runs down in sixteenths to the next bar's bottom note while the chord
-holds; under a snare roll it climbs in eighths while the chords rest and then push on the last eighth; the Latin
+one or two fills, which take turns. Drums lead, and bass and chords play figures of their own in place
+of their patterns: under a run of toms bass runs down in sixteenths to the next bar's bottom note while the chord
+holds; under a snare roll it climbs in eighths while chords rest and then push on the last eighth; the Latin
 styles hit with the toms and the rim; the dance styles stay on the kick and run up through beat 4; swing and the
-waltz walk up. The arpeggiator is left alone. On the sequencer's page REC enters steps instead.</p>
+waltz walk up. Arpeggiator is left alone. On sequencer page REC enters steps instead.</p>
 
 <div class="with-screen">
 <div>
-<h3>The step sequencer</h3>
-<p><b class="k">SEQ</b> pressed twice opens the sequencer: sixteen patterns of up to sixteen steps, each step a
-note or a rest, played on your own sound. A pattern runs with <b class="k">PLAY</b>. It starts on the
-accompaniment's first beat and stays in step with it, on the same clock as the arpeggiator, so a polyrhythm over
+<h3>Step sequencer</h3>
+<p><b class="k">SEQ</b> pressed twice opens sequencer: sixteen patterns of up to sixteen steps, each step a
+note or a rest, played on your own sound. A pattern runs with <b class="k">PLAY</b>. It starts on accompaniment's first beat and stays in step with it, on the same clock as arpeggiator, so a polyrhythm over
 everything moves it too.</p>
 <p>A step keeps the key you pressed, and the key is mapped to the harmony when the step plays, exactly as if you
 pressed it then. So a pattern always plays in the ensemble's scale or chord, and when the harmony changes the
@@ -679,15 +671,15 @@ does reaching the pattern's last step. Entering starts at the cursor, so <b clas
 round against the bar.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td><b>A step's length</b>: 1/4, 1/8, 1/16, or 1/32.</td></tr>
 <tr><th><b class="k k4">K4</b></th><td><b>The gate</b>: how much of its step a note lasts, 20 to 100%.</td></tr>
-<tr><th>ALGO</th><td><b>What PLAY runs</b>: OFF (the accompaniment only, as before), WITH BACKING (the pattern and
-the accompaniment), or ALONE (the pattern only; the accompaniment keeps its place and is silent). Pressing REC to
+<tr><th>ALGO</th><td><b>What PLAY runs</b>: OFF (accompaniment only, as before), WITH BACKING (the pattern and
+accompaniment), or ALONE (the pattern only; accompaniment keeps its place and is silent). Pressing REC to
 make a pattern turns OFF to WITH BACKING.</td></tr>
 </table>
 <p>While the page is open, the lights in the white keys are the steps, in the order they are printed 01 to 16: a
 step with a note glows, and the step playing, or the cursor's when stopped, is brighter. The patterns are kept with
-the settings. The arpeggiator can run at the same time. Steps have no velocity of their own, no ties, and no swing.</p>
+settings. Arpeggiator can run at the same time. Steps have no velocity of their own, no ties, and no swing.</p>
 </div>
-<figure><img src="../img/sequencer.png" alt="The sequencer's page"><figcaption>The sequencer: a pattern of four
+<figure><img src="../img/sequencer.png" alt="Sequencer page"><figcaption>Sequencer: a pattern of four
 steps, the third a rest.</figcaption></figure>
 </div>
 </section>
@@ -706,18 +698,17 @@ bar. The ratios run from slower to faster:</p>
 4/3 &nbsp; 3/2 &nbsp; 5/3 &nbsp; 7/4 &nbsp; 2/1</p>
 <p>1/1 is the pattern as written. At 2/1 the whole pattern plays twice in the bar at double speed, and at 1/2 its
 first half fills the bar at half speed. Where the ratio leaves a part of a beat at the end of the bar (7/8 of four
-beats is three and a half), that beat plays its first part and stops at the bar line. The drums, the fill-in, the
-chords, and the bass all follow, and a walking bass walks the new beats. A change waits for the next bar, where
+beats is three and a half), that beat plays its first part and stops at the bar line. Drums, fill-in, chords, and bass all follow, and a walking bass walks the new beats. A change waits for the next bar, where
 everything starts its pattern again together.</p>
-<p><b class="k">PLAY</b> held with <b class="k">PRESET</b> chooses how the polyrhythm is made. EVEN is the way
+<p><b class="k">PLAY</b> held with <b class="k">PRESET</b> chooses how polyrhythm is made. EVEN is the way
 described here. SNAPPED keeps the pattern's own number of steps and moves every hit to the nearest step of the new
-grid, so that even notes come out uneven, with a lurching swing; the accompaniment's page then reads SNAP where it
+grid, so that even notes come out uneven, with a lurching swing; accompaniment page then reads SNAP where it
 reads POLY.</p>
-<p><b class="k">PLAY</b> held with <b class="k k4">K4</b> chooses what the polyrhythm is over. ALL+ARP is
-everything, with the arpeggiator and PLAY's light on the new beat too. DRUMS, DRUMS+CHORDS, and BASS move only those
-layers and leave the rest, the arpeggiator, and the light on the plain beat.</p>
+<p><b class="k">PLAY</b> held with <b class="k k4">K4</b> chooses what polyrhythm is over. ALL+ARP is
+everything, with arpeggiator and PLAY's light on the new beat too. DRUMS, DRUMS+CHORDS, and BASS move only those
+layers and leave the rest, arpeggiator, and the light on the plain beat.</p>
 </div>
-<figure><img src="../img/harmony_poly.png" alt="The harmony view showing a polyrhythm and a bar length"><figcaption>Beside
+<figure><img src="../img/harmony_poly.png" alt="Harmony view showing a polyrhythm and a bar length"><figcaption>Beside
 the tempo: a polyrhythm of 5/4 and a bar of seven beats.</figcaption></figure>
 </div>
 <div class="example">
@@ -736,33 +727,32 @@ apart.</p>
 a half beat at their end, named as time signatures: 5/8, 7/8, 9/8, 11/8, 13/8, 15/8, and 17/8 (7/8 is three and a
 half beats). On the triplet styles (SWING, SLOW ROCK, LATIN SWING) the half beat is one
 step as long as an eighth, so 7/8 is three swung beats and an eighth. A shorter bar leaves off
-the end of the pattern. A longer one goes on from the bar's start. Beat 1 always starts the pattern, and the fill-in
+the end of the pattern. A longer one goes on from the bar's start. Beat 1 always starts the pattern, and fill-in
 and each bar of a four-bar bass line follow the same rule.</p>
 <p><b class="k">PLAY</b> held with <b class="k">ALGO</b> chooses what has that length. With ALL the metre of the
 whole accompaniment simply changes. With DRUMS, DRUMS+CHORDS, or BASS, only those layers take the new length and go
 round against the rest at the style's own: a polymetre. A change waits for the next bar line, a change of style
-keeps it, and the arpeggiator is left alone.</p>
+keeps it, and arpeggiator is left alone.</p>
 <div class="example">
 <h4>An example: ROCK in seven, and drums in seven against four</h4>
 <p>With the length at 7 over ALL, ROCK plays its bar of four beats and then its first three beats again, and beat 1
-of the next bar starts the pattern over: a bar of seven. Turn ALGO to DRUMS and only the drums go round in seven
-while the bass and chords stay in four; the two meet again on a downbeat every 28 beats.</p>
+of the next bar starts the pattern over: a bar of seven. Turn ALGO to DRUMS and only drums go round in seven
+while bass and chords stay in four; the two meet again on a downbeat every 28 beats.</p>
 </div>
-<p>The two go together: a bar of seven beats at 5/4 holds eight and three quarters of the new beats. The harmony view
-shows both beside the tempo whenever they are not plain, whether or not the accompaniment is playing, and the
-accompaniment's page shows them on its last lines. Both are kept with the settings.</p>
+<p>The two go together: a bar of seven beats at 5/4 holds eight and three quarters of the new beats. Harmony view
+shows both beside the tempo whenever they are not plain, whether or not accompaniment is playing, and accompaniment page shows them on its last lines. Both are kept with settings.</p>
 </section>
 
 <!-- ------------------------------------------------------------------ -->
 <section class="chapter flow" id="drums">
-<h2><span class="n">11</span>The drums</h2>
+<h2><span class="n">11</span>Drums</h2>
 <div class="with-screen">
 <div>
-<p>The drums are a small synthesizer of their own beside the FM voices, and take none of the twelve. There are
+<p>Drums are a small synthesizer of their own beside the FM voices, and take none of the twelve. There are
 eleven: KICK, SNARE, HAT, OPEN HAT, CLAP, LOW TOM, MID TOM, HIGH TOM, RIM, CLAVE, and COWBELL. The kick and toms are
 a sine with a falling pitch and a click; the snare is two tones and filtered noise; the hats are six square waves and
 noise, and the closed hat stops the open one; the clap is bursts of noise.</p>
-<p>Open DRUMS from the home screen to shape them. <b class="k">SELECT</b>, or a white key counted from the left,
+<p>Open DRUMS from home screen to shape them. <b class="k">SELECT</b>, or a white key counted from the left,
 chooses a drum and plays it; the keys do not sound notes on this page.</p>
 <table class="def">
 <tr><th><b class="k k1">K1</b></th><td>Tune</td></tr>
@@ -772,21 +762,21 @@ chooses a drum and plays it; the keys do not sound notes on this page.</p>
 <tr><th>ALGO</th><td>The drum's level</td></tr>
 <tr><th>PRESET</th><td>The drum as it was made</td></tr>
 </table>
-<p>What you change is kept with the settings. The level of the whole kit is DRUM LEVEL on the settings page. Over
-MIDI, channel 10 plays the drums by General MIDI's note numbers.</p>
+<p>What you change is kept with settings. The level of the whole kit is DRUM LEVEL on settings page. Over
+MIDI, channel 10 plays drums by General MIDI's note numbers.</p>
 </div>
-<figure><img src="../img/drums.png" alt="The drums page"><figcaption>DRUMS, on the snare.</figcaption></figure>
+<figure><img src="../img/drums.png" alt="Drums page"><figcaption>DRUMS, on the snare.</figcaption></figure>
 </div>
 <h3>Patterns of your own: SEQ three times</h3>
 <div class="cols">
 <div>
-<p>Press <b class="k">SEQ</b> three times, or open PATTERNS from the home screen. There are eight patterns, each
-up to sixteen steps, with a row for every one of the eleven drums, a row for the bass, and a row for the chords.
+<p>Press <b class="k">SEQ</b> three times, or open PATTERNS from home screen. There are eight patterns, each
+up to sixteen steps, with a row for every one of the eleven drums, a row for bass, and a row for chords.
 <b class="k">SELECT</b> chooses the row, and the sixteen white keys, printed 01 to 16, are its steps. The keys'
 lights show the row, and the step that is playing. The black keys still play notes.</p>
 <table class="ref">
 <tr><th>SELECT</th><td>The row the keys write: a drum, BASS, CHORDS, or CHAIN</td></tr>
-<tr><th>A white key</th><td>A drum's or the chords' step: a hit, again an accent, again none. The bass's: the note K4 shows, again none</td></tr>
+<tr><th>A white key</th><td>A drum's or chords' step: a hit, again an accent, again none. Bass's: the note K4 shows, again none</td></tr>
 <tr><th>K1</th><td>Pattern, 1 to 8</td></tr>
 <tr><th>K2</th><td>Length, 1 to 16 steps</td></tr>
 <tr><th>K3</th><td>The grid: 16THS or TRIPLETS</td></tr>
@@ -794,13 +784,13 @@ lights show the row, and the step that is playing. The black keys still play not
 <tr><th>ALGO</th><td>PLAY uses the row's part of the pattern: ON or OFF. On CHAIN: the chain ON or OFF</td></tr>
 <tr><th>SEL</th><td>Clear the row</td></tr>
 </table>
-<p>The drums, the bass, and the chords are switched on one by one with ALGO, each from its own row, so you can
+<p>Drums, bass, and chords are switched on one by one with ALGO, each from its own row, so you can
 keep the style's bass under drums of your own. Drums of your own take the place of the style's (its fill-ins
-stay); a bass or chords of your own take the place of the ones chosen on the accompaniment's page.</p>
+stay); a bass or chords of your own take the place of the ones chosen on accompaniment page.</p>
 <p>A bass step is never a fixed pitch. It is a place in the harmony of the moment, so the line follows the
 ensemble:</p>
 <table class="ref">
-<tr><th>BOTTOM (1)</th><td>The bass's bottom note: the chord's root, or the note you chose</td></tr>
+<tr><th>BOTTOM (1)</th><td>Bass's bottom note: the chord's root, or the note you chose</td></tr>
 <tr><th>TONE 2, 3, 4</th><td>The chord's next tones above it</td></tr>
 <tr><th>OCTAVE (8)</th><td>The bottom note an octave up</td></tr>
 <tr><th>TONE UNDER (U)</th><td>The chord tone under the bottom note</td></tr>
@@ -814,7 +804,7 @@ the style's own parts play.</p>
 <p><b>The chain.</b> On the CHAIN row the white keys are places in an order of patterns, up to sixteen. Turn K1
 to a pattern and press the next free key to put it there; press a place again with the same pattern showing to
 end the chain before it. With ALGO at ON, PLAY goes through the chain a bar each, and round. Everything is kept
-with the settings.</p>
+with settings.</p>
 </div>
 <figure><img src="../img/drum_pattern.png" alt="The pattern page"><figcaption>Pattern 1 playing: a kick on
 every beat with the first accented, and a snare on two and four.</figcaption></figure>
@@ -826,12 +816,12 @@ every beat with the first accented, and a snare on two and four.</figcaption></f
 <h2><span class="n">12</span>Settings</h2>
 <div class="with-screen">
 <div>
-<p><b class="k">GLO</b> opens the settings, except in EDIT, where GLO is a section of the sound. <b class="k">SELECT</b>
+<p><b class="k">GLO</b> opens settings, except in EDIT, where GLO is a section of the sound. <b class="k">SELECT</b>
 chooses the row and <b class="k k1">K1</b> changes its value.</p>
 <table class="def">
 <tr><th>BLUETOOTH</th><td>On or off.</td></tr>
-<tr><th>BACKING LEVEL</th><td>The accompaniment beside your playing (PLAY held, K1).</td></tr>
-<tr><th>DRUM LEVEL</th><td>The drums beside the bass and chords.</td></tr>
+<tr><th>BACKING LEVEL</th><td>Accompaniment beside your playing (PLAY held, K1).</td></tr>
+<tr><th>DRUM LEVEL</th><td>Drums beside bass and chords.</td></tr>
 <tr><th>VOICES</th><td>POLY or MONO (the black keys in EDIT).</td></tr>
 <tr><th>FOLLOW HOST</th><td>How far a host's beat is followed: OFF, BEAT, BAR, or PLAY. See below.</td></tr>
 <tr><th>LISTEN TO</th><td>Where the harmony is taken from: ANY, USB, BLUETOOTH, TRS, or NONE. See below.</td></tr>
@@ -847,18 +837,18 @@ not go dark by surprise.</td></tr>
 to 15.</td></tr>
 <tr><th>BEND UP, BEND DOWN</th><td>How far pitch bend from a MIDI keyboard goes each way: 0 to 24 semitones.</td></tr>
 <tr><th>PRESSURE</th><td>OFF, VIBRATO, BRIGHTNESS, or BOTH: what leaning on a held key does, and channel pressure from MIDI in.</td></tr>
-<tr><th>CHANGE ON</th><td>When the accompaniment takes a new harmony: NOW, 32ND, STEP, BEAT, or BAR. See below.</td></tr>
+<tr><th>CHANGE ON</th><td>When accompaniment takes a new harmony: NOW, 32ND, STEP, BEAT, or BAR. See below.</td></tr>
 <tr><th>FACTORY SOUNDS</th><td>The place of the loaded sound, or all 128, as made: K1, then SEL. See chapter 6.</td></tr>
 <tr><th>RESET EVERYTHING</th><td>Turn K1 to YES, then press SEL. See below.</td></tr>
 </table>
 <p>The firmware's version is under both lists. GLO always opens the first list, and GLO again leaves from either.
-The arpeggiator's rate, octaves, and pattern are set with ARP held (chapter 8), and the walking bass's rhythm on
-the accompaniment's page (chapter 9).</p>
-<p><b>CHANGE ON</b> starts at STEP: a new harmony is taken on the accompaniment's next step. BEAT and BAR wait for
+Arpeggiator's rate, octaves, and pattern are set with ARP held (chapter 8), and walking bass's rhythm on
+accompaniment page (chapter 9).</p>
+<p><b>CHANGE ON</b> starts at STEP: a new harmony is taken on accompaniment's next step. BEAT and BAR wait for
 the next beat or bar line. 32ND takes it half a step after the step it arrived in, and NOW in the moment it arrives.
-In every case a held chord is struck again as the new chord and the bass moves. So that nothing is struck twice in a
+In every case a held chord is struck again as the new chord and bass moves. So that nothing is struck twice in a
 row, NOW and 32ND leave a part alone when one of its own steps is less than 23 milliseconds away on either side:
-that step plays the new harmony instead. Your own keys and the arpeggiator always change at once.</p>
+that step plays the new harmony instead. Your own keys and arpeggiator always change at once.</p>
 <p><b>LISTEN TO</b> starts at ANY, which follows whichever sender was heard last. USB, BLUETOOTH, and TRS take the
 harmony from that input alone, and NONE keeps the harmony the FM-1 already has. Notes arriving at the other inputs
 still play.</p>
@@ -869,35 +859,33 @@ way. A bar length of your own (PLAY held, SELECT) stands
 against the host's, and then only the beat is shared. BEAT shares the beat alone. PLAY also makes the host's start
 and stop the FM-1's PLAY; it is not where the setting starts, so that a player can sit out. OFF leaves the clock to
 itself. While a host is followed, PLAY waits for the host's next bar line. The clock is brought into line by running
-a little faster or slower, and when it is far out while the accompaniment plays, the step nearest the host's bar
+a little faster or slower, and when it is far out while accompaniment plays, the step nearest the host's bar
 line becomes the first of a bar, so nothing is struck twice or left out. Eight seconds after the host's last word
 the clock is its own again.</p>
 <p>Settings keep themselves three seconds after the last change, and <b class="k">SAVE</b> keeps them at once; its
 light is on while something is waiting to be kept. They come back when the FM-1 is switched on. A sound you have
 shaped is kept with SAVE held (chapter 6).</p>
-<p><b>RESET EVERYTHING</b> puts every setting back as it was the first time the firmware started: the key mapping,
-the sound, the accompaniment with its style, lines, sounds, and levels, the polyrhythm and the bar's length, the
-drums as they were made, the arpeggiator, the octave, and Bluetooth on. It takes two steps so that one touch cannot
+<p><b>RESET EVERYTHING</b> puts every setting back as it was the first time the firmware started: key mapping, sound, accompaniment with its style, lines, sounds, and levels, polyrhythm and bar length, drums as they were made, arpeggiator, octave, and Bluetooth on. It takes two steps so that one touch cannot
 do it: <b class="k k1">K1</b> turned to YES, which lights SEL, and then <b class="k">SEL</b>. Turning SELECT away,
-turning K1 back, or leaving the page puts it back to NO. The accompaniment and the arpeggiator stop, the screen
-returns to the harmony view, and the sounds you have kept stay in their places (FACTORY SOUNDS is the row for
+turning K1 back, or leaving the page puts it back to NO. Accompaniment and arpeggiator stop, the screen
+returns to harmony view, and the sounds you have kept stay in their places (FACTORY SOUNDS is the row for
 those). When the screen cannot be reached,
-hold <b class="k">HOME</b> while switching the FM-1 on, and keep it held until the harmony view appears, about a
+hold <b class="k">HOME</b> while switching the FM-1 on, and keep it held until harmony view appears, about a
 second after the title begins: that does the same.</p>
 </div>
 <div class="stack">
-<figure><img src="../img/settings.png" alt="The settings page"><figcaption>GLO: the settings' first list.</figcaption></figure>
-<figure><img src="../img/settings_reset.png" alt="The settings page with RESET EVERYTHING turned to YES"><figcaption>Under ADVANCED, RESET EVERYTHING at YES: SEL does it.</figcaption></figure>
+<figure><img src="../img/settings.png" alt="Settings page"><figcaption>GLO: the first list of settings.</figcaption></figure>
+<figure><img src="../img/settings_reset.png" alt="Settings page with RESET EVERYTHING turned to YES"><figcaption>Under ADVANCED, RESET EVERYTHING at YES: SEL does it.</figcaption></figure>
 </div>
 </div>
 </section>
 
 <!-- ------------------------------------------------------------------ -->
 <section class="chapter flow" id="home">
-<h2><span class="n">13</span>The home screen</h2>
+<h2><span class="n">13</span>Home screen</h2>
 <div class="with-screen">
 <div>
-<p><b class="k">HOME</b>, pressed on the harmony view, lists every place the firmware has, with the printed button
+<p><b class="k">HOME</b>, pressed on harmony view, lists every place the firmware has, with the printed button
 that goes straight to each. <b class="k">SELECT</b> moves, <b class="k">SEL</b> opens the highlighted entry, and
 <b class="k">HOME</b> goes back. Nothing can be reached only by a shortcut, so the list is also a map.</p>
 <table class="def">
@@ -906,29 +894,29 @@ that goes straight to each. <b class="k">SELECT</b> moves, <b class="k">SEL</b> 
 <tr><th>SOUNDS</th><td>Every sound by name. <span class="via">PRESET</span></td></tr>
 <tr><th>SOUND DESIGN</th><td>EDIT, ENVELOPE, LFO, and FILTER AND FX, listed. <span class="via">EDIT ENV LFO FX</span></td></tr>
 <tr><th>ENSEMBLES</th><td>The ensembles to follow. <span class="via">SEL</span></td></tr>
-<tr><th>DRUMS</th><td>The drum synthesizer's eleven drums.</td></tr>
-<tr><th>SETTINGS</th><td>Bluetooth, levels, voices, the arp. <span class="via">GLO</span></td></tr>
-<tr><th>SEQUENCER</th><td>The step sequencer's patterns. <span class="via">SEQ twice</span></td></tr>
+<tr><th>DRUMS</th><td>Drum synthesizer's eleven drums.</td></tr>
+<tr><th>SETTINGS</th><td>Bluetooth, levels, voices, arp. <span class="via">GLO</span></td></tr>
+<tr><th>SEQUENCER</th><td>Step sequencer's patterns. <span class="via">SEQ twice</span></td></tr>
 <tr><th>OSCILLOSCOPE</th><td>The sound as a line, as M-VAVE's own firmware shows on its home screen.</td></tr>
 <tr><th>PATTERNS</th><td>Drum, bass, and chord patterns of your own, and their chain. <span class="via">SEQ three times</span></td></tr>
 <tr><th>MELODY MAKER</th><td>Listed, and does not open: it is not built.</td></tr>
 </table>
 </div>
-<figure><img src="../img/home.png" alt="The home screen"><figcaption>HOME, from the harmony
+<figure><img src="../img/home.png" alt="Home screen"><figcaption>HOME, from harmony
 view.</figcaption></figure>
 </div>
 <div class="with-screen">
 <div>
-<h3>The oscilloscope</h3>
+<h3>Oscilloscope</h3>
 <p>The sum of everything the FM-1 is sounding, before MASTER, drawn as a yellow line. The picture begins where the
 wave rises through the middle, so a held note stands still, and about two and a half turns of the lowest note you
 hold fill the width, so a low note and a high one are both a wave. The height fits the loudest point of each
-picture. The keys play as on the harmony view, the keyboard under the line still shows the harmony, and K1 to K3
-are the harmony view's. <b class="k">HOME</b> goes back.</p>
+picture. The keys play as on harmony view, the keyboard under the line still shows the harmony, and K1 to K3
+are those of harmony view. <b class="k">HOME</b> goes back.</p>
 <p><b>The volume.</b> Wherever you are, turning <b class="k">MASTER</b> shows its place for a moment, from 0 to
 100.</p>
 </div>
-<figure><img src="../img/scope.png" alt="The oscilloscope"><figcaption>The oscilloscope, with a chord
+<figure><img src="../img/scope.png" alt="Oscilloscope"><figcaption>Oscilloscope, with a chord
 held.</figcaption></figure>
 </div>
 </section>
@@ -940,18 +928,18 @@ held.</figcaption></figure>
 <div>
 <h4>Buttons</h4>
 <table class="ref">
-<tr><th>HOME</th><td>Harmony view; from there, the home screen</td></tr>
+<tr><th>HOME</th><td>Harmony view; from there, home screen</td></tr>
 <tr><th>SEL</th><td>Ensembles; opens a list's entry</td></tr>
 <tr><th>EDIT</th><td>Operators: black keys OP1–OP6, PIT, GLO, MONO, POLY</td></tr>
 <tr><th>ENV</th><td>Envelope</td></tr>
 <tr><th>LFO</th><td>LFO; held: a vibrato, K3 its depth, K1 its speed</td></tr>
 <tr><th>FX</th><td>Filter and effects</td></tr>
 <tr><th>GLO</th><td>Settings (in EDIT: the GLO section)</td></tr>
-<tr><th>SAVE</th><td>Keep the settings now; held: keep the sound (with PRESET: in another place)</td></tr>
+<tr><th>SAVE</th><td>Keep settings now; held: keep the sound (with PRESET: in another place)</td></tr>
 <tr><th>ARP</th><td>On, LATCH, off</td></tr>
-<tr><th>SEQ</th><td>Accompaniment's page; again: the sequencer's; again: your own patterns'</td></tr>
+<tr><th>SEQ</th><td>Accompaniment page; again: sequencer; again: your own patterns</td></tr>
 <tr><th>PLAY</th><td>Accompaniment on and off</td></tr>
-<tr><th>REC</th><td>Fill-in, while it plays; on the sequencer's page: enter steps</td></tr>
+<tr><th>REC</th><td>Fill-in, while it plays; on sequencer page: enter steps</td></tr>
 <tr><th>HOME held 1 s</th><td>Bluetooth off or on</td></tr>
 <tr><th>REC held 1 s</th><td>The same, while stopped</td></tr>
 <tr><th>OCT− OCT+</th><td>Octave, two either way</td></tr>
@@ -990,12 +978,12 @@ held.</figcaption></figure>
 <tr><th>K1</th><td>Accompaniment's level</td></tr>
 <tr><th>K2</th><td>Bass octave</td></tr>
 <tr><th>K3</th><td>Polyrhythm, 1/2 to 2/1</td></tr>
-<tr><th>K4</th><td>What the polyrhythm is over</td></tr>
+<tr><th>K4</th><td>What polyrhythm is over</td></tr>
 <tr><th>PRESET</th><td>Polyrhythm EVEN or SNAPPED</td></tr>
 <tr><th>SELECT</th><td>Bar length: own, 2 to 9 beats, 5/8 to 17/8</td></tr>
 <tr><th>ALGO</th><td>What has that length</td></tr>
 </table>
-<h4>Accompaniment's page (SEQ)</h4>
+<h4>Accompaniment page (SEQ)</h4>
 <table class="ref">
 <tr><th>SELECT</th><td>Style</td></tr>
 <tr><th>K1</th><td>Chords' rhythm</td></tr>
@@ -1006,7 +994,7 @@ held.</figcaption></figure>
 <tr><th>ALGO</th><td>DROP step: MIXED, CHORD, SCALE; or WALK, any line</td></tr>
 <tr><th>Lowest 12 keys</th><td>The bottom note, while it plays</td></tr>
 </table>
-<h4>Sequencer's page (SEQ twice)</h4>
+<h4>Sequencer page (SEQ twice)</h4>
 <table class="ref">
 <tr><th>REC</th><td>Enter steps from the cursor; held 1 s: empty the pattern</td></tr>
 <tr><th>A key</th><td>While entering: its note, to the step</td></tr>
@@ -1027,7 +1015,7 @@ decay</td></tr>
 <tr><th>FX, CHORUS</th><td>K1 rate, K2 depth, K3 mix, K4 on or off</td></tr>
 <tr><th>FX, DELAY</th><td>K1 time, K2 repeats, K3 mix, K4 on or off</td></tr>
 <tr><th>FX, REVERB</th><td>K1 type, K2 decay, K3 mix, K4 on or off</td></tr>
-<tr><th>FX, SENDS</th><td>K1 the bass and chords, K2 the drums</td></tr>
+<tr><th>FX, SENDS</th><td>K1 bass and chords, K2 drums</td></tr>
 <tr><th>EDIT, OP</th><td>K1 level, K2 ratio, K3 fine, K4 detune; SELECT: rates 1 to 4; levels 1 to 4; velocity,
 key rate, amp mod, fixed; break point, left and right depth; left and right curve</td></tr>
 <tr><th>EDIT, PIT</th><td>K1 transpose, K2 glide, K3 glissando; SELECT: pitch envelope rates; its levels</td></tr>
@@ -1061,25 +1049,25 @@ algorithm, K2 feedback level, K3 oscillator sync</td></tr>
 <!-- ------------------------------------------------------------------ -->
 <section class="chapter" id="notyet">
 <h2><span class="n">15</span>Not there yet</h2>
-<p>The home screen lists one place that does not open, and a few of the printed buttons are waiting for the thing
+<p>Home screen lists one place that does not open, and a few of the printed buttons are waiting for the thing
 they are printed for. This is what is missing, with the issue on GitHub where each is followed.</p>
 <table class="def">
 <tr><th>A beat from the ensemble</th><td>The FM-1 follows a host's beat and bar line, and today only the bridge can
 say them, from a DAW's MIDI clock or its own count. The ensemble itself, the Dashboard's plugin, and the iPhone app
 carry a tempo and no beat, and no time signature. <span class="via">#5</span></td></tr>
-<tr><th>The next chord, everywhere</th><td>The bass leads into a change when the ensemble announces it (the
+<tr><th>The next chord, everywhere</th><td>Bass leads into a change when the ensemble announces it (the
 Dashboard's pointer over a target, a prewritten piece). The bridge sees that as often as it reads the ensemble, so
 a short hover is missed, and the plugin and the iPhone app do not say it. <span class="via">#31</span></td></tr>
 <tr><th>More effects</th><td>There is a chorus, a delay, and a reverb, in that order and in mono. Distortion beyond
-the filter's drive, a phaser, and choosing the order are not there. <span class="via">#42</span></td></tr>
-<tr><th>More in the sequencer</th><td>Steps hold one note each, at one loudness, with no ties and no swing; a
+filter's drive, a phaser, and choosing the order are not there. <span class="via">#42</span></td></tr>
+<tr><th>More in sequencer</th><td>Steps hold one note each, at one loudness, with no ties and no swing; a
 pattern is entered step by step, with no recording of what you play in time. <span class="via">#43</span></td></tr>
 <tr><th>More in the patterns</th><td>Your own patterns (chapter 11) have no swing, no fill-in of your own, and
 sixteen steps at most; a bass step has one loudness and lasts to the next. <span class="via">#33</span></td></tr>
 <tr><th>Tuning on MIDI out</th><td>Quarter tones sound on the FM-1 itself; the notes it passes on to other
 instruments are plain. <span class="via">#40</span></td></tr>
-<tr><th>Melody maker</th><td>Listed on the home screen. <span class="via">#35</span></td></tr>
-<tr><th>Filters for the accompaniment</th><td>The filter is over your own part only. <span class="via">#37</span></td></tr>
+<tr><th>Melody maker</th><td>Listed on home screen. <span class="via">#35</span></td></tr>
+<tr><th>Filters for accompaniment</th><td>Filter is over your own part only. <span class="via">#37</span></td></tr>
 <tr><th>The phone, for everyone</th><td>The iPhone app leads FM-1s on a branch of the Dashboard, not in the App
 Store's version; Android has no such control. <span class="via">#9</span></td></tr>
 </table>
@@ -1095,31 +1083,31 @@ other program has the FM-1's MIDI port open. With the iPhone app, check that it 
 that its FM-1 control says connected. LOST clears by itself when the harmony arrives again.</td></tr>
 <tr><th>It follows, and the scale never changes</th><td>The bridge may be following a different ensemble from the one
 the host is in. Press SEL and choose it from the list, or start the bridge with the ensemble's exact name.</td></tr>
-<tr><th>Bluetooth does not connect</th><td>On the FM-1, check BLUETOOTH is ON in the settings. Only one thing can
+<tr><th>Bluetooth does not connect</th><td>On the FM-1, check BLUETOOTH is ON in settings. Only one thing can
 hold the FM-1's Bluetooth at a time: to use the bridge (started with <code>--ble</code>), turn the iPhone app's FM-1
 control off first, and to use the phone, quit the bridge. It is normal for the FM-1 to be missing from a computer's
 or a phone's Bluetooth settings.</td></tr>
 <tr><th>The harmony jumps back and forth</th><td>Two senders are leading at once, a phone and a bridge for example.
-Stop one of them, or set LISTEN TO in the settings to the input you want.</td></tr>
+Stop one of them, or set LISTEN TO in settings to the input you want.</td></tr>
 <tr><th>The harmony never changes, and the corner says LOST</th><td>LISTEN TO may be set to an input nothing is
 arriving at, or to NONE. Set it back to ANY.</td></tr>
-<tr><th>The colours look pale, or too strong</th><td>Turn K4 on the harmony view.</td></tr>
+<tr><th>The colours look pale, or too strong</th><td>Turn K4 on harmony view.</td></tr>
 <tr><th>The installer does not find the FM-1</th><td>Stop the bridge first: it holds the USB connection. Then check
 the cable and that the FM-1 is switched on.</td></tr>
 <tr><th>A key makes no sound</th><td>In FILTER, keys outside the harmony are silent, and in STACK with white keys only the black keys
-are. In RHYTHMICON a held key sounds at its next pulse. While the accompaniment plays, the lowest twelve keys choose the bottom note. In EDIT the labelled black keys
-choose sections, and on the drums page the keys play drums.</td></tr>
+are. In RHYTHMICON a held key sounds at its next pulse. While accompaniment plays, the lowest twelve keys choose the bottom note. In EDIT the labelled black keys
+choose sections, and on drums page the keys play drums.</td></tr>
 <tr><th>A held note stops by itself</th><td>All twelve voices were sounding and another note came in, or the FM-1
-ran short of time and gave a voice up. Fewer effects, or fewer notes held under the accompaniment, leave more
+ran short of time and gave a voice up. Fewer effects, or fewer notes held under accompaniment, leave more
 room.</td></tr>
-<tr><th>The screen has gone dim</th><td>DIM SCREEN in the settings is on. Touch anything to bring it back, or set it
+<tr><th>The screen has gone dim</th><td>DIM SCREEN in settings is on. Touch anything to bring it back, or set it
 to NEVER.</td></tr>
-<tr><th>Only one note at a time</th><td>MONO is on: EDIT and the black key POLY, or VOICES in the settings.</td></tr>
-<tr><th>The rhythm sounds strange</th><td>Look beside the tempo on the harmony view. A polyrhythm or a bar length
+<tr><th>Only one note at a time</th><td>MONO is on: EDIT and the black key POLY, or VOICES in settings.</td></tr>
+<tr><th>The rhythm sounds strange</th><td>Look beside the tempo on harmony view. A polyrhythm or a bar length
 left on shows there; set them back with PLAY held and K3 (to 1/1) or SELECT (to STYLE'S OWN).</td></tr>
-<tr><th>The bass is hard to hear</th><td>On a small speaker, raise its octave with PLAY held and K2, or choose another
-bass sound on the accompaniment's page.</td></tr>
-<tr><th>Everything is in a muddle</th><td>RESET EVERYTHING, the last row under ADVANCED in the settings (GLO): K1 to YES, then SEL.
+<tr><th>Bass is hard to hear</th><td>On a small speaker, raise its octave with PLAY held and K2, or choose another
+bass sound on accompaniment page.</td></tr>
+<tr><th>Everything is in a muddle</th><td>RESET EVERYTHING, the last row under ADVANCED in settings (GLO): K1 to YES, then SEL.
 Or hold HOME while switching on. Every setting goes back to how the firmware first started.</td></tr>
 <tr><th>The FM-1 does not start after an install</th><td>Install again. If it will not take an install, use one of
 the recovery tools in <code>docs/RESEARCH.md</code>, then put M-VAVE's firmware or this one back.</td></tr>
@@ -1141,7 +1129,7 @@ MPL-2.0 and Apache-2.0; sources and changes are in <code>app/third_party/saadet-
 are ported from Tonalign, Scale Navigator's plugin.</td></tr>
 <tr><th>Scale Navigator</th><td>The scale network, the polygons of the scale classes, the root colours, and the mark
 on the cover. The colours are the Dashboard's own twelve.</td></tr>
-<tr><th>The accompaniment</th><td>The engine began in a companion project of the author's. The walking bass follows the
+<tr><th>Accompaniment</th><td>The engine began in a companion project of the author's. Walking bass follows the
 method of Ed Friedland's <i>Building Walking Bass Lines</i>; nothing from the book is reproduced. The styles and
 fills are written from common practice.</td></tr>
 </table>

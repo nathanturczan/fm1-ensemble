@@ -114,32 +114,32 @@
 <text x="30" y="870" font-size="22" fill="#111111" text-anchor="start" font-weight="700" letter-spacing="1.5">BUTTONS</text>
 <line x1="30" y1="880" x2="450" y2="880" stroke="#111111" stroke-width="2"/>
 <text x="30" y="910" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >FX</text>
-<text x="134" y="910" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >The filter's page</text>
+<text x="134" y="910" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >Filter page</text>
 <text x="30" y="944" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >SEL</text>
 <text x="134" y="944" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >The ensembles to follow;</text>
 <text x="134" y="971" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >in a list, opens the entry</text>
 <text x="30" y="1005" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >ENV</text>
-<text x="134" y="1005" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >The envelope's page</text>
+<text x="134" y="1005" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >Envelope page</text>
 <text x="30" y="1039" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >LFO</text>
-<text x="134" y="1039" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >The LFO's page</text>
+<text x="134" y="1039" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >LFO page</text>
 <text x="30" y="1073" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >EDIT</text>
 <text x="134" y="1073" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >The sound's operators: the</text>
 <text x="134" y="1100" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >labelled black keys choose</text>
 <text x="30" y="1134" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >GLO</text>
-<text x="134" y="1134" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >The settings</text>
+<text x="134" y="1134" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >Settings</text>
 <text x="134" y="1161" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >(in EDIT: the GLO section)</text>
 <text x="30" y="1195" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >HOME</text>
-<text x="134" y="1195" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >The harmony view; from</text>
-<text x="134" y="1222" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >there, the home screen</text>
+<text x="134" y="1195" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >Harmony view; from</text>
+<text x="134" y="1222" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >there, home screen</text>
 <text x="490" y="870" font-size="22" fill="#111111" text-anchor="start" font-weight="700" letter-spacing="1.5"></text>
 <line x1="490" y1="880" x2="910" y2="880" stroke="#111111" stroke-width="2"/>
 <text x="490" y="910" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >SAVE</text>
-<text x="594" y="910" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >Keeps the settings now</text>
+<text x="594" y="910" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >Keeps settings now</text>
 <text x="490" y="944" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >ARP</text>
 <text x="594" y="944" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >Arpeggiator: on, latch, off.</text>
 <text x="594" y="971" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >Held: K1 rate, K2 range</text>
 <text x="490" y="1005" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >SEQ</text>
-<text x="594" y="1005" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >The accompaniment's page</text>
+<text x="594" y="1005" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >Accompaniment page</text>
 <text x="490" y="1039" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >PLAY</text>
 <text x="594" y="1039" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >Accompaniment on and off.</text>
 <text x="594" y="1066" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >Held: K1 level, K2 bass octave,</text>
@@ -165,11 +165,11 @@
 <text x="1054" y="1039" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >The loaded sound's FM algorithm</text>
 <text x="950" y="1073" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >KNOB1–4</text>
 <text x="1054" y="1073" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >The four values of the page:</text>
-<text x="1054" y="1100" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >on the harmony view K1 source,</text>
+<text x="1054" y="1100" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >on harmony view K1 source,</text>
 <text x="1054" y="1127" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >K2 mode, K3 interrupt</text>
 <text x="950" y="1161" font-size="21" fill="#111111" text-anchor="start" font-weight="700" >KEYS</text>
 <text x="1054" y="1161" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >F3 to G5. The black keys' labels</text>
 <text x="1054" y="1188" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >work in EDIT; the lowest twelve</text>
 <text x="1054" y="1215" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >choose the bottom note while</text>
-<text x="1054" y="1242" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >the accompaniment plays</text>
+<text x="1054" y="1242" font-size="21" fill="#333333" text-anchor="start" font-weight="500" >accompaniment plays</text>
 </svg>

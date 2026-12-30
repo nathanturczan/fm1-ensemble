@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: MPL-2.0
 """docs/img/panel.svg and docs/img/mark.svg: the FM-1's panel as a diagram, and the Scale Navigator mark.
 
-The layout is the one docs/FM1-NOTES.md records ("What the panel prints"): the positions from fm1-emulator's panel
+The layout is the one docs/FM1-NOTES.md records ("What panel prints"): the positions from fm1-emulator's panel
 (src/hw/pi32v2/fm1-panel.c, measured from the product photo), the words as printed. A diagram, not the product's
-artwork. The mark's corners are the title screen's (app/app.c, LOGO_V).
+artwork. The mark's corners are title screen's (app/app.c, LOGO_V).
 
   python3 docs/manual/panel.py
 """
@@ -81,18 +81,18 @@ def panel():
             y += 7
 
     col(30, 870, "BUTTONS", [
-        ("FX", ["The filter's page"]),
+        ("FX", ["Filter page"]),
         ("SEL", ["The ensembles to follow;", "in a list, opens the entry"]),
-        ("ENV", ["The envelope's page"]),
-        ("LFO", ["The LFO's page"]),
+        ("ENV", ["Envelope page"]),
+        ("LFO", ["LFO page"]),
         ("EDIT", ["The sound's operators: the", "labelled black keys choose"]),
-        ("GLO", ["The settings", "(in EDIT: the GLO section)"]),
-        ("HOME", ["The harmony view; from", "there, the home screen"]),
+        ("GLO", ["Settings", "(in EDIT: the GLO section)"]),
+        ("HOME", ["Harmony view; from", "there, home screen"]),
     ], 420)
     col(490, 870, "", [
-        ("SAVE", ["Keeps the settings now"]),
+        ("SAVE", ["Keeps settings now"]),
         ("ARP", ["Arpeggiator: on, latch, off.", "Held: K1 rate, K2 range"]),
-        ("SEQ", ["The accompaniment's page"]),
+        ("SEQ", ["Accompaniment page"]),
         ("PLAY", ["Accompaniment on and off.", "Held: K1 level, K2 bass octave,", "K3 and K4 polyrhythm,",
                   "SELECT and ALGORITHM bar length"]),
         ("REC", ["A fill-in while it plays.", "Stopped, held a second:", "Bluetooth off or on"]),
@@ -103,9 +103,9 @@ def panel():
         ("SELECT", ["Moves through lists and rows"]),
         ("PRESETS", ["The sound"]),
         ("ALGORITHM", ["", "The loaded sound's FM algorithm"]),
-        ("KNOB1–4", ["The four values of the page:", "on the harmony view K1 source,", "K2 mode, K3 interrupt"]),
+        ("KNOB1–4", ["The four values of the page:", "on harmony view K1 source,", "K2 mode, K3 interrupt"]),
         ("KEYS", ["F3 to G5. The black keys' labels", "work in EDIT; the lowest twelve", "choose the bottom note while",
-                  "the accompaniment plays"]),
+                  "accompaniment plays"]),
     ], 420)
     o.append("</svg>")
     (OUT / "panel.svg").write_text("\n".join(o) + "\n")

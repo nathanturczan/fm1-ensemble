@@ -60,9 +60,8 @@ each key is bent. They go before the eight values of the same state:
   pitch within a quarter tone of it (`fitToScale`), then names the key that pitch sits on.
 - A pitch with no key (more pitches than free keys) is left out; the bridge says so in its log.
 
-On the FM-1 a key's tuning holds in every octave and for every part: the keys, notes arriving over MIDI, the
-arpeggiator, and the accompaniment's bass and chords. A note that is held while its key's tuning changes moves to
-the new pitch over a few milliseconds. While any key is bent the accompaniment's bass uses no chromatic approach
+On the FM-1 a key's tuning holds in every octave and for every part: the keys, notes arriving over MIDI, arpeggiator, and accompaniment's bass and chords. A note that is held while its key's tuning changes moves to
+the new pitch over a few milliseconds. While any key is bent accompaniment's bass uses no chromatic approach
 notes, since one would be a plain twelve-tone note among bent ones. Notes sent on to MIDI out are plain note
 numbers: the tuning does not travel with them.
 
@@ -143,7 +142,7 @@ twelve-key terms as the state:
 
 Both sets empty means nothing is next: a host sends that when a hover ends. A next that equals the harmony in
 force is ignored, so the moment between the change arriving and the host clearing it does no harm. It is a guess,
-not a promise: the FM-1 only aims at it (the accompaniment's approach notes, a walking bass's line, the run of a
+not a promise: the FM-1 only aims at it (accompaniment's approach notes, a walking bass's line, the run of a
 fill-in) and plays nothing from it. A next scale's bent keys are not carried: it is read on the twelve keys.
 
 Sources today: `tools/room_bridge.py` passes on the room's `hoverScale` / `hoverChord` (the Dashboard's pointer over
@@ -211,7 +210,7 @@ on channel 16, by the way the state came (USB or Bluetooth; nothing at the MIDI 
 | 61 | the FM-1's ID, bits 14–15 |
 | 62 | the ID, bits 7–13 |
 | 63 | the ID, bits 0–6 |
-| 64 | what it is doing: bit 0 PLAY is running, bit 1 the arp is on, bit 6 it has no ID (61 to 63 are then 0) |
+| 64 | what it is doing: bit 0 PLAY is running, bit 1 arp is on, bit 6 it has no ID (61 to 63 are then 0) |
 | 65 | commit: the XOR of the four values, XOR `0x4D` |
 
 The ID is the four hex digits of the FM-1's name, `FM1-3B9C` (the name it has on USB and Bluetooth). It is sent
@@ -260,4 +259,4 @@ and joins it again by itself after that; LISTEN TO has WI-FI in this build.
 A host sends its state again every few seconds though nothing changed (`tools/room_bridge.py --repeat`, 5 by
 default). An FM-1 that is switched on or plugged in later then catches up, and every FM-1 knows the host is
 there: after 15 seconds without a good state the screen says LOST and the last harmony stays. A repeat that changes
-nothing does not count as a change of harmony (held notes and the arp are left alone).
+nothing does not count as a change of harmony (held notes and arp are left alone).

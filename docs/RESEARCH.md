@@ -240,7 +240,7 @@ Outside prompts for further research are in [RESEARCH-PROMPTS.md](RESEARCH-PROMP
 
 ## Sources of rhythm, bass, and chord patterns (research Nathan ran with Perplexity, 2026-12-26)
 
-For the accompaniment (issue #31). Saved as pasted. Nothing here has been checked: not the licences, not the counts,
+For accompaniment (issue #31). Saved as pasted. Nothing here has been checked: not the licences, not the counts,
 not the links. Perplexity says it is not legal advice and that it has not read every licence. Nathan's requirement is
 that patterns be attested: real rhythms that people play.
 
@@ -345,7 +345,7 @@ The agent flagged that the host's message carries no next chord, so the computed
 
 ## Drum synthesis (2026-12-26)
 
-Read for the accompaniment's drum synth (`app/drums.c`, issue #32). What the sources agree on, and what was taken:
+Read for accompaniment's drum synth (`app/drums.c`, issue #32). What the sources agree on, and what was taken:
 
 - **A drum is its own small synth.** The classic machines give each drum a circuit of its own, and the FM drum
   tutorials end in the same place: a pitch envelope, a short click, and a real noise source. FM by itself has no

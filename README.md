@@ -1,9 +1,9 @@
 # Scale Navigator Ensemble: firmware for the M-VAVE FM-1
 
 <p>
-  <img src="docs/img/title.png" width="240" alt="The title screen: the Scale Navigator mark">
-  <img src="docs/img/harmony.png" width="240" alt="The harmony view, following an ensemble in A♭ diatonic">
-  <img src="docs/img/harmony_poly.png" width="240" alt="The harmony view with the accompaniment playing, a polyrhythm, and a bar of seven beats">
+  <img src="docs/img/title.png" width="240" alt="Title screen: the Scale Navigator mark">
+  <img src="docs/img/harmony.png" width="240" alt="Harmony view, following an ensemble in A♭ diatonic">
+  <img src="docs/img/harmony_poly.png" width="240" alt="Harmony view with accompaniment playing, a polyrhythm, and a bar of seven beats">
 </p>
 
 Made for the LA Laptop Orchestra. An FM-1 that follows a Scale Navigator ensemble: a host sends the scale, the
@@ -22,14 +22,14 @@ pattern of your own and an arp over the harmony with nothing held, pressure to b
 DX7 banks at the MIDI jack, a shorter settings list with ADVANCED, and a bridge that runs in the browser.
 
 <p>
-  <img src="docs/img/home.png" width="180" alt="The home screen">
-  <img src="docs/img/accompaniment.png" width="180" alt="The accompaniment's page">
-  <img src="docs/img/envelope.png" width="180" alt="The envelope, drawn as its shape">
-  <img src="docs/img/filter.png" width="180" alt="The filter's page">
-  <img src="docs/img/drums.png" width="180" alt="The drums' page">
+  <img src="docs/img/home.png" width="180" alt="Home screen">
+  <img src="docs/img/accompaniment.png" width="180" alt="Accompaniment page">
+  <img src="docs/img/envelope.png" width="180" alt="Envelope, drawn as its shape">
+  <img src="docs/img/filter.png" width="180" alt="Filter page">
+  <img src="docs/img/drums.png" width="180" alt="Drums page">
 </p>
 
-## The panel
+## Panel
 
 The firmware follows the words printed on the FM-1 wherever it can.
 
@@ -77,41 +77,40 @@ App Store's version yet. The app must stay in front with the screen on, and it d
 
 **Anything that sends the message.** It is MIDI on channel 16: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-One leader at a time: two senders overwrite each other every few seconds. LISTEN TO, in the settings, takes
+One leader at a time: two senders overwrite each other every few seconds. LISTEN TO, in settings, takes
 the harmony from USB, Bluetooth, or the TRS jack alone, or from none. The corner of the screen says how the harmony
 is arriving (USB, BLE, or TRS), LOST when nothing has arrived for 15 seconds, and SOLO when nothing has since
 switch-on (it then plays in C diatonic).
 
 ## A short tour
 
-<img src="docs/img/harmony_name.png" width="200" align="right" alt="The harmony view with the chord G13♭9 over an octatonic scale">
+<img src="docs/img/harmony_name.png" width="200" align="right" alt="Harmony view with the chord G13♭9 over an octatonic scale">
 
-- **Play in the harmony.** On the harmony view K1 chooses the scale or the chord, K2 what happens to a key outside
+- **Play in the harmony.** On harmony view K1 chooses the scale or the chord, K2 what happens to a key outside
   it (CORRECTIVE, FILTER, STACK, and five more), and K3 whether held notes move with the harmony. The chord's name is large, with its notes
   under it. The keyboard on the screen shows which note every key will sound.
 - **Sounds.** PRESET chooses among sixteen FM sounds and your own, in 128 places: DX7 banks and voices sent as SysEx
   over USB or Bluetooth (`tools/dx7_bank.py BANK.syx`), and sounds kept with SAVE held. ENV, LFO, FX (a filter with
   drive), and EDIT (every value of the DX7 voice, on the labelled black keys, with MONO and POLY) shape the loaded
   one. FX also has a chorus, a delay that follows the tempo, and a reverb, each switched on by itself.
-- **The accompaniment.** PLAY starts and stops it. SEQ opens its page: thirteen styles and RESULTANT (a rhythm made from two or three numbers), the chords' rhythm, and the
-  bass line, which may be the style's own, a walking bass worked out every bar, one of a bank, or one of twenty
+- **Accompaniment.** PLAY starts and stops it. SEQ opens its page: thirteen styles and RESULTANT (a rhythm made from two or three numbers), chords' rhythm, and bass line, which may be the style's own, a walking bass worked out every bar, one of a bank, or one of twenty
   four-bar lines kept only as a rhythm and a shape. The lowest twelve keys choose the chord's bottom note. REC is a
   fill-in.
-- **The step sequencer.** SEQ twice: sixteen patterns of up to sixteen steps on your own sound, entered with REC and
-  the keys, run by PLAY in step with the accompaniment. Each step is mapped to the harmony as it plays, so a pattern
+- **Step sequencer.** SEQ twice: sixteen patterns of up to sixteen steps on your own sound, entered with REC and
+  the keys, run by PLAY in step with accompaniment. Each step is mapped to the harmony as it plays, so a pattern
   follows the ensemble.
 - **Polyrhythm and bar length.** With PLAY held, K3 puts the bar on another grid (1/2 to 2/1): the bar keeps its length,
   its beats become more or fewer and stay even, and each plays the nearest beat of the pattern. PRESET with PLAY held
   chooses the older way instead, SNAPPED, which moves every hit to the nearest step and swings unevenly. SELECT
-  changes the bar's length in beats. Each is over everything or over the drums, the drums and chords, or the bass
+  changes the bar's length in beats. Each is over everything or over drums, drums and chords, or bass
   alone.
-- **Everything else.** HOME, from the harmony view, lists every place: the sounds by name, the drums (eleven, each
-  with its tune, decay, tone, and snap), and the settings.
+- **Everything else.** HOME, from harmony view, lists every place: the sounds by name, drums (eleven, each
+  with its tune, decay, tone, and snap), and settings.
 - **Quarter tones.** A host's scale with pitches between the keys sits on its twelve keys with those keys bent, for
-  the keys, the arp, and the accompaniment; the screen names them with the four standard quarter-tone signs
+  the keys, arp, and accompaniment; the screen names them with the four standard quarter-tone signs
   ([the message](docs/PROTOCOL.md#bent-keys-quarter-tones-and-other-tunings)). The bridge sends them, and so does
   the iPhone app on its branch; notes passed on to MIDI out stay plain.
-- **Starting over.** RESET EVERYTHING is the last row under ADVANCED in the settings (GLO, SELECT to ADVANCED, SEL): K1 to YES, then SEL. HOME held while
+- **Starting over.** RESET EVERYTHING is the last row under ADVANCED in settings (GLO, SELECT to ADVANCED, SEL): K1 to YES, then SEL. HOME held while
   switching on does the same.
 
 What is not there yet (a beat and a time signature from the ensemble itself, which today only the bridge's `--clock` and `--own-beat` supply; keeping a shaped sound) is the manual's chapter 15 and the [issues](https://github.com/nathanturczan/fm1-ensemble/issues).
@@ -129,8 +128,7 @@ What is not there yet (a beat and a time signature from the ensemble itself, whi
 
 Every push is built by GitHub Actions, which keeps the `.fwsc` as the run's artifact.
 
-- `app/` the firmware (`app.c`, `app.h`, `fm1.toml`), its simulator checks in `app/tests/`; `app/accomp/` the
-  accompaniment's engine, styles, and checks; `app/drums.c` its drum synth; `app/filter.c` the player's filter; `app/fx.c` the effects;
+- `app/` the firmware (`app.c`, `app.h`, `fm1.toml`), its simulator checks in `app/tests/`; `app/accomp/` accompaniment's engine, styles, and checks; `app/drums.c` its drum synth; `app/filter.c` the player's filter; `app/fx.c` effects;
   `app/clock.h` the beat; `app/sa/` and `app/third_party/` the FM voice
 - `tools/snstate.py` sends a state from a computer (or prints it for the simulator); `tools/room_bridge.py`
   follows a Scale Navigator room and passes its state on; `tools/dx7_bank.py` sends DX7 voices;
@@ -144,17 +142,17 @@ text in `docs/manual/manual.html`: the manual is the one place the controls are 
 
 ## The sound
 
-A DX7-compatible six-operator FM voice, twelve notes at once (shared by your playing, the bass, and the chords when
-the accompaniment runs; a voice is given up before the processor runs out of time): saadet's FM6 (Kerem Kilic, Ellic Studio; MSFA's synthesis by Google, Pascal Gauthier, and
+A DX7-compatible six-operator FM voice, twelve notes at once (shared by your playing, bass, and chords when
+accompaniment runs; a voice is given up before the processor runs out of time): saadet's FM6 (Kerem Kilic, Ellic Studio; MSFA's synthesis by Google, Pascal Gauthier, and
 Jean Pierre Cimalando), as RemoteFM1 packaged it for fm1-base. Sources, licences, and changes:
-`app/third_party/saadet-fm6/PROVENANCE.md`. The drums are a small synth of their own beside it
-(`app/drums.c`; docs/RESEARCH.md, "Drum synthesis"), and the filter over your part and the effects are the firmware's
-(`app/filter.c`, `app/fx.c`; the reverb's arrangement is Freeverb's, which is public domain). No DX7 voices of Yamaha's are in this repository.
+`app/third_party/saadet-fm6/PROVENANCE.md`. Drums are a small synth of their own beside it
+(`app/drums.c`; docs/RESEARCH.md, "Drum synthesis"), and filter over your part and effects are the firmware's
+(`app/filter.c`, `app/fx.c`; reverb's arrangement is Freeverb's, which is public domain). No DX7 voices of Yamaha's are in this repository.
 
 The screen is greys and white; the only colour is Scale Navigator's root colours and the four knobs'. The root
 colours are the Dashboard's own twelve
 ([scale-navigator-dashboard#487](https://github.com/nathanturczan/scale-navigator-dashboard/issues/487)), and K4 on
-the harmony view deepens them for the FM-1's screen. The scale is
+harmony view deepens them for the FM-1's screen. The scale is
 its polygon (the shape of its class, in its root's colour), each note of the chord is in its own colour, and notes
 are spelled by the scale, with real flat and sharp signs: in the names a host sends too, which travel as plain
 letters (`Bb m7b5`) and are drawn as B♭ m7♭5 (`app/names.h` has the rule).

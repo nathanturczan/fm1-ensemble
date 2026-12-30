@@ -14,13 +14,13 @@ From fm1-base at the pinned commit (`base/README.md`, `base/include/plat.h`) and
 - MIDI in: USB, Bluetooth, TRS jack. MIDI out: USB and Bluetooth only.
 - Audio is 44.1 kHz; the app renders blocks of stereo frames in the audio interrupt.
 
-## What the panel prints
+## What panel prints
 
 The firmware follows the printed labels (Nathan, 2026-12-26: they cannot be changed, so go with them).
 
 - Over the black keys, left to right: OP1, OP2, OP3, OP4, OP5, OP6, PIT, GLO, MONO, POLY; the eleventh has no
   label. They are keys 1, 3, 5, 8, 10, 13, 15, 17, 20, 22 of 0..26.
-- The white keys are numbered 01 to 16 (the sequencer's steps).
+- The white keys are numbered 01 to 16 (sequencer's steps).
 - In M-VAVE's own open firmware the black keys' labels belong to EDIT: on its page they choose the operator, pitch,
   global, mono, or poly, and do not sound.
 
