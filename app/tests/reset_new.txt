@@ -12,7 +12,7 @@ wait 30
 release ARP
 wait 30
 expect arpsrc 2
-turn K2 -5
+turn K2 -2
 wait 30
 expect fix 7
 tap GLO
@@ -21,13 +21,13 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
-spin SELECT 4
+tap SEL
 wait 40
 spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
-said SETTING RESET EVERYTHING
+said ADVANCED RESET EVERYTHING
 turn K1 1
 wait 40
 expect resetarm 1

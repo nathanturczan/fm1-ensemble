@@ -14,7 +14,7 @@ midi BF 6E 02
 wait 60
 expect rxbad 0
 turn K1 1
-turn K2 5
+turn K2 4
 wait 30
 expect source 1
 expect fix 5

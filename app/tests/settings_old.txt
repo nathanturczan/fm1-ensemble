@@ -1,0 +1,91 @@
+# Settings kept by build d168072 (release 0.5.x's layout: K2 had twelve modes, STACK WHITE and RHYTHMICON's four among
+# them) read by this build: the same mode, with its options apart. The images in settings_d168072/ are that build's
+# simulator's flash (flash_dump) after K2 was turned to the mode in the file's name; test.sh unpacks them.
+wait 700
+flash_load out:mode3.bin
+reboot
+wait 700
+# STACK WHITE: STACK, white keys only
+expect mode 2
+expect fixopt 1
+expect fix 3
+listen
+where
+said SCALE STACK WHITE.
+key 8 down
+wait 50
+expect note -1
+key 8 up
+wait 50
+# RHYTHMICON HARMONICS, with the source at CHORD and INTERRUPT as it was turned
+flash_load out:mode9.bin
+reboot
+wait 700
+expect mode 7
+expect fixopt 4
+expect source 1
+listen
+where
+said HARMONICS RHYTHMICON.
+# GENERATORS: RHYTHMICON, every n units
+flash_load out:mode10.bin
+reboot
+wait 700
+expect mode 7
+expect fixopt 2
+listen
+where
+said SCALE RHYTHMICON UNITS.
+# GENERATORS HARMONICS: both
+flash_load out:mode11.bin
+reboot
+wait 700
+expect mode 7
+expect fixopt 6
+expect fix 11
+# THIRDS (a mode after STACK WHITE in the old list: one place down now), and what else was kept: the RESULTANT
+# style with its ratio, and WALK RHYTHM at BUSY from the settings' row it had then
+flash_load out:mode5.bin
+reboot
+wait 700
+expect mode 4
+expect fixopt 0
+expect fix 5
+expect style 13
+expect resunits 15
+expect walkrhythm 2
+listen
+where
+said SCALE THIRDS.
+# kept again in the new layout, and read as it is the next time (not moved down a second time)
+turn K1 1
+wait 7000
+reboot
+wait 700
+expect source 1
+expect mode 4
+expect fix 5
+expect style 13
+expect walkrhythm 2
+# RESET EVERYTHING (ADVANCED's last row): the mode, its options, and the RESULTANT's ratio as made
+tap GLO
+wait 60
+spin SELECT 4
+wait 40
+spin SELECT 4
+wait 40
+tap SEL
+wait 40
+spin SELECT 4
+wait 40
+spin SELECT 4
+wait 40
+spin K1 1
+wait 40
+tap SEL
+wait 300
+expect page 0
+expect mode 0
+expect fixopt 0
+expect style 0
+expect resunits 6

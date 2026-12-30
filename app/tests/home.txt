@@ -56,8 +56,8 @@ tap GLO
 wait 60
 turn SELECT 20
 wait 60
-turn SELECT -2
-wait 60
+turn SELECT -1
+wait 140
 said SETTING DIM SCREEN
 turn K1 1
 wait 60
@@ -84,27 +84,46 @@ expect dimmed 1
 master 3000
 wait 60
 expect dimmed 0
-# WALK RHYTHM, the row above DIM SCREEN (issue #49): SOME as made, PLAIN and BUSY either side
-tap GLO
+# WALK RHYTHM (issue #49), on the accompaniment's page while the bass walks: K4 to WALK RHYTHM, PRESET its value.
+# SOME as made, PLAIN and BUSY either side. Without a walking bass K4 has three things to choose, not four
+tap SEQ
 wait 60
-turn SELECT 20
+turn K4 3
 wait 60
-turn SELECT -3
+expect accpart 0
+turn K2 1
 wait 60
-said SETTING WALK RHYTHM
+said BASS WALK
+turn K4 3
+wait 60
+said PRESET SETS WALK RHYTHM
+expect accpart 3
+shot accomp_walk.png
 expect walkrhythm 1
-turn K1 1
+turn PRESET 1
 wait 60
 said WALK RHYTHM BUSY
 expect walkrhythm 2
-turn K1 -1
+turn PRESET -1
 wait 60
-turn K1 -1
+turn PRESET -1
 wait 60
 said WALK RHYTHM PLAIN
 expect walkrhythm 0
-turn K1 1
+turn PRESET 1
 wait 60
 expect walkrhythm 1
+# the bass no longer walks: the row is gone, and K4 has three again (with ALGO at WALK another line keeps
+# its own rhythm: three still)
+turn K2 -1
+wait 60
+turn ALGO -1
+wait 60
+expect accpart 0
+turn K4 -1
+wait 60
+expect accpart 2
+turn K4 1
+wait 60
 tap HOME
 wait 60

@@ -111,7 +111,13 @@ for t in held_patterns held_arprec latch_arprec odd_style bar_style voicing_late
     rm -rf app/build/host/$t && mkdir -p app/build/host/$t
     app/build/host/ensemble_host app/tests/$t.txt app/build/host/$t
 done
-# RHYTHMICON and GENERATORS: keys that pulse (issue #56)
+# settings kept by build d168072 (twelve modes on K2) read by this build
+rm -rf app/build/host/settings_old && mkdir -p app/build/host/settings_old
+for f in app/tests/settings_d168072/*.bin.gz; do
+    gunzip -c "$f" > "app/build/host/settings_old/$(basename "$f" .gz)"
+done
+app/build/host/ensemble_host app/tests/settings_old.txt app/build/host/settings_old
+# RHYTHMICON, its pulses n a bar or every n units: keys that pulse (issue #56)
 rm -rf app/build/host/rhythmicon && mkdir -p app/build/host/rhythmicon
 app/build/host/ensemble_host app/tests/rhythmicon.txt app/build/host/rhythmicon
 # RESULTANT: the style made from two or three generators (issue #56)

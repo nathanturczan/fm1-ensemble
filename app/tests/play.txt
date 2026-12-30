@@ -77,12 +77,17 @@ expect dirty 1
 tap GLO
 wait 60
 spin SELECT 4
-wait 40
+wait 10
 spin SELECT 4
-wait 40
-spin SELECT 4
-wait 40
-expect setrow 12
+wait 11
+press SEL
+wait 20
+release SEL
+wait 20
+spin SELECT 3
+wait 55
+expect setadv 1
+expect setrow 3
 said PRESSURE
 expect pressure 0
 key 7 down 100 100
@@ -111,7 +116,11 @@ wait 60
 expect vibrato 0
 # BRIGHTNESS: leaning brightens the sound and does not waver it; channel pressure from MIDI in does the same
 tap GLO
-wait 60
+wait 16
+press SEL
+wait 20
+release SEL
+wait 20
 spin K1 1
 wait 40
 said PRESSURE BRIGHTNESS
@@ -140,7 +149,11 @@ wait 600
 expect bright 0
 # BOTH: the two together
 tap GLO
-wait 60
+wait 16
+press SEL
+wait 20
+release SEL
+wait 20
 spin K1 1
 wait 40
 said PRESSURE BOTH
@@ -155,7 +168,11 @@ wait 600
 expect bright 0
 expect vibrato 0
 tap GLO
-wait 60
+wait 16
+press SEL
+wait 20
+release SEL
+wait 20
 spin K1 -1
 wait 40
 spin K1 -1

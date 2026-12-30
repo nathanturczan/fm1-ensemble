@@ -46,18 +46,22 @@ expect chgstruck 0
 expect chgblocks 13
 # NOW, in the middle of a step: in the block it arrives in, the chord struck then and not again on the step
 tap GLO
-wait 60
+wait 20
 spin SELECT 4
-wait 40
-spin SELECT 3
-wait 40
-expect setrow 7
+wait 10
+spin SELECT 4
+wait 10
+tap SEL
+spin SELECT 4
+wait 19
+expect setadv 1
+expect setrow 4
 spin K1 -1
 wait 40
 spin K1 -1
 wait 40
 said CHANGE ON NOW
-tap HOME
+tap GLO
 wait 60
 expect change 0
 wait 54
@@ -121,12 +125,17 @@ expect chgstruck 0
 expect accflam 0
 # 32ND: early in a step, taken half a step on (62 ms after the step), between steps
 tap GLO
-wait 60
-expect setrow 7
+wait 16
+press SEL
+wait 20
+release SEL
+wait 20
+expect setadv 1
+expect setrow 4
 spin K1 1
 wait 40
 said CHANGE ON 32ND
-tap HOME
+tap GLO
 wait 60
 expect change 1
 wait 33
@@ -171,14 +180,19 @@ expect chgstruck 0
 expect accflam 0
 # BEAT and BAR: on the grid (a beat is 86 blocks, a bar 344), the chord struck on it
 tap GLO
-wait 60
-expect setrow 7
+wait 16
+press SEL
+wait 20
+release SEL
+wait 20
+expect setadv 1
+expect setrow 4
 spin K1 1
 wait 40
 spin K1 1
 wait 40
 said CHANGE ON BEAT
-tap HOME
+tap GLO
 wait 60
 expect change 3
 midi BF 66 35
@@ -197,12 +211,17 @@ expect chgoff 0
 expect chgblocks 18
 expect chordpos 8
 tap GLO
-wait 60
-expect setrow 7
+wait 16
+press SEL
+wait 20
+release SEL
+wait 20
+expect setadv 1
+expect setrow 4
 spin K1 1
 wait 40
 said CHANGE ON BAR
-tap HOME
+tap GLO
 wait 60
 expect change 4
 midi BF 66 35
@@ -222,8 +241,13 @@ expect chgstruck 0
 expect accflam 0
 # NOW with changes arriving at every place in the step: each is taken, and nothing is struck twice in an instant
 tap GLO
-wait 60
-expect setrow 7
+wait 16
+press SEL
+wait 20
+release SEL
+wait 20
+expect setadv 1
+expect setrow 4
 spin K1 -1
 wait 40
 spin K1 -1
@@ -232,7 +256,7 @@ spin K1 -1
 wait 40
 spin K1 -1
 wait 40
-tap HOME
+tap GLO
 wait 60
 expect change 0
 midi BF 66 35
@@ -783,11 +807,16 @@ expect chgtakes 0
 expect chgstruck 0
 # 32ND with changes arriving at every place in the step: each is taken, and nothing is struck twice in an instant
 tap GLO
-wait 60
-expect setrow 7
+wait 16
+press SEL
+wait 20
+release SEL
+wait 20
+expect setadv 1
+expect setrow 4
 spin K1 1
 wait 40
-tap HOME
+tap GLO
 wait 60
 expect change 1
 midi BF 66 35
@@ -1352,13 +1381,14 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
-spin SELECT 4
+tap SEL
 wait 40
 spin SELECT 4
 wait 40
-spin SELECT 1
+spin SELECT 4
 wait 40
-expect setrow 17
+expect setadv 1
+expect setrow 6
 spin K1 1
 wait 40
 tap SEL

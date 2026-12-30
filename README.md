@@ -77,7 +77,7 @@ App Store's version yet. The app must stay in front with the screen on, and it d
 
 **Anything that sends the message.** It is MIDI on channel 16: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-One leader at a time: two senders overwrite each other every few seconds. LISTEN TO, on the settings page, takes
+One leader at a time: two senders overwrite each other every few seconds. LISTEN TO, in the settings, takes
 the harmony from USB, Bluetooth, or the TRS jack alone, or from none. The corner of the screen says how the harmony
 is arriving (USB, BLE, or TRS), LOST when nothing has arrived for 15 seconds, and SOLO when nothing has since
 switch-on (it then plays in C diatonic).
@@ -87,7 +87,7 @@ switch-on (it then plays in C diatonic).
 <img src="docs/img/harmony_name.png" width="200" align="right" alt="The harmony view with the chord G13♭9 over an octatonic scale">
 
 - **Play in the harmony.** On the harmony view K1 chooses the scale or the chord, K2 what happens to a key outside
-  it (CORRECTIVE, FILTER, STACK, STACK WHITE), and K3 whether held notes move with the harmony. The chord's name is large, with its notes
+  it (CORRECTIVE, FILTER, STACK, and five more), and K3 whether held notes move with the harmony. The chord's name is large, with its notes
   under it. The keyboard on the screen shows which note every key will sound.
 - **Sounds.** PRESET chooses among sixteen FM sounds and your own, in 128 places: DX7 banks and voices sent as SysEx
   over USB or Bluetooth (`tools/dx7_bank.py BANK.syx`), and sounds kept with SAVE held. ENV, LFO, FX (a filter with
@@ -111,7 +111,7 @@ switch-on (it then plays in C diatonic).
   the keys, the arp, and the accompaniment; the screen names them with the four standard quarter-tone signs
   ([the message](docs/PROTOCOL.md#bent-keys-quarter-tones-and-other-tunings)). The bridge sends them, and so does
   the iPhone app on its branch; notes passed on to MIDI out stay plain.
-- **Starting over.** RESET EVERYTHING is the last row of the settings (GLO): K1 to YES, then SEL. HOME held while
+- **Starting over.** RESET EVERYTHING is the last row under ADVANCED in the settings (GLO, SELECT to ADVANCED, SEL): K1 to YES, then SEL. HOME held while
   switching on does the same.
 
 What is not there yet (a beat and a time signature from the ensemble itself, which today only the bridge's `--clock` and `--own-beat` supply; keeping a shaped sound) is the manual's chapter 15 and the [issues](https://github.com/nathanturczan/fm1-ensemble/issues).

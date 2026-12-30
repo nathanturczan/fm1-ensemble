@@ -122,8 +122,11 @@ def script():
     add(state(), home(5), spin("SELECT", 1), "wait 1800", "shot drums.png", spin("SELECT", -1), "wait 400", "tap HOME",
         "wait 200")
     add("tap GLO", "wait 1800", "shot settings.png")
-    add(*spin("SELECT", 17), "wait 60", *spin("K1", 1), "wait 1800", "shot settings_reset.png")
-    add(*spin("K1", -1), "wait 60", *spin("SELECT", -14), "tap HOME", "wait 200")
+    # .. and under ADVANCED (SEL on the first list's last row), its last row turned to YES; HOME goes back to the
+    # first list, GLO leaves
+    add(*spin("SELECT", 7), "wait 60", "tap SEL", "wait 60", *spin("SELECT", 6), "wait 60", *spin("K1", 1), "wait 1800",
+        "shot settings_reset.png")
+    add(*spin("K1", -1), "wait 60", *spin("SELECT", -6), "tap HOME", "wait 200", *spin("SELECT", -7), "tap GLO", "wait 200")
     # the oscilloscope, with a chord held
     add(state(), spin("PRESET", 1), "wait 1800", home(8), "key 9 down", "key 13 down", "key 16 down", "wait 400",
         "shot scope.png", "key 9 up", "key 13 up", "key 16 up", "wait 80", "tap HOME", "wait 200", spin("PRESET", -1),

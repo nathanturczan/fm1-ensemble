@@ -9,7 +9,8 @@ puts every setting it touched back at the end, also after an error or Ctrl-C.
   parts (none given: --pages and --cpu):
     --pages               walk the pages; a screen-reader line and a picture of each, flagged where the text is
                           not what the manual says
-    --cpu                 the CPU table: POLY, chorus, delay, and reverb on
+    --cpu                 the CPU table: POLY, chorus, delay, and reverb on, twelve keys held in STACK (twelve
+                          notes), with the sound's place and name, because the load depends on the sound
     --clock-bug           the bridge with --clock and no clock arriving, 40 s, then without: the header every 2 s
   options:
     --install FILE.fwsc   first stop any running room_bridge.py (said), install with base/tools/fm1_install.py
@@ -26,8 +27,11 @@ beside it. Needs mido with python-rtmidi, and pillow for the pictures.
 What the firmware says, which this relies on (app/app.c app_frame): asked where it is, one line:
   ENSEMBLE[. PAGE name[: detail]]. SCALE x. CHORD x. SOURCE MODE. SOLO|LOST|VIA x[. PLAY style][. BAR x]
   [. ARP ON|LATCH notes][. SEQ ..][. BPM ..][. FX ..]. CPU n PEAK n VOICES n[ ANALOGUE n OF n WAVES][ OF n][ SHED n]
-  [ WIFI n[ RSSI n]]
+  [ WIFI n[ RSSI n]]. SOUND place name
 A line longer than 240 characters is cut, so the CPU is read on the harmony view, where the line is short.
+The settings are two lists: the detail is `ROW value` in the first, whose last row is ADVANCED (SEL opens it, HOME
+goes back), and `ADVANCED ROW value` in the second. A row is found by reading, in whichever list has it.
+The crash history is read from `log` (its lines that begin `crash`), since this firmware does not answer `crashes`.
 """
 import argparse
 import contextlib
@@ -46,10 +50,16 @@ BASE_TOOLS = HERE.parent / "base" / "tools"
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(BASE_TOOLS))
 
-FIX = ["CORRECTIVE", "FILTER", "STACK", "STACK WHITE", "DEGREES", "THIRDS", "VOICING", "BLOCK"]
-SRC = ["SCALE", "CHORD"]
+FIX = ["CORRECTIVE", "FILTER", "STACK", "DEGREES", "THIRDS", "VOICING", "BLOCK", "RHYTHMICON"]   # K2's eight
+# .. as the line names them with their options: STACK's white keys only, RHYTHMICON's pulses every n units
+FIX_SHOWN = FIX + ["STACK WHITE", "RHYTHMICON UNITS"]
+SRC = ["SCALE", "CHORD"]                 # (and HARMONICS, K1's third place in RHYTHMICON)
+ARP_PATTERNS = ["UP", "DOWN", "UP DOWN", "UP DOWN ENDS", "RANDOM", "AS PLAYED", "EACH TWICE", "0 2 1 3", "0 1 0 2",
+                "0 3 1 2", "YOUR OWN"]
+MAIN_ROWS = ["BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "FOLLOW HOST", "LISTEN TO", "DIM SCREEN", "ADVANCED"]
+ADV_ROWS = ["MIDI CHANNEL", "BEND UP", "BEND DOWN", "PRESSURE", "CHANGE ON", "FACTORY SOUNDS", "RESET EVERYTHING"]
 ARPS = ["KEYS", "SCALE", "VOICING", "CLOSED", "THIRDS"]
-ROWS_KEPT = ["VOICES", "ARP PATTERN", "BEND UP", "BEND DOWN", "PRESSURE", "WALK RHYTHM", "DIM SCREEN"]
+ROWS_KEPT = ["VOICES", "DIM SCREEN", "BEND UP", "BEND DOWN", "PRESSURE"]
 MAX_ROWS = 40                            # more detents than any page has rows
 
 
@@ -59,11 +69,12 @@ def parse_where(line):
     peak, voices, limit, shed, analogue, wifi, cut (the CPU is missing: the line was cut)."""
     d = {"raw": line, "page": "", "detail": "", "source": None, "fix": None, "host": None, "play": None,
          "bar": None, "arp": None, "arp_notes": None, "fx": [], "cpu": None, "peak": None, "voices": None,
-         "limit": None, "shed": 0, "analogue": None, "wifi": None}
+         "limit": None, "shed": 0, "analogue": None, "wifi": None, "sound": None}
     m = re.search(r"\. PAGE ([A-Z ]+?)(?:: (.*?))?\. SCALE ", line)
     if m:
         d["page"], d["detail"] = m.group(1), m.group(2) or ""
-    m = re.search(r"\. (SCALE|CHORD) (%s)\. (SOLO|LOST|VIA [A-Z]+)" % "|".join(sorted(FIX, key=len, reverse=True)), line)
+    m = re.search(r"\. (SCALE|CHORD|HARMONICS) (%s)\. (SOLO|LOST|VIA [A-Z]+)"
+                  % "|".join(sorted(FIX_SHOWN, key=len, reverse=True)), line)
     if m:
         d["source"], d["fix"], d["host"] = m.group(1), m.group(2), m.group(3)
     m = re.search(r"\. PLAY ([^.]+)", line)
@@ -75,6 +86,10 @@ def parse_where(line):
         d["arp"], d["arp_notes"] = m.group(1), m.group(2)
     m = re.search(r"\. FX((?: (?:CHORUS|DELAY|REVERB))+)", line)
     d["fx"] = m.group(1).split() if m else []
+    m = re.search(r"\. SOUND (\d+) ?(.*)$", line)   # (the line's last part: the place and the name)
+    if m:
+        d["sound"] = (int(m.group(1)), m.group(2).strip())
+        line = line[:m.start()]
     m = re.search(r"\. CPU (\d+) PEAK (\d+) VOICES (\d+)(.*)$", line)
     d["cut"] = m is None
     if m:
@@ -129,28 +144,32 @@ class FakeDev:
     """A model of the firmware's panel, enough for the steps here: the settings' rows, the harmony view's K1 and
     K2, PLAY, the bar, the arp and its notes, the effects, SEQ's pages, the menu. For --dry-run and the tests.
     `drop`: every nth turn is lost, as a detent sometimes is."""
-    ROWS = [("BLUETOOTH", ["ON", "OFF"]), ("BACKING LEVEL", [str(v) for v in range(0, 130, 5)]),
-            ("DRUM LEVEL", [str(v) for v in range(0, 130, 5)]), ("VOICES", ["MONO", "POLY"]),
-            ("ARP RATE", ["1/4", "1/8", "1/16", "1/32"]), ("ARP OCTAVES", ["1", "2", "3"]),
-            ("ARP PATTERN", ["UP", "DOWN", "UP DOWN", "UP DOWN ENDS", "RANDOM", "AS PLAYED", "EACH TWICE", "0 2 1 3",
-                             "0 1 0 2", "0 3 1 2", "YOUR OWN"]),
-            ("CHANGE ON", ["NOW", "32ND", "STEP", "BEAT", "BAR"]), ("LISTEN TO", ["ANY", "USB", "BLUETOOTH", "TRS", "NONE"]),
-            ("MIDI CHANNEL", ["ANY", "1", "4"]), ("BEND UP", [str(v) for v in range(25)]),
-            ("BEND DOWN", [str(v) for v in range(25)]), ("PRESSURE", ["OFF", "VIBRATO", "BRIGHTNESS", "BOTH"]),
-            ("FOLLOW HOST", ["OFF", "PLAY"]), ("WALK RHYTHM", ["PLAIN", "SOME", "BUSY"]),
-            ("DIM SCREEN", ["NEVER", "1 MIN", "5 MIN", "15 MIN"]), ("FACTORY SOUNDS", ["NO"]), ("RESET EVERYTHING", ["NO"])]
+    VALS = {"BLUETOOTH": ["ON", "OFF"], "BACKING LEVEL": [str(v) for v in range(0, 130, 5)],
+            "DRUM LEVEL": [str(v) for v in range(0, 130, 5)], "VOICES": ["MONO", "POLY"], "FOLLOW HOST": ["OFF", "PLAY"],
+            "LISTEN TO": ["ANY", "USB", "BLUETOOTH", "TRS", "NONE"], "DIM SCREEN": ["NEVER", "1 MIN", "5 MIN", "15 MIN"],
+            "ADVANCED": ["SEL OPENS"], "MIDI CHANNEL": ["ANY", "1", "4"], "BEND UP": [str(v) for v in range(25)],
+            "BEND DOWN": [str(v) for v in range(25)], "PRESSURE": ["OFF", "VIBRATO", "BRIGHTNESS", "BOTH"],
+            "CHANGE ON": ["NOW", "32ND", "STEP", "BEAT", "BAR"], "FACTORY SOUNDS": ["NO"], "RESET EVERYTHING": ["NO"]}
+    ROWS = list(VALS.items())            # the first list, then ADVANCED's (MAIN_ROWS + ADV_ROWS, in that order)
     MENU = ["HARMONY", "ACCOMPANIMENT", "SOUNDS", "SOUND DESIGN", "ENSEMBLES", "DRUMS", "SETTINGS", "SEQUENCER",
             "OSCILLOSCOPE", "PATTERNS", "MELODY MAKER"]
-    STYLES = ["ROCK", "BOSSA NOVA", "SWING", "BALLAD"]
+    STYLES = ["ROCK", "BOSSA NOVA", "SWING", "BALLAD", "RESULTANT"]
+    MOVES = ["MIXED", "CHORD", "SCALE", "WALK"]
+    BASSES = ["STYLE'S OWN", "WALK", "ROOT", "ROOT BEATS", "ROOT FIFTH", "EIGHTHS"]
+    PARTS = ["BASS SOUND", "CHORD SOUND", "DRUM LEVEL", "WALK RHYTHM"]
     BARS = ["STYLE'S OWN"] + ["%d BEATS" % n for n in range(2, 10)] + ["%d/8" % n for n in range(5, 19, 2)]
     FXROWS = ["CUTOFF AND DRIVE", "KEY AND ENVELOPE", "CHORUS", "DELAY", "REVERB", "SENDS"]
     DPROWS = ["KICK", "SNARE", "RIM", "CLAP", "HAT", "OPEN HAT", "TOM 1", "TOM 2", "TOM 3", "RIDE", "CRASH", "BASS",
               "CHORDS", "CHAIN"]
     name = "a model (dry run)"
 
-    def __init__(self, drop=0, image="plain"):
+    def __init__(self, drop=0, image="plain", late=0, crash=False, old=False):
         self.val = {n: 1 if n == "VOICES" else 2 if n.startswith("BEND") else 0 for n, _ in self.ROWS}
-        self.row = 5
+        self.row = 5                     # (the cursor: an index in ROWS; past the first list it is in ADVANCED)
+        self.white = self.units = self.harm = False
+        self.pattern = self.move = self.part = self.bass = 0
+        self.late, self.stale = late, None   # `late`: the read after GLO still has the page before, that many times
+        self.crash, self.old = crash, old    # a crash record in the log; `old`: no answer to `crashes`, as ours
         self.page = ""
         self.menu = self.frow = self.dprow = 0
         self.source = self.fix = self.style = self.bar = self.arp_notes = 0
@@ -171,10 +190,22 @@ class FakeDev:
         if self.listening:
             self.saidq.append(("%s %s" % (a, b)).strip())
 
+    def fix_name(self):
+        return FIX[self.fix] + (" WHITE" if FIX[self.fix] == "STACK" and self.white else
+                                " UNITS" if FIX[self.fix] == "RHYTHMICON" and self.units else "")
+
+    def src_name(self):
+        return "HARMONICS" if FIX[self.fix] == "RHYTHMICON" and self.harm else SRC[self.source]
+
     def where(self):
+        if self.stale is not None and self.late > 0:
+            self.late -= 1
+            return self.stale
+        self.stale = None
         t = "ENSEMBLE"
         if self.page:
-            det = {"SETTINGS": "%s %s" % (self.ROWS[self.row][0], self.ROWS[self.row][1][self.val[self.ROWS[self.row][0]]]),
+            row = self.ROWS[self.row][0]
+            det = {"SETTINGS": "%s%s %s" % ("ADVANCED " if row in ADV_ROWS else "", row, self.VALS[row][self.val[row]]),
                    "HOME": self.MENU[self.menu], "ACCOMPANIMENT": self.STYLES[self.style],
                    "PATTERNS": "PATTERN 1 ROW %s" % self.DPROWS[self.dprow], "SEQUENCER": "PATTERN 1 LENGTH 16 STEP 1 REST",
                    "OSCILLOSCOPE": ""}.get(self.page, "")
@@ -186,7 +217,7 @@ class FakeDev:
                 else:
                     det = "CUTOFF 99"
             t += ". PAGE " + name + (": " + det if det else "")
-        t += ". SCALE C DIATONIC. CHORD D F A. %s %s. VIA USB" % (SRC[self.source], FIX[self.fix])
+        t += ". SCALE C DIATONIC. CHORD D F A. %s %s. VIA USB" % (self.src_name(), self.fix_name())
         if self.play:
             t += ". PLAY " + self.STYLES[self.style]
         if self.bar:
@@ -195,19 +226,28 @@ class FakeDev:
             t += ". ARP %s %s" % ("LATCH" if self.arp == 2 else "ON", ARPS[self.arp_notes])
         if any(self.fx):
             t += ". FX" + "".join(" " + n for n, on in zip(("CHORUS", "DELAY", "REVERB"), self.fx) if on)
-        n = min(12, len(self.keys))
+        # (CORRECTIVE moves the keys onto the scale's seven notes; in STACK every key is a note of its own)
+        n = min(7 if FIX[self.fix] in ("CORRECTIVE", "FILTER") else 12, len(self.keys))
         t += ". CPU %d PEAK %d VOICES %d" % (20 + 4 * n, 24 + 4 * n, n)
         if self.image == "analogue":
             t += " ANALOGUE %d OF 4 WAVES" % n
         if self.image == "wifi":
             t += " WIFI %d" % self.wifi
-        return t
+        return t + ". SOUND 1 TINE EP"
 
     def tap(self, b):
-        if b == "HOME":
+        adv0 = len(MAIN_ROWS)
+        if b == "HOME" and self.page == "SETTINGS" and self.row >= adv0:
+            self.row = adv0 - 1          # out of ADVANCED: the first list, on its row
+        elif b == "HOME":
             self.page = "" if self.page else "HOME"
         elif b == "GLO":
+            if self.page != "SETTINGS":
+                self.stale = self.where()
             self.page = "" if self.page == "SETTINGS" else "SETTINGS"
+            self.row = min(self.row, adv0 - 1)   # (GLO opens the first list)
+        elif b == "SEL" and self.page == "SETTINGS" and self.ROWS[self.row][0] == "ADVANCED":
+            self.row = adv0
         elif b == "FX":
             self.page = "" if self.page == "FILTER" else "FILTER"
         elif b == "SEQ":
@@ -238,18 +278,19 @@ class FakeDev:
                 self.arp_notes = step(self.arp_notes, len(ARPS))
                 self.say("ARP NOTES", ARPS[self.arp_notes])
             elif enc == "K3":
-                v = self.ROWS[6][1]
-                self.val["ARP PATTERN"] = step(self.val["ARP PATTERN"], len(v))
-                self.say("ARP PATTERN", v[self.val["ARP PATTERN"]])
+                self.pattern = step(self.pattern, len(ARP_PATTERNS))
+                self.say("ARP PATTERN", ARP_PATTERNS[self.pattern])
         elif "PLAY" in self.held:
             self.used.add("PLAY")
             if enc == "SELECT":
                 self.bar = step(self.bar, len(self.BARS))
                 self.say("BAR", self.BARS[self.bar])
         elif self.page == "SETTINGS":
-            if enc == "SELECT":
-                self.row = step(self.row, len(self.ROWS))
-                self.say("SETTING", self.ROWS[self.row][0])
+            if enc == "SELECT":          # (within the list the cursor is in)
+                adv0 = len(MAIN_ROWS)
+                lo, hi = (adv0, len(self.ROWS) - 1) if self.row >= adv0 else (0, adv0 - 1)
+                self.row = max(lo, min(hi, self.row + n))
+                self.say("ADVANCED" if self.row >= adv0 else "SETTING", self.ROWS[self.row][0])
             elif enc == "K1":
                 name, vals = self.ROWS[self.row]
                 self.val[name] = step(self.val[name], len(vals))
@@ -258,6 +299,16 @@ class FakeDev:
             self.menu = step(self.menu, len(self.MENU), True)
         elif self.page == "ACCOMPANIMENT" and enc == "SELECT":
             self.style = step(self.style, len(self.STYLES), True)
+        elif self.page == "ACCOMPANIMENT" and enc == "ALGO":
+            self.move = step(self.move, 4, True)
+            self.say(*(("BASS NOTES", "WALK") if self.move == 3 else ("BASS MOVES BY", self.MOVES[self.move])))
+        elif self.page == "ACCOMPANIMENT" and enc == "K2":   # (the bass line: its list stops at its ends)
+            self.bass = step(self.bass, len(self.BASSES))
+            self.say("BASS", self.BASSES[self.bass])
+        elif self.page == "ACCOMPANIMENT" and enc == "K4":   # (WALK RHYTHM is a fourth only with the walking bass)
+            parts = 4 if self.bass == 1 else 3
+            self.part = (self.part % parts + n) % parts
+            self.say("PRESET SETS", self.PARTS[self.part])
         elif self.page == "PATTERNS" and enc == "SELECT":
             self.dprow = step(self.dprow, len(self.DPROWS), True)
         elif self.page == "FILTER":
@@ -266,12 +317,24 @@ class FakeDev:
             elif enc == "K4" and 2 <= self.frow <= 4:
                 self.fx[self.frow - 2] = n > 0
         elif self.page == "":
-            if enc == "K1":
+            rhy = FIX[self.fix] == "RHYTHMICON"
+            if enc == "K2" and "OCT+" in self.held and FIX[self.fix] == "STACK":
+                self.white = n > 0
+                self.say("STACK", "WHITE KEYS ONLY" if self.white else "EVERY KEY")
+            elif enc == "K1" and rhy:    # scale, chord, the root's harmonics
+                at = step(2 if self.harm else self.source, 3, True)
+                self.harm = at == 2
+                self.source = self.source if self.harm else at
+                self.say("SOURCE", self.src_name())
+            elif enc == "K1":
                 self.source = step(self.source, 2, True)
                 self.say("SOURCE", SRC[self.source])
             elif enc == "K2":
                 self.fix = step(self.fix, len(FIX), True)
-                self.say("MODE", FIX[self.fix])
+                self.say("MODE", self.fix_name())
+            elif enc == "K3" and rhy:
+                self.units = n > 0
+                self.say("PULSES", "EVERY N UNITS" if self.units else "N A BAR")
 
     def cmd(self, *args):
         a = [str(x) for x in args]
@@ -313,11 +376,14 @@ class FakeDev:
             elif c == "screen":
                 out.append("screen: " + self.where())
                 i += 1
-            elif c == "log":
-                out.append("log: no crash since the start")
+            elif c == "log":             # (as the FM-1 answers: a crash's lines first if there are any, then the rest)
+                if self.crash:
+                    out += ["log: crash n 1 vec 0x5 pc 01E01234 rets 01E01200 sp 000FF000 ms 4200",
+                            "log: crash 1/1 n 1 vec 0x5 pc 01E01234 rets 01E01200 sp 000FF000 ms 4200 build 1 seq 1"]
+                out += ["log: rails 0x1f 0x3", "log: bt 0 boot"]
                 i += 1
             elif c == "crashes":
-                out.append("crashes: none saved")
+                out.append("crashes: no answer (an older firmware?)" if self.old else "crashes: none saved")
                 i += 1
             elif c == "release-all":
                 self.held.clear()
@@ -443,29 +509,61 @@ class Check:
         if w["page"] == "SETTINGS":
             return w
         self.home()
-        self.cmd("tap", "GLO")
-        self.pause(300)
-        w = self.where()
-        if w["page"] != "SETTINGS":
-            self.flag("GLO did not open the settings (the page is %r)" % w["page"])
+        for attempt in range(2):
+            self.cmd("tap", "GLO")
+            for _ in range(3):           # (the first read after the tap has come back with the page before it)
+                self.pause(300)
+                w = self.where()
+                if w["page"] == "SETTINGS":
+                    return w
+            if w["page"]:                # (some other page: not a slow answer)
+                break
+        self.flag("GLO did not open the settings (the page is %r)" % w["page"])
         return w
 
     @staticmethod
-    def row_of(w, names):
-        """(row, value) of a settings line: the longest row name the detail begins with."""
-        for n in sorted(names, key=len, reverse=True):
-            if w["detail"] == n or w["detail"].startswith(n + " "):
-                return n, w["detail"][len(n):].strip()
-        return None, w["detail"]
+    def row_of(w, names=None):
+        """(row, value, in ADVANCED) of a settings line. In ADVANCED the line has ADVANCED before the row's name;
+        the first list's last row is ADVANCED itself (its value: SEL OPENS)."""
+        det, adv = w["detail"], False
+        if det.startswith("ADVANCED ") and any(det[9:] == n or det[9:].startswith(n + " ") for n in ADV_ROWS):
+            det, adv = det[9:], True
+        for n in sorted(ADV_ROWS if adv else MAIN_ROWS, key=len, reverse=True):
+            if det == n or det.startswith(n + " "):
+                return n, det[len(n):].strip(), adv
+        return None, det, adv
 
     def find_row(self, name):
-        """The settings' cursor to the row `name`, found by reading (a page keeps its row): its value, or None."""
-        names = [n for n, _ in FakeDev.ROWS]
+        """The settings' cursor to the row `name`, found by reading: in the first list, or in ADVANCED (SEL on the
+        row ADVANCED opens it, HOME goes back). Its value, or None."""
+        want_adv = name in ADV_ROWS
         w = self.settings()
+        for _ in range(3):
+            row, val, adv = self.row_of(w)
+            if adv == want_adv:
+                break
+            if adv:                      # in ADVANCED, and the row is in the first list: HOME
+                self.cmd("tap", "HOME")
+            elif self.find_in_list("ADVANCED", w) is not None:
+                self.cmd("tap", "SEL")
+            self.pause(300)
+            w = self.where()
+            if w["page"] != "SETTINGS":
+                w = self.settings()
+        else:
+            self.flag("the settings' %s list could not be reached for %s" % ("ADVANCED" if want_adv else "first", name))
+            return None
+        val = self.find_in_list(name, w)
+        if val is None:
+            self.flag("the settings row %s was not found" % name)
+        return val
+
+    def find_in_list(self, name, w):
+        """SELECT a detent at a time, a read after each, to the row `name` of the list the cursor is in."""
         for direction in (1, -1):
             same = 0
             for _ in range(MAX_ROWS):
-                row, val = self.row_of(w, names)
+                row, val, _adv = self.row_of(w)
                 if row == name:
                     return val
                 before = w["detail"]
@@ -475,7 +573,6 @@ class Check:
                 same = same + 1 if w["detail"] == before else 0
                 if same >= 3:            # the end of the list (or three detents lost): the other way
                     break
-        self.flag("the settings row %s was not found" % name)
         return None
 
     def set_row(self, name, want):
@@ -489,7 +586,7 @@ class Check:
             for _ in range(MAX_ROWS):
                 self.cmd("turn", "K1", direction)
                 self.pause(120)
-                row, now = self.row_of(self.where(), [name])
+                row, now, _adv = self.row_of(self.where())
                 if row != name:
                     self.flag("the cursor left %s while it was being set" % name)
                     return None
@@ -515,6 +612,34 @@ class Check:
             return True
         self.flag("%s could not be turned to %s (it is %s)" % (enc, want, w[key]))
         return False
+
+    def mode(self, fix, source=None):
+        """The key mode as the line names it (K2's eight; STACK WHITE and RHYTHMICON UNITS are options: OCT+ held
+        with K2 in STACK, K3 in RHYTHMICON), then the source if one is asked for (HARMONICS only in RHYTHMICON)."""
+        base = "STACK" if fix.startswith("STACK") else "RHYTHMICON" if fix.startswith("RHYTHMICON") else fix
+        w = self.home()
+        for _ in range(len(FIX) + 6):
+            if (w["fix"] or "").split(" ")[0] == base.split(" ")[0] and (w["fix"] or "").startswith(base):
+                break
+            self.cmd("turn", "K2", 1)
+            self.pause(150)
+            w = self.where()
+        else:
+            self.flag("K2 could not be turned to %s (it is %s)" % (base, w["fix"]))
+            return False
+        for _ in range(3):               # the option, a detent and a read at a time
+            if w["fix"] == fix:
+                break
+            if base == "STACK":
+                self.cmd("press", "OCT+", "turn", "K2", 1 if fix == "STACK WHITE" else -1, "release", "OCT+")
+            elif base == "RHYTHMICON":
+                self.cmd("turn", "K3", 1 if fix == "RHYTHMICON UNITS" else -1)
+            self.pause(200)
+            w = self.where()
+        if w["fix"] != fix:
+            self.flag("the key mode could not be set to %s (it is %s)" % (fix, w["fix"]))
+            return False
+        return source is None or self.knob("K1", "source", source, 5)
 
     def held_turn(self, button, enc, direction, word, want, steps=24):
         """`button` held and `enc` turned a detent at a time until what it says ends with `want`: the last said."""
@@ -568,7 +693,7 @@ class Check:
             self.flag("the arp's notes could not be set to %s (they are %s)" % (want, got or "unknown"))
         return got
 
-    def style(self, want):
+    def style(self, want, stay=False):
         self.home()
         self.cmd("tap", "SEQ")
         self.pause(300)
@@ -590,7 +715,8 @@ class Check:
         got = w["detail"]
         if got != want:
             self.flag("the style %s was not found" % want)
-        self.home()
+        if not stay:
+            self.home()
         return got
 
     def effects(self, want):
@@ -669,10 +795,10 @@ class Check:
         for name, val in (k.get("rows") or {}).items():
             if val is not None:
                 todo.append(("the row " + name, lambda name=name, val=val: self.set_row(name, val)))
-        if k.get("source"):
-            todo.append(("the source", lambda: self.knob("K1", "source", k["source"], 4)))
         if k.get("fix"):
-            todo.append(("the key mode", lambda: self.knob("K2", "fix", k["fix"])))
+            todo.append(("the key mode and the source", lambda: self.mode(k["fix"], k.get("source"))))
+        elif k.get("source"):
+            todo.append(("the source", lambda: self.knob("K1", "source", k["source"], 5)))
         todo.append(("the arp", lambda: self.arp(k.get("arp"))))
         todo.append(("PLAY", lambda: self.play(bool(k.get("play")))))
         for name, fn in todo:
@@ -712,30 +838,86 @@ class Check:
         self.image = image_of(w)
         self.notes.append("FM-1: %s. Image: %s. Host: %s." % (self.dev.name, self.image, w["host"] or "no answer"))
         self.notes.append("First line: `%s`" % w["raw"])
-        crashes = [l for l in self.cmd("crashes") if l.strip()]
-        self.cmd("log")
+        if w["sound"]:
+            self.notes.append("Sound: %d %s (the CPU depends on the sound)." % w["sound"])
+        answered, crashes = self.crashes()
         self.crash0 = crashes
-        if any("no answer" in l for l in crashes) or not crashes:
+        if not answered:
             self.flag("the crash history did not answer")
             return True
-        clean = any("none saved" in l for l in crashes)
-        if not clean:
+        if crashes:
             self.flag("the crash history has a record: " + " / ".join(crashes)[:300])
-        return clean
+        return not crashes
+
+    def crashes(self):
+        """(answered, the crash records). From `log`, which this firmware answers: its lines that begin `crash` are
+        the records (the last crash and the history kept in flash), and none of them is a clean history. `crashes`
+        is asked first, for a firmware that answers it."""
+        got = [l[9:].strip() for l in self.cmd("crashes") if l.startswith("crashes: ")]
+        if got and not any("no answer" in l for l in got):
+            return True, [l for l in got if "none saved" not in l]
+        log = [l[5:].strip() for l in self.cmd("log") if l.startswith("log: ")]
+        return bool(log), [l for l in log if l.startswith("crash ")]
 
     def walk(self):
         k = self.kept
         self.step("VOICES to POLY", lambda: self.set_row("VOICES", "POLY"))
 
         def walk_rhythm():
-            v = self.find_row("WALK RHYTHM")
-            w = self.page("Settings: WALK RHYTHM", ["PAGE SETTINGS", "WALK RHYTHM"])
-            if v not in ("PLAIN", "SOME", "BUSY"):
-                self.flag("WALK RHYTHM is %r, not PLAIN, SOME, or BUSY" % v)
-            got = self.set_row("WALK RHYTHM", "BUSY")
-            self.page("Settings: WALK RHYTHM at BUSY", ["WALK RHYTHM BUSY"])
-            return w, got
-        self.step("the walking bass's rhythm row", walk_rhythm)
+            """On the accompaniment's page: ALGORITHM to WALK, then K4 has a fourth thing to choose, WALK RHYTHM.
+            Both are turned back by as many detents as they took (the value itself is not turned)."""
+            parts = ["PRESET SETS " + n for n in FakeDev.PARTS]
+
+            def k4(want, direction=1):
+                """K4 a detent at a time until it says `want` or has gone round: what it said, in order."""
+                heard = []
+                for _ in range(2 * len(parts) + 2):
+                    heard += [x for x in self.said("turn", "K4", direction) if x in parts]
+                    if heard and (heard[-1] == want or (len(heard) > 1 and heard[-1] == heard[0])):
+                        break
+                return heard
+
+            def k2(direction, stop, most=40):
+                """K2 (the bass line; its list stops at both ends) a detent at a time until `stop` says so of what
+                it has said: the names said, in order."""
+                heard = []
+                for _ in range(most):
+                    heard += [x.split(" ", 1)[1] for x in self.said("turn", "K2", direction) if x.startswith("BASS ")]
+                    if stop(heard):
+                        break
+                return heard
+            self.home()
+            self.cmd("tap", "SEQ")
+            self.pause(300)
+            # K4 goes round, so it can be read and put back: the first thing it says is the one after where it was
+            was = k4(parts[3])
+            down = None
+            walking = was[-1:] == [parts[3]]
+            at = (parts.index(was[0]) - 1) % (4 if walking else 3) if was else None
+            if not walking:              # the bass is not the walking one: K2 down to the list's start, then WALK
+                down = k2(-1, lambda h: h[-1:] == ["STYLE'S OWN"])
+                k2(1, lambda h: h[-1:] == ["WALK"], most=3)
+                was = k4(parts[3])
+            self.page("Accompaniment: K4 at WALK RHYTHM", ["PAGE ACCOMPANIMENT", "PRESET SETS WALK RHYTHM"], said=was[-1:])
+            if at is not None and at != 3 and was[-1:] == [parts[3]]:
+                k4(parts[at], -1)
+            if down is not None:         # K2 back: STYLE'S OWN if it said nothing else going down, else as far up again
+                steps = len(down) if "WALK" in down else 0
+                if steps:
+                    k2(1, lambda h: len(h) >= steps - 1, most=steps + 6) if steps > 1 else None
+                else:
+                    k2(-1, lambda h: h[-1:] == ["STYLE'S OWN"], most=3)
+            self.home()
+        self.step("the walking bass's rhythm, on the accompaniment's page", walk_rhythm)
+
+        def advanced():
+            self.find_row("ADVANCED")
+            self.page("Settings: the row ADVANCED", ["PAGE SETTINGS: ADVANCED SEL OPENS"])
+            self.find_row("MIDI CHANNEL")
+            self.page("Settings, ADVANCED: MIDI CHANNEL", ["PAGE SETTINGS: ADVANCED MIDI CHANNEL"])
+            self.find_row("BLUETOOTH")
+            self.page("Settings: HOME back to the first list", ["PAGE SETTINGS: BLUETOOTH"])
+        self.step("the settings' two lists", advanced)
 
         def bends():
             for name in ("BEND UP", "BEND DOWN"):
@@ -766,11 +948,34 @@ class Check:
         self.step("a bar of 7/8", seven)
 
         def modes():
-            for m in ("DEGREES", "THIRDS", "VOICING", "BLOCK"):
-                if self.knob("K2", "fix", m):
+            for m in ("STACK", "STACK WHITE", "DEGREES", "THIRDS", "VOICING", "BLOCK"):
+                if self.mode(m):
                     self.cmd("tapkey", 7)
                 self.page("Key mode " + m, [" " + m + ". "])
+            self.mode("STACK")           # (the option is left off)
         self.step("the key modes", modes)
+
+        def rhythmicon():
+            self.mode("RHYTHMICON", "SCALE")
+            self.cmd("key", 9, "down")   # (the third pulse: it sounds at its own times)
+            self.pause(1500)
+            self.page("Key mode RHYTHMICON", ["SCALE RHYTHMICON. "])
+            self.cmd("key", 9, "up")
+            self.mode("RHYTHMICON UNITS")
+            self.page("RHYTHMICON, K3: every n units", [" RHYTHMICON UNITS. "])
+            self.mode("RHYTHMICON", "HARMONICS")
+            self.page("RHYTHMICON, K1: the root's harmonics", ["HARMONICS RHYTHMICON. "])
+            self.knob("K1", "source", "SCALE", 5)
+        self.step("RHYTHMICON and its options", rhythmicon)
+
+        def resultant():
+            got = self.style("RESULTANT", stay=True)
+            self.page("Accompaniment: RESULTANT", ["PAGE ACCOMPANIMENT: RESULTANT"])
+            self.home()
+            if k.get("style"):
+                self.style(k["style"])
+            return got
+        self.step("the RESULTANT style", resultant)
 
         def patterns():
             w = self.home()
@@ -793,15 +998,36 @@ class Check:
         self.step("the pattern pages", patterns)
 
         def arp_own():
-            got = self.held_turn("ARP", "K3", 1, "ARP PATTERN", "YOUR OWN", steps=14)
+            """ARP held, K3 up to YOUR OWN, each pattern said as it is reached: the first said is the one after the
+            pattern it had, which is put back after (the settings have no row for it to be read from)."""
+            seen = []
+            self.cmd("listen", "press", "ARP")
+            self.pause(150)
+            try:
+                for _ in range(len(ARP_PATTERNS) + 4):
+                    got = [x[12:] for x in self.said("turn", "K3", 1) if x.startswith("ARP PATTERN ")]
+                    seen += got[-1:]
+                    if seen and seen[-1] == "YOUR OWN":
+                        break
+            finally:
+                self.cmd("release", "ARP")
+                self.pause(200)
+            got = seen[-1] if seen else ""
             self.arp(k.get("arp"))       # (ARP held with a turn lost would have switched it)
             self.pages.append(("ARP held, K3: YOUR OWN", "ok" if got == "YOUR OWN" else "MISSING YOUR OWN", "",
                                "ARP PATTERN " + got, self.shot("arp_your_own")))
             if got != "YOUR OWN":
                 self.flag("ARP held, K3 did not reach YOUR OWN (it said %r)" % got)
-            v = self.find_row("ARP PATTERN")
-            self.page("Settings: ARP PATTERN at YOUR OWN", ["ARP PATTERN YOUR OWN"])
-            return v
+            first = seen[0] if seen else ""
+            if first in ARP_PATTERNS[1:-1]:
+                was = ARP_PATTERNS[ARP_PATTERNS.index(first) - 1]
+                self.held_turn("ARP", "K3", -1, "ARP PATTERN", was, steps=len(ARP_PATTERNS) + 4)
+                self.arp(k.get("arp"))
+                self.notes.append("The arp's pattern was %s: put back." % was)
+            elif first == "YOUR OWN":    # (it was the last or the one before: the first turn says YOUR OWN of both)
+                self.notes.append("The arp's pattern was %s or YOUR OWN, which cannot be told apart from here: "
+                                  "it is left at YOUR OWN." % ARP_PATTERNS[-2])
+            return got
         self.step("the arp's pattern YOUR OWN", arp_own)
 
         def arp_sources():
@@ -880,8 +1106,9 @@ class Check:
         self.step("PRESSURE to OFF", lambda: self.set_row("PRESSURE", "OFF"))
         self.step("chorus, delay, and reverb on", lambda: self.effects([True, True, True]))
         self.step("a harmony of its own", self.harmony)
-        self.step("the key mode to CORRECTIVE, the source to SCALE",
-                  lambda: (self.knob("K2", "fix", "CORRECTIVE"), self.knob("K1", "source", "SCALE", 4)))
+        # STACK from the scale: every key a degree of its own, so twelve keys are twelve notes (CORRECTIVE moves
+        # twelve keys onto a seven-note scale's seven)
+        self.step("the key mode to STACK, the source to SCALE", lambda: self.mode("STACK", "SCALE"))
         self.play(False)
         self.arp(None)
         if self.image == "wifi":
@@ -904,7 +1131,9 @@ class Check:
 
         def held():
             self.keys(twelve, True)
-            self.measure("12 keys held")
+            w = self.measure("12 keys held")
+            if w["voices"] is not None and w["voices"] != 12:
+                self.flag("twelve keys held in STACK sound %d voices, not 12" % w["voices"])
         self.step("CPU: twelve keys", held)
 
         def bossa():
@@ -932,12 +1161,11 @@ class Check:
 
         def block():
             self.harmony()
-            self.knob("K1", "source", "CHORD", 4)
-            self.knob("K2", "fix", "BLOCK")
+            self.mode("BLOCK", "CHORD")
             self.keys([7, 11, 15], True)
             self.measure("3 BLOCK keys held")
             self.cmd("release-all")
-            self.knob("K2", "fix", "CORRECTIVE")
+            self.mode("CORRECTIVE")
         self.step("CPU: three BLOCK keys", block)
 
         def arp_voicing():
@@ -995,7 +1223,9 @@ class Check:
         o += ["## Flags", ""] + (["- " + f for f in self.flags] if self.flags else ["None."]) + [""]
         if self.table:
             o += ["## CPU (%s image)" % self.image, "",
-                  "POLY; chorus, delay, and reverb on. PEAK is the highest in the four seconds before the reading.", "",
+                  "POLY; chorus, delay, and reverb on; the sound: %s. Twelve keys are held in STACK (twelve notes). "
+                  "PEAK is the highest in the four seconds before the reading."
+                  % ("%d %s" % self.table[0][1]["sound"] if self.table[0][1]["sound"] else "not read"), "",
                   "| | CPU | PEAK | VOICES | limit | SHED" + (" | ANALOGUE" if self.image == "analogue" else "")
                   + (" | WIFI step, RSSI" if self.image == "wifi" else "") + " | FX on |",
                   "|---|---|---|---|---|---" + ("|---" if self.image != "plain" else "") + "|---|"]
@@ -1106,7 +1336,7 @@ def main(argv=None):
     finally:
         try:
             chk.restore()
-            end = [l for l in chk.cmd("crashes") if l.strip()]
+            end = chk.crashes()[1]
             if end != getattr(chk, "crash0", end):
                 chk.flag("the crash history changed during the check: " + " / ".join(end)[:300])
         except KeyboardInterrupt:

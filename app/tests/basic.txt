@@ -146,7 +146,12 @@ expect note 38
 key 0 up
 wait 50
 # STACK WHITE: the white keys are the degrees (E4 is the third: F4), the black keys are silent
+# (STACK's white keys only: OCT+ held, K2)
+press OCT+
+wait 20
 turn K2 1
+wait 20
+release OCT+
 wait 30
 expect fix 3
 key 8 down
@@ -161,6 +166,14 @@ wait 50
 shot stackwhite.png
 # DEGREES (issue #3): middle C is the root (the chord's, D), the keys above go up the chord and the keys below go
 # down below the root: C4 D4, C#4 F4, B3 C4, F3 F2
+press OCT+
+wait 20
+turn K2 -1
+wait 20
+release OCT+
+wait 20
+expect fix 2
+expect octave 0
 turn K2 1
 wait 30
 expect fix 4
@@ -215,7 +228,7 @@ expect note 59
 key 6 up
 wait 50
 shot thirds.png
-turn K2 7
+turn K2 4
 turn K1 1
 wait 30
 expect fix 0
@@ -1933,10 +1946,41 @@ expect mono 1
 turn K1 1
 wait 60
 expect mono 0
-turn SELECT 8
+turn SELECT 4
 wait 30
-expect setrow 11
+expect setrow 7
+expect setadv 0
 shot settings.png
+# ADVANCED: SEL opens the second list, HOME goes back to the first
+listen
+tap SEL
+wait 30
+said ADVANCED MIDI CHANNEL
+expect setadv 1
+expect setrow 0
+turn SELECT 4
+turn SELECT 4
+wait 30
+expect setrow 6
+turn SELECT -3
+wait 30
+expect setrow 3
+shot settings_advanced.png
+tap HOME
+wait 80
+expect page 9
+expect setadv 0
+expect setrow 7
+tap SEL
+wait 30
+expect setadv 1
+tap GLO
+wait 60
+expect page 0
+tap GLO
+wait 60
+expect setadv 0
+expect setrow 7
 tap GLO
 wait 60
 expect page 0
@@ -2431,13 +2475,14 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
-spin SELECT 4
+tap SEL
 wait 40
 spin SELECT 4
 wait 40
-spin SELECT 1
+spin SELECT 4
 wait 40
-expect setrow 17
+expect setadv 1
+expect setrow 6
 expect resetarm 0
 spin K1 1
 wait 40
@@ -2488,13 +2533,14 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
-spin SELECT 4
+tap SEL
 wait 40
 spin SELECT 4
 wait 40
-spin SELECT 1
+spin SELECT 4
 wait 40
-expect setrow 17
+expect setadv 1
+expect setrow 6
 # SEL without YES: nothing
 tap SEL
 wait 100
@@ -2515,12 +2561,24 @@ wait 40
 spin K1 1
 wait 40
 tap HOME
+wait 80
+expect page 9
+expect setadv 0
+expect resetarm 0
+tap GLO
 wait 60
 expect page 0
 tap GLO
 wait 60
 expect resetarm 0
-expect setrow 17
+expect setrow 7
+tap SEL
+wait 40
+spin SELECT 4
+wait 40
+spin SELECT 4
+wait 40
+expect setrow 6
 expect octave 1
 expect ratio 6
 # YES and back to NO, then SEL: nothing

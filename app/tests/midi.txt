@@ -46,12 +46,17 @@ tap GLO
 wait 60
 expect page 9
 spin SELECT 4
-wait 40
+wait 10
 spin SELECT 4
-wait 40
-spin SELECT 2
-wait 40
-expect setrow 10
+wait 11
+press SEL
+wait 20
+release SEL
+wait 20
+spin SELECT 1
+wait 55
+expect setadv 1
+expect setrow 1
 said BEND UP
 spin K1 1
 wait 40
@@ -310,7 +315,7 @@ expect note -1
 expect channel 0
 spin SELECT -1
 wait 40
-expect setrow 9
+expect setrow 0
 said MIDI CHANNEL
 spin K1 1
 wait 40
@@ -357,7 +362,11 @@ midi 81 24 00
 wait 60
 # back to ANY: the keys send on channel 1
 tap GLO
-wait 60
+wait 16
+press SEL
+wait 20
+release SEL
+wait 20
 spin K1 -1
 wait 40
 spin K1 -1

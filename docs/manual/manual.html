@@ -195,14 +195,15 @@ marks the key that sounds for it; an x above means that key is silent.</p>
 <h3>The four knobs</h3>
 <table class="def">
 <tr><th><b class="k k1">K1</b></th><td><b>Source.</b> SCALE maps the keys onto the scale. CHORD maps them onto the chord,
-once the host has sent one.</td></tr>
+once the host has sent one. In RHYTHMICON there is a third, HARMONICS (below).</td></tr>
 <tr><th><b class="k k2">K2</b></th><td><b>Mode.</b> What happens to a key that is not in the scale or chord.
 <span class="cap">CORRECTIVE</span> moves it to the nearest note that is.
 <span class="cap">FILTER</span> makes it silent, and the right notes pass.
 <span class="cap">STACK</span> lays the notes out with none between: consecutive keys are consecutive notes of the
 scale or chord, counted from middle C.
-<span class="cap">STACK WHITE</span> does the same on the white keys alone, so each white key is a degree and the
-black keys are silent.
+STACK has an option, <b>white keys only</b>: hold <b class="k">OCT+</b> or <b class="k">OCT-</b> and turn
+<b class="k k2">K2</b> up, and the screen names the mode STACK WHITE. Each white key is then a degree and the black
+keys are silent. The same turned down gives every key back.
 <span class="cap">DEGREES</span> counts from the root: middle C plays the root (the chord's with the source at CHORD,
 else the one the scale is named by), the keys above it go up the scale or chord a note a key, and the keys below it
 go down below the root.
@@ -229,18 +230,21 @@ it, so two keys held are a cross-rhythm (three against two, five against four) a
 key starts at its next pulse. The notes are the scale's degrees from its root at middle C, or with the source at
 CHORD the chord as the host voices it. The bar is PLAY's when it runs, and the same count at the tempo when it does
 not. A pulse lasts the arp's GATE of its own length (ARP held, K4). Twelve pulses sound at once at most.
-<span class="cap">RHYTHMICON HARMONICS</span> is the same with the notes the Rhythmicon had: middle C is the
-root in the bass, and the keys above it are its harmonics, the second to the sixteenth, so a key's pitch and its
-speed are the same number. The harmonics are tuned as they are (the seventh, eleventh, and thirteenth are well
-off their keys), which bends those keys for the accompaniment too while the mode is chosen, in place of a host's
-bent keys. Over MIDI the notes go out as the keys nearest them.
-<span class="cap">GENERATORS</span> and <span class="cap">GENERATORS HARMONICS</span> count another way, as
-Joseph Schillinger's generators do: a key sounds every so many units, middle C on every unit, the key above on
-every second, the next on every third. The unit is the note value of the arp's RATE (ARP held, K1), and the
-count runs from the moment PLAY starts, so the keys go round against the bar and meet again after as many units
-as their numbers multiplied.</td></tr>
+RHYTHMICON has two options, each on a knob that has nothing else to do in this mode, shown on the screen's
+bottom line and said by a screen reader.
+<b class="k k1">K1</b> has a third source there, <b>HARMONICS</b>, after SCALE and CHORD: the notes the
+Rhythmicon had. Middle C is the root in the bass, and the keys above it are its harmonics, the second to the
+sixteenth, so a key's pitch and its speed are the same number. The harmonics are tuned as they are (the seventh,
+eleventh, and thirteenth are well off their keys), which bends those keys for the accompaniment too while it is
+chosen, in place of a host's bent keys. Over MIDI the notes go out as the keys nearest them.
+<b class="k k3">K3</b> chooses how the pulses are counted: <b>BAR</b>, as above, or <b>UNITS</b>, as Joseph
+Schillinger's generators count: a key sounds every so many units, middle C on every unit, the key above on every
+second, the next on every third. The unit is the note value of the arp's RATE (ARP held, K1), and the count runs
+from the moment PLAY starts, so the keys go round against the bar and meet again after as many units as their
+numbers multiplied.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td><b>Interrupt.</b> With INT lit, a note you are holding moves when the harmony changes
-under it. With it dim, a held note stays where it is until you let go.</td></tr>
+under it. With it dim, a held note stays where it is until you let go. (In RHYTHMICON K3 is BAR or UNITS; every
+pulse takes the harmony of its moment.)</td></tr>
 <tr><th><b class="k k4">K4</b></th><td><b>Colour.</b> How deep the note colours are drawn: NORMAL, VIVID, MORE VIVID,
 or MOST VIVID. The colours change as you turn it.</td></tr>
 </table>
@@ -312,11 +316,11 @@ put the octave and the transpose back to 0. Turned by itself, ALGO is still the 
 <p>Notes arriving over MIDI go
 through the same mapping as the keys, are sounded, and are passed on to USB and Bluetooth, so a larger keyboard
 plugged in plays in the ensemble's harmony too. Pitch bend from that keyboard bends your part, by the ranges BEND UP
-and BEND DOWN on the settings page (2 semitones each to begin with), and the bend is added to a key's own tuning when
+and BEND DOWN under ADVANCED in the settings (2 semitones each to begin with), and the bend is added to a key's own tuning when
 the scale has quarter tones. Its wheel (control change 1) and channel pressure are a vibrato, its pedal (64) holds
 notes, and control changes 5 and 65 are the glide's time and switch. The bend, the wheel, the pressure, and the
 pedal are passed on with the notes, to the outputs they did not come in at. Notes are taken from any channel but 2 and 3,
-which play the accompaniment's bass and chords, 10, which plays the drums, and 16; MIDI CHANNEL on the settings page
+which play the accompaniment's bass and chords, 10, which plays the drums, and 16; MIDI CHANNEL under ADVANCED in the settings
 names one channel instead, which is then also the channel your keys send on (channel 1 otherwise). The harmony
 itself is ordinary MIDI on channel 16, so anything that can send it can lead an FM-1; the message is written down
 in the project's <code>docs/PROTOCOL.md</code>.</p>
@@ -341,7 +345,7 @@ and it is kept there: the whole voice as edited, with its envelope, LFO, and ton
 effects. To keep it somewhere else, turn <b class="k">PRESET</b> while SAVE is held, to any of the 128 places, and
 let go. <b class="k">HOME</b> while SAVE is held keeps nothing. A kept sound is marked "kept" in the list, and
 choosing it with PRESET brings back its effects as well. A short press of SAVE keeps the settings, as before.</p>
-<p><b>FACTORY SOUNDS</b>, on the settings page, puts places back as they were made: <b class="k k1">K1</b> to THIS
+<p><b>FACTORY SOUNDS</b>, under ADVANCED in the settings, puts places back as they were made: <b class="k k1">K1</b> to THIS
 SOUND or ALL SOUNDS, then <b class="k">SEL</b>. A built-in sound returns to its place, and any other place is empty
 again.</p>
 <h3>Your own DX7 sounds</h3>
@@ -396,7 +400,7 @@ starts it again, and <b class="k k3">K3</b> how far it reaches the pitch, 0 to 7
 the notes sounding begin to waver a moment after the button goes down and stop when you let it go. While it is held,
 <b class="k k3">K3</b> is how deep it goes (up to half a semitone either way) and <b class="k k1">K1</b> is its
 speed, 3 to 9 times a second; both are kept with the settings. A short tap of LFO still opens this page. With
-PRESSURE set to VIBRATO on the settings page, leaning on a held key does the same, deeper the harder you lean; this
+PRESSURE set to VIBRATO under ADVANCED in the settings, leaning on a held key does the same, deeper the harder you lean; this
 works on the twenty keys from F3 to C5, which are the ones that sense pressure. Only your own part wavers.
 PRESSURE at BRIGHTNESS makes a lean brighten the sound in place of the waver (it raises the FM modulators' level,
 on top of the sound's own BRIGHTNESS), and BOTH does the two together. Brightness added this way makes
@@ -505,8 +509,8 @@ screen.</figcaption></figure>
 <p><b class="k">ARP</b> plays the keys you hold one at a time, at the ensemble's tempo. Press it again for LATCH:
 the notes go on after you let the keys go, they move with the harmony, and a key pressed when none is held starts a
 new set. Press it a third time to turn it off. With <b class="k">ARP</b> held, <b class="k k1">K1</b> is the rate,
-from 1/4 to 1/32, <b class="k k2">K2</b> the range, one to three octaves, and <b class="k k3">K3</b> the pattern;
-those three are also on the settings page. <b class="k k4">K4</b> is the gate, how much of its step a note lasts,
+from 1/4 to 1/32, <b class="k k2">K2</b> the range, one to three octaves, and <b class="k k3">K3</b> the pattern.
+<b class="k k4">K4</b> is the gate, how much of its step a note lasts,
 from 20 to 100 percent: 50 to begin with, and at 100 each note lasts until the next. <b class="k">SELECT</b> is the
 swing, from 50 to 75 percent: it is where the second of every two steps falls between the first and the next
 first, so 50 is straight and 67 is a triplet feel.</p>
@@ -555,7 +559,7 @@ accompaniment's steps and they keep one beat.</p>
 such as the root, the fifth, or a step up, and the notes are worked out from the harmony at the moment they sound.
 When the host changes the chord, the accompaniment takes it up on its next step, a sixteenth away in most styles: a
 chord that is being held is struck again as the new chord, and a bass note the new harmony does not have moves to
-its bottom note. CHANGE ON, on the settings page, makes that sooner or later: at once, half a step on, the next
+its bottom note. CHANGE ON, under ADVANCED in the settings, makes that sooner or later: at once, half a step on, the next
 step, the next beat, or the next bar.</p>
 <p>The bass and the chords have FM sounds of their own, SOLID BASS and TINE EP to begin with, and your own sound
 stays as it is. PLAY's green light flashes on the beat, and for longer on beat 1.</p>
@@ -597,9 +601,11 @@ CHORD, or SCALE. The fourth value, <b>WALK</b>, is for any bass line: the line c
 the length of its notes, and the walking bass chooses the notes, with its approach notes into each bar as K3
 allows.</td></tr>
 <tr><th><b class="k k4">K4</b></th><td><b>What PRESET sets on this page:</b> the bass's sound, the chords' sound, or the
-drums' level. The arrow on the page marks which.</td></tr>
+drums' level; and with the bass line at WALK a fourth, WALK RHYTHM. The arrow on the page marks which.</td></tr>
 <tr><th>PRESET</th><td><b>That part's sound</b>, from all the sounds, or the level of the drums beside the bass and
-chords.</td></tr>
+chords. <b>WALK RHYTHM</b> is how much the walking bass varies its rhythm: PLAIN is a note on every beat. SOME, as
+made, now and then adds a soft pickup before a beat, puts two notes in a beat, drops through a triplet (in the
+triplet styles), or holds a note through the next beat. BUSY does so about twice as often.</td></tr>
 </table>
 
 <h3>RESULTANT: a rhythm from two numbers</h3>
@@ -827,30 +833,27 @@ chooses the row and <b class="k k1">K1</b> changes its value.</p>
 <tr><th>BACKING LEVEL</th><td>The accompaniment beside your playing (PLAY held, K1).</td></tr>
 <tr><th>DRUM LEVEL</th><td>The drums beside the bass and chords.</td></tr>
 <tr><th>VOICES</th><td>POLY or MONO (the black keys in EDIT).</td></tr>
-<tr><th>ARP RATE</th><td>1/4, 1/8, 1/16, or 1/32.</td></tr>
-<tr><th>ARP OCTAVES</th><td>1 to 3.</td></tr>
-<tr><th>ARP PATTERN</th><td>UP, DOWN, UP DOWN, UP DOWN ENDS, RANDOM, AS PLAYED, EACH TWICE, one of three
-index patterns, or YOUR OWN.</td></tr>
-<tr><th>CHANGE ON</th><td>When the accompaniment takes a new harmony: NOW, 32ND, STEP, BEAT, or BAR. See below.</td></tr>
+<tr><th>FOLLOW HOST</th><td>How far a host's beat is followed: OFF, BEAT, BAR, or PLAY. See below.</td></tr>
 <tr><th>LISTEN TO</th><td>Where the harmony is taken from: ANY, USB, BLUETOOTH, TRS, or NONE. See below.</td></tr>
+<tr><th>DIM SCREEN</th><td>NEVER, or after 1, 5, or 15 minutes with nothing touched: the screen drops to a quarter
+of its light, and any key, button, knob, or MASTER brings it back. It starts at NEVER, so a screen on stage does
+not go dark by surprise.</td></tr>
+<tr><th>ADVANCED</th><td>Press <b class="k">SEL</b> on this row for a second list, of things set once or seldom.
+<b class="k">HOME</b> goes back to the first list, and SEL opens ADVANCED again where you left it.</td></tr>
+</table>
+<p>Under <b>ADVANCED</b>:</p>
+<table class="def">
 <tr><th>MIDI CHANNEL</th><td>The channel your notes are sent on and taken from: ANY (sent on 1), or 1, 4 to 9, or 11
 to 15.</td></tr>
 <tr><th>BEND UP, BEND DOWN</th><td>How far pitch bend from a MIDI keyboard goes each way: 0 to 24 semitones.</td></tr>
 <tr><th>PRESSURE</th><td>OFF, VIBRATO, BRIGHTNESS, or BOTH: what leaning on a held key does, and channel pressure from MIDI in.</td></tr>
-<tr><th>FOLLOW HOST</th><td>How far a host's beat is followed: OFF, BEAT, BAR, or PLAY. See below.</td></tr>
-<tr><th>WALK RHYTHM</th><td>How much the walking bass (K2 at WALK on the accompaniment's page) varies its rhythm:
-PLAIN is a note on every beat. SOME, as made, now and then adds a soft pickup before a beat, puts two notes in a
-beat, drops through a triplet (in the triplet styles), or holds a note through the next beat. BUSY does so about
-twice as often.</td></tr>
-<tr><th>DIM SCREEN</th><td>NEVER, or after 1, 5, or 15 minutes with nothing touched: the screen drops to a quarter
-of its light, and any key, button, knob, or MASTER brings it back. It starts at NEVER, so a screen on stage does
-not go dark by surprise.</td></tr>
+<tr><th>CHANGE ON</th><td>When the accompaniment takes a new harmony: NOW, 32ND, STEP, BEAT, or BAR. See below.</td></tr>
 <tr><th>FACTORY SOUNDS</th><td>The place of the loaded sound, or all 128, as made: K1, then SEL. See chapter 6.</td></tr>
 <tr><th>RESET EVERYTHING</th><td>Turn K1 to YES, then press SEL. See below.</td></tr>
-<tr><th>FIRMWARE</th><td>The version installed.</td></tr>
 </table>
-<p>The page shows eight rows at a time and moves with SELECT; the mark at its right edge shows where you are in the
-list.</p>
+<p>The firmware's version is under both lists. GLO always opens the first list, and GLO again leaves from either.
+The arpeggiator's rate, octaves, and pattern are set with ARP held (chapter 8), and the walking bass's rhythm on
+the accompaniment's page (chapter 9).</p>
 <p><b>CHANGE ON</b> starts at STEP: a new harmony is taken on the accompaniment's next step. BEAT and BAR wait for
 the next beat or bar line. 32ND takes it half a step after the step it arrived in, and NOW in the moment it arrives.
 In every case a held chord is struck again as the new chord and the bass moves. So that nothing is struck twice in a
@@ -883,8 +886,8 @@ hold <b class="k">HOME</b> while switching the FM-1 on, and keep it held until t
 second after the title begins: that does the same.</p>
 </div>
 <div class="stack">
-<figure><img src="../img/settings.png" alt="The settings page"><figcaption>GLO: the settings.</figcaption></figure>
-<figure><img src="../img/settings_reset.png" alt="The settings page with RESET EVERYTHING turned to YES"><figcaption>RESET EVERYTHING at YES: SEL does it.</figcaption></figure>
+<figure><img src="../img/settings.png" alt="The settings page"><figcaption>GLO: the settings' first list.</figcaption></figure>
+<figure><img src="../img/settings_reset.png" alt="The settings page with RESET EVERYTHING turned to YES"><figcaption>Under ADVANCED, RESET EVERYTHING at YES: SEL does it.</figcaption></figure>
 </div>
 </div>
 </section>
@@ -964,10 +967,10 @@ held.</figcaption></figure>
 </table>
 <h4>Harmony view</h4>
 <table class="ref">
-<tr><th>K1</th><td>SCALE or CHORD</td></tr>
-<tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, STACK WHITE, DEGREES, THIRDS, VOICING, BLOCK, RHYTHMICON,
-RHYTHMICON HARMONICS, GENERATORS, GENERATORS HARMONICS</td></tr>
-<tr><th>K3</th><td>Interrupt: held notes follow the harmony</td></tr>
+<tr><th>K1</th><td>SCALE or CHORD; in RHYTHMICON also HARMONICS</td></tr>
+<tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, DEGREES, THIRDS, VOICING, BLOCK, RHYTHMICON</td></tr>
+<tr><th>OCT held, K2</th><td>In STACK: white keys only, or every key</td></tr>
+<tr><th>K3</th><td>Interrupt: held notes follow the harmony. In RHYTHMICON: pulses a BAR, or every so many UNITS</td></tr>
 <tr><th>K4</th><td>Colour: NORMAL to MOST VIVID</td></tr>
 </table>
 <h4>ARP held</h4>
@@ -998,7 +1001,7 @@ RHYTHMICON HARMONICS, GENERATORS, GENERATORS HARMONICS</td></tr>
 <tr><th>K1</th><td>Chords' rhythm</td></tr>
 <tr><th>K2</th><td>Bass line</td></tr>
 <tr><th>K3</th><td>Chromatic: own, OFF, LIGHT, FULL</td></tr>
-<tr><th>K4</th><td>PRESET sets: bass sound, chord sound, drum level</td></tr>
+<tr><th>K4</th><td>PRESET sets: bass sound, chord sound, drum level; with the WALK bass, WALK RHYTHM (PLAIN, SOME, BUSY)</td></tr>
 <tr><th>PRESET</th><td>That sound or level</td></tr>
 <tr><th>ALGO</th><td>DROP step: MIXED, CHORD, SCALE; or WALK, any line</td></tr>
 <tr><th>Lowest 12 keys</th><td>The bottom note, while it plays</td></tr>
@@ -1040,16 +1043,16 @@ algorithm, K2 feedback level, K3 oscillator sync</td></tr>
 <h4>Settings (GLO)</h4>
 <table class="ref">
 <tr><th>SELECT, K1</th><td>The row; its value</td></tr>
-<tr><th>CHANGE ON</th><td>NOW, 32ND, STEP, BEAT, BAR</td></tr>
+<tr><th>FOLLOW HOST</th><td>OFF, BEAT, BAR, PLAY</td></tr>
 <tr><th>LISTEN TO</th><td>ANY, USB, BLUETOOTH, TRS, NONE</td></tr>
+<tr><th>DIM SCREEN</th><td>NEVER, 1, 5, 15 minutes</td></tr>
+<tr><th>ADVANCED</th><td>SEL opens the second list; HOME goes back</td></tr>
 <tr><th>MIDI CHANNEL</th><td>ANY, 1, 4 to 9, 11 to 15</td></tr>
 <tr><th>BEND UP, DOWN</th><td>0 to 24 semitones</td></tr>
 <tr><th>PRESSURE</th><td>OFF, VIBRATO, BRIGHTNESS, BOTH</td></tr>
-<tr><th>FOLLOW HOST</th><td>OFF, BEAT, BAR, PLAY</td></tr>
-<tr><th>WALK RHYTHM</th><td>PLAIN, SOME, BUSY</td></tr>
-<tr><th>DIM SCREEN</th><td>NEVER, 1, 5, 15 minutes</td></tr>
+<tr><th>CHANGE ON</th><td>NOW, 32ND, STEP, BEAT, BAR</td></tr>
 <tr><th>FACTORY SOUNDS</th><td>NO, THIS SOUND, ALL SOUNDS; then SEL</td></tr>
-<tr><th>Last row</th><td>RESET EVERYTHING: K1 to YES, then SEL. Or HOME held at switch-on</td></tr>
+<tr><th>ADVANCED's last row</th><td>RESET EVERYTHING: K1 to YES, then SEL. Or HOME held at switch-on</td></tr>
 </table>
 </div>
 </div>
@@ -1103,8 +1106,8 @@ arriving at, or to NONE. Set it back to ANY.</td></tr>
 <tr><th>The colours look pale, or too strong</th><td>Turn K4 on the harmony view.</td></tr>
 <tr><th>The installer does not find the FM-1</th><td>Stop the bridge first: it holds the USB connection. Then check
 the cable and that the FM-1 is switched on.</td></tr>
-<tr><th>A key makes no sound</th><td>In FILTER, keys outside the harmony are silent, and in STACK WHITE the black keys
-are. While the accompaniment plays, the lowest twelve keys choose the bottom note. In EDIT the labelled black keys
+<tr><th>A key makes no sound</th><td>In FILTER, keys outside the harmony are silent, and in STACK with white keys only the black keys
+are. In RHYTHMICON a held key sounds at its next pulse. While the accompaniment plays, the lowest twelve keys choose the bottom note. In EDIT the labelled black keys
 choose sections, and on the drums page the keys play drums.</td></tr>
 <tr><th>A held note stops by itself</th><td>All twelve voices were sounding and another note came in, or the FM-1
 ran short of time and gave a voice up. Fewer effects, or fewer notes held under the accompaniment, leave more
@@ -1116,7 +1119,7 @@ to NEVER.</td></tr>
 left on shows there; set them back with PLAY held and K3 (to 1/1) or SELECT (to STYLE'S OWN).</td></tr>
 <tr><th>The bass is hard to hear</th><td>On a small speaker, raise its octave with PLAY held and K2, or choose another
 bass sound on the accompaniment's page.</td></tr>
-<tr><th>Everything is in a muddle</th><td>RESET EVERYTHING, the last row of the settings (GLO): K1 to YES, then SEL.
+<tr><th>Everything is in a muddle</th><td>RESET EVERYTHING, the last row under ADVANCED in the settings (GLO): K1 to YES, then SEL.
 Or hold HOME while switching on. Every setting goes back to how the firmware first started.</td></tr>
 <tr><th>The FM-1 does not start after an install</th><td>Install again. If it will not take an install, use one of
 the recovery tools in <code>docs/RESEARCH.md</code>, then put M-VAVE's firmware or this one back.</td></tr>

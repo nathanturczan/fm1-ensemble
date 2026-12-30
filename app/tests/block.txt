@@ -16,7 +16,7 @@ midi BF 6E 02
 wait 60
 expect rxbad 0
 turn K1 1
-turn K2 7
+turn K2 6
 wait 30
 said MODE BLOCK
 expect fix 7

@@ -32,8 +32,7 @@ turn K2 1
 wait 30
 turn K2 1
 wait 30
-turn K2 1
-wait 30
+wait 110
 said MODE VOICING
 expect fix 6
 key 7 down

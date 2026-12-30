@@ -120,12 +120,15 @@ turn SELECT 4
 wait 30
 turn SELECT 4
 wait 30
-turn SELECT 4
+tap SEL
 wait 30
 turn SELECT 4
 wait 30
-expect setrow 16
-said SETTING FACTORY SOUNDS
+turn SELECT 1
+wait 30
+expect setadv 1
+expect setrow 5
+said ADVANCED FACTORY SOUNDS
 tap SEL
 wait 40
 said FACTORY SOUNDS K1 TO CHOOSE FIRST
@@ -152,7 +155,7 @@ said ALL SOUNDS AS MADE
 expect kept 0
 expect slotstate 0
 expect twa 0
-tap HOME
+tap GLO
 wait 40
 expect page 0
 # a bank whose place the computer names first (tools/dx7_bank.py --bank A) goes in unasked: places 1 to 32

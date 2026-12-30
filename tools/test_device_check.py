@@ -21,16 +21,16 @@ def check(ok, what):
 
 
 def state(f):
-    return (dict(f.val), f.source, f.fix, f.style, f.bar, f.arp_notes, f.play, f.arp, list(f.fx), sorted(f.keys),
-            sorted(f.held))
+    return (dict(f.val), f.source, f.fix, f.white, f.units, f.harm, f.pattern, f.move, f.part, f.bass, f.style, f.bar,
+            f.arp_notes, f.play, f.arp, list(f.fx), sorted(f.keys), sorted(f.held))
 
 
-def messy(drop=0, image="plain"):
-    f = D.FakeDev(drop=drop, image=image)
-    f.val.update({"VOICES": 0, "PRESSURE": 1, "BEND UP": 7, "BEND DOWN": 12, "WALK RHYTHM": 1, "DIM SCREEN": 2,
-                  "ARP PATTERN": 4})
-    f.source, f.fix, f.style, f.bar, f.arp_notes, f.play, f.arp, f.fx = 1, 5, 2, 10, 3, True, 1, [True, False, True]
-    f.row, f.page = 16, "SETTINGS"
+def messy(drop=0, image="plain", fix=5, bass=3, **kw):
+    f = D.FakeDev(drop=drop, image=image, **kw)
+    f.val.update({"VOICES": 0, "PRESSURE": 1, "BEND UP": 7, "BEND DOWN": 12, "DIM SCREEN": 2})
+    f.pattern, f.move, f.part, f.bass = 4, 1, 2, bass
+    f.source, f.fix, f.style, f.bar, f.arp_notes, f.play, f.arp, f.fx = 1, fix, 2, 10, 3, True, 1, [True, False, True]
+    f.row, f.page = 13, "SETTINGS"       # (left in ADVANCED, on FACTORY SOUNDS)
     return f
 
 
@@ -71,11 +71,19 @@ check((w["page"], w["play"], w["arp"], w["bar"], w["fx"], w["limit"], w["wifi"])
 w = D.parse_where("ENSEMBLE. PAGE PATTERNS: PATTERN 1 ROW BASS. SCALE C DIATONIC. CHORD D F A. CHORD BLOCK. LOST. PLAY ROCK. FX")
 check(w["cut"] and w["detail"] == "PATTERN 1 ROW BASS" and w["fix"] == "BLOCK", "a line cut before the CPU")
 check(D.parse_where("")["cut"], "no answer")
-check(D.Check.row_of({"detail": "BEND DOWN 12"}, ["BEND UP", "BEND DOWN", "BEND"]) == ("BEND DOWN", "12"), "a row's name and value")
+check(D.Check.row_of({"detail": "ADVANCED BEND DOWN 12"}) == ("BEND DOWN", "12", True), "a row of ADVANCED: its name and value")
+check(D.Check.row_of({"detail": "ADVANCED SEL OPENS"}) == ("ADVANCED", "SEL OPENS", False), "the row ADVANCED itself")
+check(D.Check.row_of({"detail": "DRUM LEVEL 100"}) == ("DRUM LEVEL", "100", False), "a row of the first list")
+w = D.parse_where("ENSEMBLE. PAGE SETTINGS: ADVANCED PRESSURE OFF. SCALE C DIATONIC. CHORD -. HARMONICS RHYTHMICON UNITS. SOLO"
+                  ". CPU 31 PEAK 40 VOICES 4. SOUND 12 E.PIANO 1")
+check((w["source"], w["fix"], w["sound"], w["voices"], w["cut"]) == ("HARMONICS", "RHYTHMICON UNITS", (12, "E.PIANO 1"), 4, False),
+      "RHYTHMICON's options and the sound: %r" % (w,))
+check(D.parse_where("ENSEMBLE. SCALE C DIATONIC. CHORD -. SCALE STACK. SOLO. CPU 3 PEAK 4 VOICES 0")["sound"] is None,
+      "a line without the sound (an older build)")
 
 # a row found by reading, from any row, either way, with detents lost; a value set
 with tempfile.TemporaryDirectory() as d:
-    for start in (0, 5, 17):
+    for start in (0, 5, 7, 8, 14):
         for drop in (0, 3):
             f = D.FakeDev(drop=drop)
             f.row = start
@@ -88,22 +96,56 @@ with tempfile.TemporaryDirectory() as d:
             check(c.set_row("VOICES", "MONO") == "MONO" and c.set_row("VOICES", "POLY") == "POLY", "VOICES both ways")
             check(c.set_row("PRESSURE", "BOTH") == "BOTH" and c.set_row("PRESSURE", "OFF") == "OFF", "PRESSURE both ways")
             check(c.set_row("DIM SCREEN", "NEVER") == "NEVER", "a value it has already")
+            c.find_row("LISTEN TO")
+            check(c.set_row("CHANGE ON", "BAR") == "BAR" and f.ROWS[f.row][0] == "CHANGE ON", "into ADVANCED for a row of it")
+            check(c.set_row("VOICES", "POLY") == "POLY" and f.row == 3, "and out of it for a row of the first list")
             check(not c.flags, "no flags: %r" % c.flags)
             check(c.find_row("NO SUCH ROW") is None and len(c.flags) == 1, "a row that is not there is flagged")
             check(c.set_row("PRESSURE", "LOUDER") != "LOUDER" and len(c.flags) == 2, "a value that is not there is flagged")
 
 # a whole run puts everything back: from the settings as made, from other settings, with detents lost, each image
-for make in (lambda: D.FakeDev(), messy, lambda: messy(drop=7), lambda: messy(image="analogue"), lambda: messy(image="wifi")):
+def stack_white():
+    f = messy(fix=2)
+    f.white = True
+    return f
+
+
+def rhythmicon():
+    f = messy(fix=7)
+    f.units = f.harm = True
+    return f
+
+
+for make in (lambda: D.FakeDev(), messy, lambda: messy(drop=7), lambda: messy(image="analogue"), lambda: messy(image="wifi"),
+             stack_white, rhythmicon, lambda: messy(late=1), lambda: messy(old=True), lambda: messy(bass=0),
+             lambda: messy(bass=1), lambda: messy(bass=2), lambda: messy(bass=5, drop=5)):
     f = make()
     before = state(f)
     c, text = run(f)
     check(state(f) == before, "everything back after a run:\n  %r\n  %r" % (before, state(f)))
     check(f.page == "" and not any("NOT PUT BACK" in x for x in c.flags), "at the harmony view, nothing left: %r" % c.flags)
     check(len(c.table) >= 6 and all(not w["cut"] for _, w in c.table), "the CPU table's rows")
+    held = [w for label, w in c.table if label == "12 keys held"]
+    check(held and held[0]["voices"] == 12 and "the sound: 1 TINE EP" in text, "twelve keys are twelve voices, and the sound is named")
+    check(not any("crash" in x or "GLO did not" in x for x in c.flags), "no crash or GLO flag: %r" % c.flags)
     check("| 12 keys held |" in text and "## Pages" in text and "Settings put back: all that were read" in text, "the report")
     check([m for m in f.midi_log if m[0] == "aftertouch"][-1][1]["value"] == 0, "the pressure sent ends at 0")
 c, text = run(messy(), parts=("pages",))
 check(all(v == "ok" for _, v, _, _, _ in c.pages) and len(c.pages) >= 20 and not c.flags, "every page as the manual says: %r" % c.flags)
+names = " / ".join(n for n, _, _, _, _ in c.pages)
+check(all(x in names for x in ("Key mode RHYTHMICON", "RHYTHMICON, K3", "RHYTHMICON, K1", "Accompaniment: RESULTANT",
+                               "ADVANCED: MIDI CHANNEL", "K4 at WALK RHYTHM", "Key mode STACK WHITE")),
+      "the new pages are walked: " + names)
+
+# the crash history from `log` (this firmware does not answer `crashes`): clean without a record, flagged with one
+with tempfile.TemporaryDirectory() as d:
+    c = D.Check(D.FakeDev(old=True), d, quick=True)
+    check(c.start() is True and not c.flags, "no crash lines in the log: clean (%r)" % c.flags)
+    c = D.Check(D.FakeDev(old=True, crash=True), d, quick=True)
+    check(c.start() is False and any("crash history has a record" in x for x in c.flags), "a crash line in the log is flagged")
+    f = D.FakeDev(late=2)                # the first two reads after GLO still have the page before
+    c = D.Check(f, d, quick=True)
+    check(c.settings()["page"] == "SETTINGS" and f.page == "SETTINGS" and not c.flags, "GLO seen opening on a later read")
 c, text = run(D.FakeDev(image="wifi"), parts=("cpu",))
 check("Wi-Fi scanning" in text and "WIFI step" in text, "the Wi-Fi image's rows")
 
