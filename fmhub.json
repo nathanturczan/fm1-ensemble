@@ -7,5 +7,6 @@
   "cheat": "https://www.nathanturczan.com/fm1-ensemble/Scale-Navigator-Ensemble-Manual.pdf",
   "image": "docs/card.png",
   "color": "#EE7A3C",
-  "sounds": "licensed: the sixteen built-in FM sounds are Kerem Kilic's voices from saadet FM6, MPL-2.0"
+  "sounds": "licensed: the sixteen built-in FM sounds are Kerem Kilic's voices from saadet FM6, MPL-2.0",
+  "verify": "hub-99f41dc9"
 }
