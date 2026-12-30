@@ -363,6 +363,8 @@ static const char *const SRC_NAME[SRC_N] = {"SCALE", "CHORD"};
 static const char *const FIX_NAME[FIX_N] = {"CORRECTIVE", "FILTER", "STACK", "DEGREES", "THIRDS", "VOICING", "BLOCK",
                                             "RHYTHMICON"};
 
+enum { CHF_STAYS, CHF_SCALE, CHF_CHORD, CHF_N };   /* a chant's final: by its sung note, with the scale's root, on the chord's */
+
 #define SET_MAGIC 0x454E5337u            /* "ENS7" */
 #define SET_MAGIC_6 0x454E5336u          /* "ENS6": the same without the drums, the parts' sounds counted from 1 */
 #define SQ_NPAT 16u
@@ -468,7 +470,7 @@ typedef struct {
         uint8_t rate;                    /* a step's length: 0 an eighth, else ARP_RATE_NAME[] + 1 (K2) */
         int8_t oct;                      /* octaves from the middle, -2..2 (K3) */
         uint8_t gate;                    /* a note's last step, %: 0 for 90, else 20..100 (K4) */
-        uint8_t follow;                  /* 0 the final stays by its sung note, 1 it goes with the scale's root (SEL) */
+        uint8_t follow;                  /* CHF_*: what the final does as the harmony changes (SEL) */
     } ch;
     uint8_t quant;                       /* QUANTIZE (issue #62): 0 the drummers' beats and the chants as they were
                                           * played and as they are sung; 1 every note on the grid's steps */
@@ -2289,6 +2291,7 @@ static uint32_t ch_shake_in, ch_shake_fr, ch_shakes;   /* .. frames to the next,
 static uint8_t ch_free, ch_breath;       /* playing so; a breath: the next note waits for a beat */
 static uint32_t ch_tk, ch_due;           /* ticks since the phrase began, and quarters of a step to its next note */
 
+static int ch_on_chord(void) { return set.ch.follow == CHF_CHORD && (hs_chord & 0xFFFu); }
 static uint32_t ch_rate(void) { return set.ch.rate ? (set.ch.rate - 1u) & 3u : 1u; }
 static uint32_t ch_gate(void) { return set.ch.gate ? set.ch.gate : 90u; }
 static int lead_alone(void) { return set.sq.mode == SQ_ALONE || set.ch.mode == SQ_ALONE; }
@@ -2353,7 +2356,9 @@ static uint32_t ch_unlike(uint32_t m, int32_t v, int32_t sung)
  * with which the chant is more like itself: ch_unlike),
  * and the melody goes up and down the scale from there: a new scale changes the notes it must and the melody does not
  * leap. With TRANSPOSE (SEL) the final keeps its place counted from the scale's root instead, and the chant moves with
- * the root; a mode of limited transposition has no root to go with, so there the final stays. K1 puts it on another tone of the scale either way. */
+ * the root; a mode of limited transposition has no root to go with, so there the final stays. With CHORD ROOT it is the
+ * chord's root, the one nearest the sung note (of two, the lower), be it in the scale or not, and the melody is the
+ * scale's tones from there; with no chord the final stays. K1 puts it on another tone of the scale in each of them. */
 static int32_t ch_note(int32_t deg)      /* a degree from the final: its note now, or -1 */
 {
     static const uint8_t HOME[5] = {60, 62, 64, 65, 67};
@@ -2361,7 +2366,7 @@ static int32_t ch_note(int32_t deg)      /* a degree from the final: its note no
     const uint32_t m = ch_scale(&n), root = hs_sroot % 12u;
     const int32_t own = CHANT[set.ch.tune % CHANT_N].own, up = (int32_t)(set.ch.start % n);
     int32_t fin, v, d = 0;
-    if (set.ch.follow && !ch_rootless()) {
+    if (set.ch.follow == CHF_SCALE && !ch_rootless()) {
         int32_t sh = 0;
         fin = degree_note(ch_tone(own, (int32_t)n) + up, m, root, 1);
         while (fin + sh > 67)            /* the final from G sharp 3 to G 4 */
@@ -2373,7 +2378,9 @@ static int32_t ch_note(int32_t deg)      /* a degree from the final: its note no
     fin = HOME[own % 5];
     while (d < 6 && !(m >> (uint32_t)((fin - d) % 12) & 1u) && !(m >> (uint32_t)((fin + d) % 12) & 1u))
         d++;
-    if (!(m >> (uint32_t)((fin - d) % 12) & 1u))
+    if (ch_on_chord())
+        fin += (int32_t)((hs_croot % 12u + 18u - (uint32_t)fin % 12u) % 12u) - 6;
+    else if (!(m >> (uint32_t)((fin - d) % 12) & 1u))
         fin += d;
     else if (d && m >> (uint32_t)((fin + d) % 12) & 1u && ch_unlike(m, fin + d, fin) < ch_unlike(m, fin - d, fin))
         fin += d;                        /* two as near: the one round which the melody is more like itself */
@@ -4321,7 +4328,7 @@ void app_init(void)
     if (!sq_valid())
         sq_defaults();
     if (set.ch.mode >= SQ_NMODE || set.ch.tune >= CHANT_N || set.ch.start > 11u || set.ch.rate > 4u || set.ch.oct < -2
-        || set.ch.oct > 2 || set.ch.gate > 100u || (set.ch.gate && set.ch.gate < 20u) || set.ch.follow > 1u)
+        || set.ch.oct > 2 || set.ch.gate > 100u || (set.ch.gate && set.ch.gate < 20u) || set.ch.follow >= CHF_N)
         memset(&set.ch, 0, sizeof set.ch);
     if (set.quant > 1u)
         set.quant = 0;
@@ -5451,6 +5458,7 @@ static const char *const FH_NAME[FH_N] = {"OFF", "BEAT", "BAR", "PLAY"};
 static const char *const WALK_NAME[3] = {"PLAIN", "SOME", "BUSY"};
 static const char *const DIM_NAME[DIM_N] = {"NEVER", "1 MIN", "5 MIN", "15 MIN"};
 static const char *const LS_NAME[] = {"ANY", "USB", "BLUETOOTH", "TRS", "NONE", "WI-FI"};   /* (LS_N of them in use) */
+static const char *const CHF_NAME[CHF_N] = {"FINAL STAYS", "TRANSPOSE", "CHORD ROOT"};
 static const char *const CH_NAME[CH_N] = {"NOW", "32ND", "STEP", "BEAT", "BAR"};
 static const char *const BOCT_NAME[ACC_NBOCT] = {"LOW", "MIDDLE", "HIGH", "HIGHEST"};   /* the bass's octave, as drawn and said */
 static const char *const ARP_RATE_NAME[4] = {"1/4", "1/8", "1/16", "1/32"};
@@ -5795,7 +5803,15 @@ static void ch_start_text(char *t)       /* 12 bytes: the final by its place fro
     const uint32_t m = ch_scale(&n), fin = (uint32_t)(ch_note(0) + 12) % 12u;
     uint32_t pc = hs_sroot % 12u;
     int32_t at = 1, let, acc;
-    if (ch_rootless()) {
+    if (ch_on_chord()) {                 /* counted from the chord's root */
+        if (!(set.ch.start % n)) {
+            t[0] = 0;
+            text_cat(t, "CHORD ROOT");
+            return;
+        }
+        pc = hs_croot % 12u;
+        at += !(m >> pc & 1u);
+    } else if (ch_rootless()) {
         spell(fin, &let, &acc);
         t[0] = (char)('A' + (let + 2) % 7);
         t[1] = 0;
@@ -6156,9 +6172,12 @@ static void input(void)
         } else if (k == B_SEL && ui.page == PG_SEQ && ui.sq_rec) {   /* SEL while steps are entered: a rest */
             sq_enter(0);
         } else if (k == B_SEL && ui.page == PG_CHANT) {   /* SEL on MELODY MAKER: what a new scale does to the final */
-            set.ch.follow = !set.ch.follow;
+            set.ch.follow = (uint8_t)((set.ch.follow + 1u) % CHF_N);
+            if (set.ch.follow == CHF_CHORD)
+                set.ch.start = 0;        /* (on the root, wherever K1 had it) */
             changed();
-            app_say("NEW SCALE", set.ch.follow ? "TRANSPOSES" : "FINAL STAYS");
+            app_say(set.ch.follow == CHF_CHORD ? "FINAL" : "NEW SCALE",
+                    set.ch.follow == CHF_SCALE ? "TRANSPOSES" : CHF_NAME[set.ch.follow]);
         } else if (k == B_SEL && ui.page == PG_DPAT) {   /* SEL on a pattern's page: the row under the cursor is cleared */
             const uint32_t pt = set.dp.pat % DP_NPAT, row = ui.dprow % DP_ROWS;
             if (row == DP_CHAIN) {
@@ -7596,7 +7615,7 @@ static void draw(void)
         cv_text(10, 70, &FONT_XS, "K1", C_DIM);
         cv_text(30, 70, &FONT_XS, "FINAL", C_GRAY);
         ch_start_text(num);
-        if (!ch_rootless())
+        if (!ch_rootless() || ch_on_chord())
             cv_text(134, 70, &FONT_XS, num, C_WHITE);
         if (fin >= 0)
             note_draw(82, 68, 0, (uint32_t)fin % 12u, C_WHITE);
@@ -7612,8 +7631,8 @@ static void draw(void)
         int_text((int32_t)ch_gate(), num);
         cv_text(82, 98, &FONT_XS, num, C_WHITE);
         cv_text(134, 98, &FONT_XS, "SEL", C_DIM);
-        cv_text(158, 98, &FONT_XS, set.ch.follow ? "TRANSPOSE" : "FINAL STAYS",
-                set.ch.follow && ch_rootless() ? C_DIM : C_WHITE);
+        cv_text(158, 98, &FONT_XS, CHF_NAME[set.ch.follow],
+                (set.ch.follow == CHF_SCALE && ch_rootless()) || (set.ch.follow == CHF_CHORD && !ch_on_chord()) ? C_DIM : C_WHITE);
         cv_text(10, 114, &FONT_XS, "ALGO", C_DIM);
         cv_text(44, 114, &FONT_XS, "PLAY RUNS THE CHANT", C_GRAY);
         cv_text(160, 114, &FONT_XS, SQ_MODE_NAME[set.ch.mode % SQ_NMODE], C_WHITE);

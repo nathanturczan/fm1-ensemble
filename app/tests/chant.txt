@@ -108,6 +108,77 @@ midi BF 6C 00
 midi BF 6D 00
 midi BF 6E 47
 wait 60
+# SEL again: the final is the chord's root. C diatonic: F major seventh, final F, first note A; G seventh, G and
+# B; a chord off the scale, D flat: the final is D flat all the same, the melody the scale's from there; no chord: it stays
+tap SEL
+wait 60
+said FINAL CHORD ROOT
+expect chfollow 2
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 31
+midi BF 6A 04
+midi BF 6B 05
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 10
+wait 60
+expect chnote3 65
+expect chnote0 69
+shot chant_chord.png
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 24
+midi BF 6A 11
+midi BF 6B 07
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 12
+wait 60
+expect chnote3 67
+expect chnote0 71
+turn K1 2
+wait 60
+said FINAL 3 OF 7
+expect chnote3 59
+turn K1 -2
+wait 60
+said FINAL CHORD ROOT
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 22
+midi BF 6A 02
+midi BF 6B 01
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 01
+wait 60
+expect chnote3 61
+expect chnote0 64
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 20
+wait 60
+expect chnote3 62
+midi BF 66 55
+midi BF 67 15
+midi BF 68 07
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 47
+wait 60
 tap SEL
 wait 60
 said NEW SCALE FINAL STAYS

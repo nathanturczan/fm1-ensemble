@@ -18,8 +18,10 @@ CLASSES = [([0, 2, 4, 5, 7, 9, 11], 12), ([0, 2, 4, 6, 7, 9, 10], 12), ([0, 2, 3
 PLACE = {7: [0, 1, 2, 3, 4, 5, 6], 8: [0, 1, 2, 3, 5, 6, 7], 6: [0, 1, 2, 3, 3, 4, 5]}
 
 
-def note(scale, root, own, start, deg, follow=0, tune=()):
+def note(scale, root, own, start, deg, follow=0, tune=(), croot=0):
     """the final by its sung note, the melody up and down the scale from it"""
+    if follow == 2:
+        return on_chord(scale, root, own, deg, croot)
     if follow and len(scale) == 7:       # (octatonic, hexatonic, and whole tone have no root to go with)
         return transposed(scale, root, own, start, deg)
     ladder, at = settled(tuple(scale), root, own, start, tuple(sorted(tune)))
@@ -39,6 +41,15 @@ def settled(scale, root, own, start, tune):
     while start and ladder[at] > 68:
         at -= n
     return ladder, at
+
+
+def on_chord(scale, root, own, deg, croot):
+    """the final the chord's root, the nearest to its sung note (of two, the lower); the melody the scale's tones round it"""
+    sung = {1: 62, 2: 64, 3: 65, 4: 67}[own]
+    f = min((x for x in range(40, 90) if x % 12 == croot), key=lambda x: (abs(x - sung), x))
+    over = [x for x in range(f + 1, 160) if (x - root) % 12 in scale]
+    under = [x for x in range(f - 1, -24, -1) if (x - root) % 12 in scale]
+    return f if not deg else over[deg - 1] if deg > 0 else under[-deg - 1]
 
 
 def transposed(scale, root, own, start, deg):
@@ -77,6 +88,14 @@ for scale, count in CLASSES:             # the contour, over every chant and sta
                 if (a > 0) != (b > 0) or (a < 0) != (b < 0):
                     fails += 1
                     print("FAIL %s: the contour at %d" % (name, i))
+for scale, _ in CLASSES:                 # .. and from every chord's root, of the scale or not
+    for name, own, tune in chants:
+        d = [ord(c) - 104 for c in tune if c.isalpha()]
+        for croot in range(12):
+            v = [note(scale, 0, own, 0, x, 2, d, croot) for x in d]
+            if any((a < b) != (p < q) or (a > b) != (p > q) for a, b, p, q in zip(d, d[1:], v, v[1:])):
+                fails += 1
+                print("FAIL %s: the contour from the chord's root %d" % (name, croot))
 every = [(s, r, frozenset((r + x) % 12 for x in s)) for s, c in CLASSES for r in range(c)]
 melodies = [(own, [ord(c) - 104 for c in t if c.isalpha()]) for _, own, t in chants]
 sung_in = {(own, tuple(d), r, tuple(s)): {g: note(s, r, own, 0, g, 0, d) for g in set(d)} for own, d in melodies for s, r, _ in every}
@@ -90,7 +109,8 @@ lines, at, start, checks, k = ["wait 700", "tap HOME", "wait 60", "turn SELECT 8
 for scale, count in CLASSES:
     for root in range(count):
         mask = snstate.mask_of([(root + x) % 12 for x in scale])
-        lines += ["midi %02X %02X %02X" % m for m in snstate.encode(mask, root)] + ["wait 40"]
+        croot = k * 5 % 12               # (every root comes, in the scale or not)
+        lines += ["midi %02X %02X %02X" % m for m in snstate.encode(mask, root, snstate.mask_of([croot, (croot + 4) % 12, (croot + 7) % 12]), croot)] + ["wait 40"]
         for _ in range(2):
             want = k % len(scale)
             k += 1
@@ -101,13 +121,14 @@ for scale, count in CLASSES:
             lines += ["turn SELECT %d" % (pick - at), "wait 20"]
             at = pick
             name, own, tune = chants[at]
-            for follow in (0, 1):
+            for follow in (0, 1, 2):
                 lines.append("expect chfollow %d" % follow)
                 for deg in sorted(set(tune) - set(".-")):
                     lines.append("expect chnote%d %d" % (tune.index(deg), note(scale, root, own, start, ord(deg) - 104, follow,
-                                                                                    [ord(c) - 104 for c in tune if c.isalpha()])))
+                                                                                    [ord(c) - 104 for c in tune if c.isalpha()], croot)))
                     checks += 1
                 lines += ["tap SEL", "wait 20"]
+                start = 0 if follow == 1 else start      # (CHORD ROOT begins on the root)
 out = pathlib.Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 (out / "chants57.txt").write_text("\n".join(lines) + "\n")
