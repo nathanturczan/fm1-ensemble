@@ -207,6 +207,8 @@ const acc_style_t ACC_GROOVES[] = {
 #include "grooves.inc"
 };
 const unsigned ACC_NGROOVES = sizeof ACC_GROOVES / sizeof ACC_GROOVES[0];
+/* .. and the same bars as they were played (acc_t.feel), a list a beat, in the same order */
+#include "grooves_feel.inc"
 
 /* ---- the bass lines to choose from, whatever the style (acc_fit says where each can go) ---- */
 /* Written in beats (they go on every style): */

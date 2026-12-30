@@ -105,6 +105,9 @@ switch-on (it then plays in C diatonic).
   follows the ensemble.
 - **Melody maker.** Home screen's last entry: the openings of thirty-two Gregorian chants, played with PLAY in whatever
   scale the ensemble is in. K1 moves the note the melody rests on, so one chant is heard from every note of a scale.
+  Held notes, accents, and ornaments follow the singers' signs in the sources.
+- **Quantize.** Off, drummers' beats keep the drummers' own timing and chants the rhythm they are sung in; on, every note
+  is on the grid (settings).
 - **Polyrhythm and bar length.** With PLAY held, K3 puts the bar on another grid (1/2 to 2/1): the bar keeps its length,
   its beats become more or fewer and stay even, and each plays the nearest beat of the pattern. PRESET with PLAY held
   chooses the older way instead, SNAPPED, which moves every hit to the nearest step and swings unevenly. SELECT
@@ -159,7 +162,7 @@ Not Nathan Turczan's work, and used under its makers' licences:
 | The instrument around the engine (`app/sa/`): voices, mono and poly, the engine's fit to the FM-1 | [RemoteFM1](https://github.com/Quixotic7/RemoteFM1) by Quixotic7 and contributors, with changes made here | MPL-2.0 |
 | The platform (`base/`): device support, installer, simulator | [fm1-base](https://github.com/charlesvestal/fm1-base) by Charles Vestal, on [felucca-bsp](https://github.com/hugelton/felucca-bsp) by Leo Kuroshita, whose Felucca it grew from | MPL-2.0 |
 | Bluetooth and Wi-Fi (in `base/`) | Henri David, from [Optimist](https://github.com/w0ts/optimist) | MPL-2.0 |
-| The 58 beats after RESULTANT, ROCK 2 to FREVO (drums only) | Adapted from the [Groove MIDI Dataset](https://magenta.withgoogle.com/datasets/groove), Google LLC: played by ten drummers; collected by Jon Gillick, Adam Roberts, Jesse Engel, Douglas Eck, and David Bamman. Changed: two bars taken from each performance, quantized, three loudness levels, fewer drums | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| The 58 beats after RESULTANT, ROCK 2 to FREVO (drums only) | Adapted from the [Groove MIDI Dataset](https://magenta.withgoogle.com/datasets/groove), Google LLC: played by ten drummers; collected by Jon Gillick, Adam Roberts, Jesse Engel, Douglas Eck, and David Bamman. Changed: two bars taken from each performance, fewer drums; with QUANTIZE ON, on the grid at three loudness levels | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | The transcriptions of the thirty-two chants | [GregoBase](https://gregobase.selapa.net), by way of [GregoBaseCorpus](https://github.com/bacor/gregobasecorpus) by Bas Cornelissen | CC0-1.0 |
 | The letters on the screen | Barlow (The Barlow Project Authors) and Terminus (Dimitar Toshkov Zhekov) | OFL-1.1 |
 | The reverb's arrangement | Freeverb, by Jezar at Dreampoint | public domain |

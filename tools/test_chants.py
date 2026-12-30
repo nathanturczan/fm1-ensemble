@@ -28,11 +28,18 @@ def note(scale, root, own, start, deg):
     return pitch(rung(own + deg)) + lift
 
 
-chants = [(m[1], int(m[2]), m[3]) for m in re.finditer(r'\{"([^"]+)", (\d), "([^"]+)"\}', (ROOT.parent / "app/chants.inc").read_text())]
+chants = [(m[1], int(m[2]), m[3]) for m in re.finditer(r'\{"([^"]+)", (\d), "([^"]+)",\s+"[^"]+"\}', (ROOT.parent / "app/chants.inc").read_text())]
 fails = 0
 if len(chants) != 32 or any(not re.fullmatch(r"[a-z][a-z.\-]*", t) or len(t) % 8 or len(t) > 250 or len(n) > 16 for n, _, t in chants):
     fails += 1
     print("FAIL chants.inc: a chant is not as it should be")
+sung = re.findall(r'\{"[^"]+", \d, "([^"]+)",\s+"([^"]+)"\}', (ROOT.parent / "app/chants.inc").read_text())
+for (name, _, _), (tune, r) in zip(chants, sung):    # as sung: a character a note, and long where the grid is long
+    k = [ord(c) - 48 for c in r]
+    long = [m[0].endswith("-") for m in re.finditer(r"[a-z]-*", tune)]
+    if len(sung) != 32 or len(k) != len(long) or any(not 0 <= x < 30 or (x % 15 // 3 > 2) != w for x, w in zip(k, long)) or not any(long):
+        fails += 1
+        print("FAIL %s: its sung rhythm" % name)
 for scale, count in CLASSES:             # the contour, over every chant and start
     for name, own, tune in chants:
         for start in range(len(scale)):

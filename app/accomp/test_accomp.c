@@ -9,6 +9,7 @@
 extern const acc_style_t ACC_STYLES[];
 extern const unsigned ACC_NSTYLES;
 extern const acc_style_t ACC_GROOVES[];
+extern const acc_feels_t ACC_GROOVE_FEEL[];
 extern const unsigned ACC_NGROOVES;
 static int fails;
 #define CHECK(what, got, want)                                                                    \
@@ -55,6 +56,18 @@ typedef struct { uint8_t part, note, vel, on; } ev_t;
 static ev_t log_[8192];
 static int nlog;
 static int bal_[4];                       /* each part's notes begun less its notes ended, whatever the log holds */
+static struct { int at; uint8_t note, vel; } late_[4096];   /* hits as played: 128ths of a step from the start */
+static int nlate, late_step;
+static void late(void *user, uint8_t note, uint8_t vel, uint8_t after)
+{
+    (void)user;
+    if (nlate < 4096) {
+        late_[nlate].at = late_step * 128 + after;
+        late_[nlate].note = note;
+        late_[nlate++].vel = vel;
+    }
+}
+
 static void emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_t on)
 {
     bal_[part & 3] += on ? 1 : -1;
@@ -672,6 +685,72 @@ int main(void)
             }
         }
         CHECK(s->name, bad, 0);
+        acc_stop(&a);
+    }
+    /* .. and the same beats as they were played (issue #62): over the fifth to the eighth bar every hit is given once,
+     * at its own place and loudness; from the start the first ones that come early are on the 1; a fill-in has the
+     * drums to itself; and the rows strike nothing */
+    for (k = 0; k < ACC_NGROOVES; k++) {
+        const acc_style_t *s = &ACC_GROOVES[k];
+        const acc_feels_t *f = &ACC_GROOVE_FEEL[k];
+        unsigned st, j, c = 2u * s->steps, bad = 0, off_grid = 0, early = 0;
+        CHECK("it has its hits as played", f->n > 8, 1);
+        for (j = 0; j < f->n; j++) {
+            const acc_feel_t *h = &f->hit[j];
+            bad += h->step >= c || h->row >= ACC_DRUMS || !s->drum[h->row].rhythm || h->off < -64 || h->off > 64
+                   || !h->vel || h->vel > 127 || (j && h->step < f->hit[j - 1].step);
+            if (!bad)
+                bad += s->drum[h->row].rhythm[h->step % strlen(s->drum[h->row].rhythm)] == '0';
+            off_grid += h->off != 0;
+            early += h->step == 0 && h->off < 0;
+        }
+        CHECK("its hits are in order, each on a step the rows have", bad, 0);
+        CHECK("it is off the grid", off_grid > f->n / 4u, 1);
+        acc_init(&a, s, emit, 0);
+        a.feel = f;
+        a.late = late;
+        acc_set_harmony(&a, &C_MAJ, &G_MAJ);
+        nlate = nlog = 0;
+        for (st = 0; st < 4u * c; st++) {
+            late_step = (int)st;
+            acc_step(&a);
+            if (st == 0) {
+                for (j = 0, i = 0; i < nlate; i++)
+                    j += late_[i].at == 0;
+                CHECK("the early ones of the first step are on it", j >= early, 1);
+            }
+        }
+        for (i = 0, bad = 0; i < nlog; i++)
+            bad += log_[i].part == ACC_PART_DRUM;
+        CHECK("the rows are not struck", bad, 0);
+        for (j = 0; j < f->n; j++) {
+            const acc_feel_t *h = &f->hit[j];
+            int at = (int)(2u * c + h->step) * 128 + h->off, got = 0, same = 0;
+            unsigned q;
+            for (i = 0; i < nlate; i++)
+                got += late_[i].at == at && late_[i].vel == h->vel && late_[i].note == s->drum[h->row].sound;
+            for (q = 0; q < f->n; q++)
+                same += f->hit[q].step == h->step && f->hit[q].off == h->off && f->hit[q].vel == h->vel
+                        && s->drum[f->hit[q].row].sound == s->drum[h->row].sound;
+            bad += got != same;
+        }
+        CHECK(s->name, bad, 0);
+        CHECK("four times round", (unsigned)nlate >= 4u * f->n && (unsigned)nlate <= 4u * f->n + early, 1);
+        acc_stop(&a);
+        acc_step(&a);
+        acc_fill(&a);                    /* (in the bar's first beat: the fill is the rest of this bar) */
+        nlate = 0;
+        for (st = 1; st + 1u < s->steps; st++)
+            acc_step(&a);
+        CHECK("a fill has the drums to itself", nlate, 0);
+        acc_step(&a);                    /* its last step: the early hits of the bar after it, and no more */
+        for (j = 0, bad = 0; j < f->n; j++)
+            bad += f->hit[j].step == s->steps && f->hit[j].off < 0;
+        CHECK("the bar after a fill has its early hits", nlate, (int)bad);
+        a.feel = 0;
+        nlate = 0;
+        acc_step(&a);
+        CHECK("on the grid again", nlate, 0);
         acc_stop(&a);
     }
     /* every bass line of the bank goes on at least one style, and the ones in beats on all of them */

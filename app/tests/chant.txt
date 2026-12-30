@@ -50,7 +50,7 @@ spin K4 -4
 spin K4 -4
 wait 60
 said GATE 20
-wait 160
+wait 340
 expect chsounds -1
 spin K4 4
 spin K4 4
@@ -59,7 +59,7 @@ spin K4 4
 turn K1 -1
 # another chant while it plays: from its start on a beat
 turn SELECT 1
-wait 600
+wait 420
 expect chtune 1
 expect chsounds 67
 # the sequencer and the chant: one at a time

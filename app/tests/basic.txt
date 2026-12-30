@@ -1948,8 +1948,9 @@ turn K1 1
 wait 60
 expect mono 0
 turn SELECT 4
+turn SELECT 1
 wait 30
-expect setrow 7
+expect setrow 8
 expect setadv 0
 shot settings.png
 # ADVANCED: SEL opens the second list, HOME goes back to the first
@@ -1971,7 +1972,7 @@ tap HOME
 wait 80
 expect page 9
 expect setadv 0
-expect setrow 7
+expect setrow 8
 tap SEL
 wait 30
 expect setadv 1
@@ -1981,7 +1982,7 @@ expect page 0
 tap GLO
 wait 60
 expect setadv 0
-expect setrow 7
+expect setrow 8
 tap GLO
 wait 60
 expect page 0
@@ -2585,7 +2586,7 @@ expect page 0
 tap GLO
 wait 60
 expect resetarm 0
-expect setrow 7
+expect setrow 8
 tap SEL
 wait 40
 spin SELECT 4

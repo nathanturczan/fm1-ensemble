@@ -124,9 +124,9 @@ def script():
     add("tap GLO", "wait 1800", "shot settings.png")
     # .. and under ADVANCED (SEL on the first list's last row), RESET EVERYTHING turned to YES; HOME goes back to the
     # first list, GLO leaves
-    add(*spin("SELECT", 7), "wait 60", "tap SEL", "wait 60", *spin("SELECT", 6), "wait 60", *spin("K1", 1), "wait 1800",
+    add(*spin("SELECT", 8), "wait 60", "tap SEL", "wait 60", *spin("SELECT", 6), "wait 60", *spin("K1", 1), "wait 1800",
         "shot settings_reset.png")
-    add(*spin("K1", -1), "wait 60", *spin("SELECT", -6), "tap HOME", "wait 200", *spin("SELECT", -7), "tap GLO", "wait 200")
+    add(*spin("K1", -1), "wait 60", *spin("SELECT", -6), "tap HOME", "wait 200", *spin("SELECT", -8), "tap GLO", "wait 200")
     # the oscilloscope, with a chord held
     add(state(), spin("PRESET", 1), "wait 1800", home(8), "key 9 down", "key 13 down", "key 16 down", "wait 400",
         "shot scope.png", "key 9 up", "key 13 up", "key 16 up", "wait 80", "tap HOME", "wait 200", spin("PRESET", -1),

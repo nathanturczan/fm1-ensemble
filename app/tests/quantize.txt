@@ -1,0 +1,95 @@
+# QUANTIZE (issue #62): the drummers' beats and the chants as they were played and as they are sung, or on the grid.
+# From a first start of its own. (120 to the minute: two bars are 4 s, a chant's step 250 ms.)
+wait 700
+listen
+key 7 down
+wait 40
+key 7 up
+wait 40
+expect quant 0
+# a style written here has no playing behind it: its rows
+tap PLAY
+wait 1000
+expect late 0
+tap PLAY
+wait 200
+# ROCK 2, a drummer's: 27 hits in two bars, given by their own places; in the first two bars and up to 60 ms of the
+# third, those of the third's 1 too (the kick 23 128ths of a step before it, the hat 13)
+tap SEQ
+wait 60
+turn SELECT 7
+turn SELECT 7
+wait 60
+expect style 14
+tap PLAY
+wait 3700
+expect late 27
+wait 280
+expect late 29
+wait 3720
+expect late 54
+# ON, in the settings, while it plays: the rows from here; what waits is struck
+tap GLO
+wait 60
+turn SELECT 4
+turn SELECT 3
+wait 60
+expect setrow 7
+shot settings_quantize.png
+turn K1 1
+wait 60
+said QUANTIZE ON
+expect quant 1
+tap GLO
+# (three more had come before the setting was reached; none after it)
+wait 60
+expect late 57
+wait 4000
+expect late 57
+tap PLAY
+wait 200
+# a chant, on the grid: the breath is a step, the next phrase wherever that falls
+tap HOME
+wait 60
+turn SELECT 8
+turn SELECT 8
+wait 60
+tap SEL
+wait 60
+expect page 16
+turn ALGO 1
+wait 40
+expect chmode 1
+turn SELECT 2
+wait 60
+expect chtune 2
+# AVE MARIS STELLA: 37 notes, one that trembles (its 27th). On the grid the second note is held a step more
+tap PLAY
+wait 650
+expect chstruck 2
+wait 11500
+expect chshakes 1
+tap PLAY
+wait 200
+# as it is sung: the same notes and the tremble again, in their own time
+tap GLO
+wait 60
+turn K1 -1
+wait 60
+said QUANTIZE OFF
+tap GLO
+wait 60
+tap PLAY
+wait 15000
+expect chshakes 2
+tap PLAY
+wait 100
+expect chsounds -1
+# kept, and gone with RESET as the rest is
+tap GLO
+wait 60
+turn K1 1
+wait 7000
+reboot
+wait 1500
+expect quant 1

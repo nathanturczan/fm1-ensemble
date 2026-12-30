@@ -44,7 +44,7 @@ The letters on the screen
 The drums of the 58 beats after RESULTANT
     Adapted from the Groove MIDI Dataset, Google LLC, https://magenta.withgoogle.com/datasets/groove
     Licensed under Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
-    Changed: two bars taken from each performance, quantized, three loudness levels, fewer drums.
+    Changed: two bars taken from each performance, fewer drums; with QUANTIZE ON, on the grid at three loudness levels.
 The transcriptions of the chants (releases after v0.6.0)
     GregoBase, https://gregobase.selapa.net, by way of GregoBaseCorpus by Bas Cornelissen. CC0-1.0.
 The reverb's arrangement

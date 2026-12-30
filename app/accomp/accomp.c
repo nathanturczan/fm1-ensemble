@@ -281,6 +281,17 @@ int acc_bottom_pc(const acc_t *a, const acc_harmony_t *h)
     return anchor_pc(h);
 }
 
+/* the hits as played that belong to step `at` of the two bars: those before it (early), or those on it and after */
+static void feel_hits(acc_t *a, unsigned at, int early, unsigned base)
+{
+    unsigned i;
+    for (i = 0; i < a->feel->n; i++) {
+        const acc_feel_t *f = &a->feel->hit[i];
+        if (f->step == at && (f->off < 0) == early)
+            a->late(a->user, a->style->drum[f->row].sound, f->vel, (uint8_t)(early ? (base ? (int)base + f->off : 0) : f->off));
+    }
+}
+
 static int bottom_chosen(const acc_t *a, const acc_harmony_t *h)
 {
     return a->bottom != ACC_BOTTOM_NONE && (a->bottom == ACC_BOTTOM_PC || h->chord);
@@ -383,7 +394,7 @@ void acc_stop(acc_t *a)
     a->contour_i = 0;
     a->last_bass = a->walk_next = -1;
     a->walk_dirty = 1;
-    a->pgo = a->pon = a->plast = a->placed = 0;
+    a->pgo = a->pon = a->plast = a->placed = a->fed = 0;
 }
 
 void acc_set_style(acc_t *a, const acc_style_t *style)
@@ -424,6 +435,7 @@ void acc_change_style(acc_t *a, const acc_style_t *style)
             a->bar[l] = (uint8_t)(nb > ACC_MAX_STEPS ? ACC_MAX_STEPS : nb);
         }
     a->style = style;
+    a->fed = 0;
     for (l = 0; l < 3u; l++) {
         const unsigned own = bar_of(a, l);
         a->pos[l] = (uint8_t)(acc_step_in(a->pos[l], os, ns) % own);
@@ -1043,7 +1055,15 @@ drums:
     {
         const acc_drum_t *rows = s->drum;
         uint8_t nrows = ACC_DRUMS;
-        int uf = 1;
+        int uf = 1, own, asplayed;
+        own = a->udrum && acc_fit(s, a->udrum_spb) != 0;
+        asplayed = a->feel && a->late && !a->grp && !own;
+        if (asplayed && a->fill != 1) {
+            const unsigned at = row_tick(a, 2) % (2u * s->steps);
+            if (a->fed != at + 1u)       /* (the start, or a change: there was no step before to give them on) */
+                feel_hits(a, at, 1, 0);
+            feel_hits(a, at, 0, 0);
+        }
         if (a->fill == 1)
             rows = s->fill[a->fill_i % ACC_FILLS][0].rhythm ? s->fill[a->fill_i % ACC_FILLS] : s->fill[0];
         else if (a->udrum && (uf = acc_fit(s, a->udrum_spb)) != 0) {   /* the player's own pattern */
@@ -1051,6 +1071,8 @@ drums:
             nrows = a->udrum_n > ACC_UDRUMS ? ACC_UDRUMS : a->udrum_n;
         } else
             uf = 1;
+        if (asplayed && a->fill != 1)
+            nrows = 0;
         for (i = 0; i < nrows; i++)
             if ((h = row_hit(rows[i].rhythm, a->fill == 1 ? a->pos[2] : row_tick(a, 2), uf)) != 0) {
                 uint8_t v = h == 3 ? 45 : h == 2 ? 120 : 90;
@@ -1061,8 +1083,14 @@ drums:
                 a->drum_on |= (uint16_t)(1u << i);
                 a->drum_note[i] = rows[i].sound;
             }
+        advance(a, 2u);
+        a->fed = 0;
+        if (asplayed && !a->placed && (a->pos[2] ? a->fill != 1 : a->fill != 2)) {   /* the next step's early hits */
+            const unsigned at = row_tick(a, 2) % (2u * s->steps);
+            feel_hits(a, at, 1, 128);
+            a->fed = (uint8_t)(at + 1u);
+        }
     }
-    advance(a, 2u);
 }
 
 unsigned acc_poly_beat(unsigned j, unsigned n, unsigned m, unsigned beats)

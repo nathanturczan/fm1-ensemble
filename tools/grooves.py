@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Make app/accomp/grooves.inc: drum beats from the Groove MIDI Dataset (Google LLC, CC BY 4.0), as styles.
+"""Make app/accomp/grooves.inc and grooves_feel.inc: drum beats from the Groove MIDI Dataset (Google LLC, CC BY 4.0), as styles.
 
     python3 tools/grooves.py DIR        DIR holds the dataset's info.csv (groove-v1.0.0-midionly.zip, unpacked)
 
@@ -9,7 +9,8 @@ From a performance two bars are taken, as they were played: the pair most like a
 (its most usual bars, not an average of them). What is changed: each hit goes to the nearest step of a grid (sixteenths,
 or eighth triplets where the playing sits on those), its loudness to one of three levels ('3' a ghost note, '1', '2' an
 accent), and each drum to the nearest the FM-1 has (it has no cymbals: a ride is the hat, its bell the cowbell, crashes
-are left out, and so is the hat's pedal). The bass and chord rhythms beside the beats are not from the dataset.
+are left out, and so is the hat's pedal). grooves_feel.inc has the same bars as they were played (QUANTIZE OFF, issue
+#62): each hit's place before or after its step, and its own loudness. The bass and chord rhythms beside the beats are not from the dataset.
 
 Needs mido."""
 import cmath, collections, csv, math, os, sys
@@ -105,13 +106,31 @@ def off(ev, n):
     return sum(abs((b - lag) * n - round((b - lag) * n)) / n for b, _, _ in ev) / len(ev)
 
 
-def bars_of(ev, spb):
-    """-> {bar: {(drum, step): level}}: the playing's own lead or lag is taken off first, then the nearest step"""
-    lag = lag_of(ev, spb)
+def tops(ev):
+    """-> {drum: the velocity its loud hits have}"""
     top = {}
     for d in {d for _, d, _ in ev}:
         v = sorted(x for _, k, x in ev if k == d)
         top[d] = max(50, v[int(len(v) * 0.9)])
+    return top
+
+
+def played(ev, spb, at, keep):
+    """-> [(step of the two bars, row, 128ths of a step from it, velocity)] for bars at and at + 1"""
+    lag, top, n, out = lag_of(ev, spb), tops(ev), 4 * spb, []
+    for b, d, v in ev:
+        x = (b - lag) * spb
+        s = max(0, round(x))
+        if d in keep and at * n <= s < (at + 2) * n:
+            out.append((s - at * n, keep.index(d), max(-64, min(64, round((x - s) * 128))),
+                        max(1, min(127, round(v / top[d] * 120)))))
+    return sorted(out)
+
+
+def bars_of(ev, spb):
+    """-> {bar: {(drum, step): level}}: the playing's own lead or lag is taken off first, then the nearest step"""
+    lag = lag_of(ev, spb)
+    top = tops(ev)
     out = collections.defaultdict(dict)
     n = 4 * spb
     for b, d, v in ev:
@@ -127,7 +146,7 @@ W = {"KICK": 3.0, "SNARE": 2.5, "RIM": 2.0, "HAT": 1.0, "OPEN": 1.0, "BELL": 1.5
 def far(a, b):
     """how unlike two bars are: 0 the same, 1 nothing shared; a kick or a loud snare weighs most"""
     d = t = 0.0
-    for k in a.keys() | b.keys():
+    for k in sorted(a.keys() | b.keys()):
         w = W.get(k[0], 1.2)
         x, y = a.get(k, 0), b.get(k, 0)
         w *= max(x, y) / 3
@@ -151,9 +170,10 @@ def usual_pair(bars, spb, anchored):
     look = good[:: max(1, len(good) // 60)]
     for i in good:
         s = sum(far(pairs[i][0], pairs[j][0]) + far(pairs[i][1], pairs[j][1]) for j in look) / (2 * len(look))
-        if best is None or s < best[0]:
-            best = (s, i)
-    return best
+        key = (round(s, 9), -pairs[i][0].get(("KICK", 0), 0), i)     # (as usual as another: the one with its 1 plainer)
+        if best is None or key < best:
+            best = key
+    return best and (best[0], best[2])
 
 
 def main(root):
@@ -175,7 +195,7 @@ def main(root):
                     continue
                 p = usual_pair(bars := bars_of(ev, spb), spb, anchored)
                 if p:
-                    cands.append((p[0] + 4 * off(ev, spb), r, bars[p[1]], bars[p[1] + 1], p[1]))
+                    cands.append((p[0] + 4 * off(ev, spb), r, bars[p[1]], bars[p[1] + 1], p[1], ev))
             cands.sort(key=lambda c: c[0])           # the steadiest first, passing over one much like another taken
             n = 0
             for c in cands:
@@ -208,20 +228,35 @@ HEAD = """/* SPDX-License-Identifier: MPL-2.0 AND CC-BY-4.0
 
 
 def write(out):
+    feel = []
     here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "accomp", "grooves.inc")
     with open(here, "w") as f:
         f.write(HEAD)
-        for name, beside, (_, r, b1, b2, at) in out:
+        for name, beside, (_, r, b1, b2, at, ev) in out:
             spb, bass, chord, clen, fills, figs = BESIDE[beside]
             n = 4 * spb
             hits = collections.Counter(k[0] for b in (b1, b2) for k in b)
             keep = sorted(sorted(hits, key=lambda d: (d not in ("KICK", "SNARE"), -hits[d]))[:ROWS], key=ORDER.index)
+            feel.append((name, played(ev, spb, at, keep)))
             f.write("    /* %s, bars %d and %d */\n" % (r["midi_filename"], at + 1, at + 2))
             f.write('    {"%s", %d, %d, &%s, "%s", %d, %s,\n     {' % (
                 name, n, spb, bass, chord, clen, "ACC_CHROMA_LIGHT" if beside == "SWING" else "ACC_CHROMA_OFF"))
             f.write(",\n      ".join('%s("%s")' % (d, text(b1, b2, d, n)) for d in keep))
             f.write("},\n     {%s}, {%s}},\n" % (fills, figs))
-    print(len(out), "beats")
+    with open(here.replace("grooves.inc", "grooves_feel.inc"), "w") as f:
+        f.write(HEAD.split("Changed:")[0].rstrip(" *\n") + "\n * Changed: two bars were taken from each performance and its drums put on the nearest this firmware has; the\n"
+                " * playing's lead or lag as a whole was taken off, and the loudness is set against each drum's loud hits.\n"
+                " * A hit: its step, its row in the beat of grooves.inc, 128ths of a step after (before) the step, velocity. */\n")
+        for i, (name, hits) in enumerate(feel):
+            f.write("static const acc_feel_t FEEL_%d[] = {   /* %s */" % (i, name))
+            for j, h in enumerate(hits):
+                f.write(("\n    " if j % 8 == 0 else " ") + "{%d,%d,%d,%d}," % h)
+            f.write("\n};\n")
+        f.write("const acc_feels_t ACC_GROOVE_FEEL[] = {\n")
+        for i in range(len(feel)):
+            f.write("    {FEEL_%d, N(FEEL_%d)},\n" % (i, i))
+        f.write("};\n")
+    print(len(out), "beats,", sum(len(h) for _, h in feel), "hits")
 
 
 if __name__ == "__main__":

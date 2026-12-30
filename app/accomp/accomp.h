@@ -145,6 +145,21 @@ int acc_fit(const acc_style_t *s, int steps_per_beat);
 
 typedef void (*acc_emit_fn)(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_t on);
 
+/* A style's drums as a drummer played them, beside its rows (acc_t.feel): every hit of two bars with its place before
+ * or after the step it belongs to and its own velocity, in the order of the steps. */
+typedef struct {
+    uint8_t step;                        /* 0 .. two bars of the style's steps */
+    uint8_t row;                         /* the style's drum row */
+    int8_t off;                          /* 128ths of a step after it; under 0: before it (at most half a step) */
+    uint8_t vel;
+} acc_feel_t;
+typedef struct {
+    const acc_feel_t *hit;
+    uint16_t n;
+} acc_feels_t;
+/* a hit to be struck `after` 128ths of a step from the step being sounded (0: now) */
+typedef void (*acc_late_fn)(void *user, uint8_t note, uint8_t vel, uint8_t after);
+
 typedef struct {
     const acc_style_t *style;
     const acc_pat_t *chord_pat;          /* a chord pattern in place of the style's, when it fits (acc_fit); null or
@@ -209,6 +224,13 @@ typedef struct {
     uint8_t pbase[3];                        /* .. each layer's step at the start of the bar it is given */
     uint32_t pbarno[3];                      /* .. and its bar there */
     uint8_t rows;                            /* setting: ACC_ROWS_*, how the rows go round (not a fill-in's) */
+    const acc_feels_t *feel;                 /* setting: the style's drums as played, in place of its rows, given to
+                                              * `late`; null: the rows. A hit before its step is given on the step
+                                              * before. A fill-in, the player's own pattern (udrum), and steps
+                                              * sounded as one (acc_step_group) are on the grid as ever; under
+                                              * acc_poly_step a hit before its step is struck on it */
+    acc_late_fn late;
+    uint8_t fed;                             /* .. the step (+ 1) whose early hits are given already; 0 none */
     uint8_t turn;                            /* setting: the bass and the chords take turns: a bass note ends the
                                               * chord sounding, and a chord the bass note (acc_resultant's form) */
 } acc_t;

@@ -469,6 +469,8 @@ typedef struct {
         int8_t oct;                      /* octaves from the middle, -2..2 (K3) */
         uint8_t gate;                    /* a note's last step, %: 0 for 90, else 20..100 (K4) */
     } ch;
+    uint8_t quant;                       /* QUANTIZE (issue #62): 0 the drummers' beats and the chants as they were
+                                          * played and as they are sung; 1 every note on the grid's steps */
 } settings_t;
 #define DIM_N 4u
 static const uint8_t DIM_MIN[DIM_N] = {0, 1, 5, 15};   /* minutes */
@@ -2268,7 +2270,7 @@ static void sq_tick(uint32_t t, uint32_t tick_fr)   /* a tick of the clock the a
  * the scale tone it has in a diatonic scale (D for a chant of the first mode in C diatonic: as it is sung) and as many
  * scale tones over that as K1 says, near middle C. A note sounding when the harmony changes moves with it as a held
  * key does; the next is of the new scale anyway. */
-static const struct { const char *name; uint8_t own; const char *tune; } CHANT[] = {
+static const struct { const char *name; uint8_t own; const char *tune, *sung; } CHANT[] = {
 #include "chants.inc"
 };
 #define CHANT_N (sizeof CHANT / sizeof CHANT[0])
@@ -2278,6 +2280,13 @@ static volatile uint8_t ch_at = 0xFF;    /* the step last played (the page) */
 static int16_t ch_deg = -1;              /* the note sounding, as its orig, or -1 */
 static uint32_t ch_off_in;               /* frames until it ends (0: at the next note or rest) */
 static uint32_t ch_struck;               /* (the tests) */
+/* As it is sung: a note has the loudness, the tremble, and (QUANTIZE OFF) the length that the chant's signs and words
+ * give it (chants.inc, `sung`), in quarters of a step; a phrase begins on a beat, whatever the one before came to. */
+static const uint8_t CH_LEN[5] = {2, 3, 4, 6, 8}, CH_VEL[3] = {72, 94, 118};
+static uint8_t ch_shake;                 /* a quilisma: the notes its tremble still has (the tone under it, and it again) */
+static uint32_t ch_shake_in, ch_shake_fr, ch_shakes;   /* .. frames to the next, and each lasts; how many (the tests) */
+static uint8_t ch_free, ch_breath;       /* playing so; a breath: the next note waits for a beat */
+static uint32_t ch_tk, ch_due;           /* ticks since the phrase began, and quarters of a step to its next note */
 
 static uint32_t ch_rate(void) { return set.ch.rate ? (set.ch.rate - 1u) & 3u : 1u; }
 static uint32_t ch_gate(void) { return set.ch.gate ? set.ch.gate : 90u; }
@@ -2320,6 +2329,43 @@ static void ch_quiet(void)
         ch_deg = -1;
     }
     ch_off_in = 0;
+    ch_shake = 0;
+}
+
+static uint32_t ch_sung(uint32_t pos)    /* what the note at that step of the tune has beside its pitch */
+{
+    uint32_t i, k = 0;
+    for (i = 0; i < pos; i++)
+        k += CHANT[ch_now].tune[i] >= 'a';
+    return (uint32_t)(CHANT[ch_now].sung[k] - '0');
+}
+
+static void ch_strike(uint32_t pos, uint32_t how, uint32_t fr)   /* fr: the frames it has, for a tremble */
+{
+    ch_at = (uint8_t)pos;
+    ch_deg = (int16_t)(CH_ORIG + CHANT[ch_now].tune[pos] - 'h');
+    in_on(ch_deg, CH_VEL[how % 3u], TO_USB | TO_BLE, 3);
+    ch_struck++;
+    if (how >= 15u) {
+        ch_shake = 2;
+        ch_shake_in = ch_shake_fr = fr / 3u;
+        ch_shakes++;
+    }
+}
+
+static void ch_trembles(uint32_t n)
+{
+    if (!ch_shake || ch_deg < 0)
+        return;
+    if (ch_shake_in > n) {
+        ch_shake_in -= n;
+        return;
+    }
+    in_off(ch_deg, 3);
+    ch_deg = (int16_t)(ch_deg + (ch_shake == 2u ? -1 : 1));
+    in_on(ch_deg, CH_VEL[0], TO_USB | TO_BLE, 3);
+    ch_shake--;
+    ch_shake_in = ch_shake_fr;
 }
 
 static void ch_frames(uint32_t n)        /* a block of audio, before the clock's ticks in it */
@@ -2327,12 +2373,52 @@ static void ch_frames(uint32_t n)        /* a block of audio, before the clock's
     if (!acc_running || set.ch.mode == SQ_OFF) {
         ch_quiet();
         ch_now = ch_at = 0xFF;
-    } else if (ch_off_in) {
+    } else {
+        ch_trembles(n);
         if (ch_off_in > n)
             ch_off_in -= n;
-        else
+        else if (ch_off_in)
             ch_quiet();
     }
+}
+
+static void ch_sing(uint32_t t, uint32_t tick_fr)
+{
+    const uint32_t step = CLK_PPQ >> ch_rate();
+    const char *const tn = CHANT[ch_now].tune;
+    uint32_t k, len, pc;
+    if (!ch_free) {                      /* from the grid: in on the next beat */
+        ch_free = ch_breath = 1;
+    }
+    ch_tk++;
+    if (ch_breath) {
+        if (t % CLK_PPQ)
+            return;
+        ch_breath = 0;
+        ch_tk = ch_due = 0;
+    }
+    if (ch_tk * 4u < ch_due * step)
+        return;
+    while (tn[ch_pos] == '-')
+        ch_pos++;
+    if (!tn[ch_pos])
+        ch_pos = 0;
+    ch_quiet();
+    if (tn[ch_pos] == '.') {
+        while (tn[ch_pos] == '.')
+            ch_pos++;
+        if (!tn[ch_pos])
+            ch_pos = 0;
+        ch_breath = 1;
+        return;
+    }
+    k = ch_sung(ch_pos);
+    len = CH_LEN[k % 15u / 3u];
+    ch_strike(ch_pos, k, len * step * tick_fr / 4u);
+    ch_pos++;
+    ch_due += len;
+    pc = len > 4u ? (len - 4u) * 25u + ch_gate() : ch_gate() * len / 4u;   /* (the gate is of the last step) */
+    ch_off_in = ch_gate() >= 100u ? 0u : pc * step / 5u * tick_fr / 20u;
 }
 
 static void ch_tick(uint32_t t, uint32_t tick_fr)
@@ -2346,7 +2432,13 @@ static void ch_tick(uint32_t t, uint32_t tick_fr)
                                                                                     * chosen while it plays, on a beat */
         ch_now = set.ch.tune;
         ch_pos = 0;
+        ch_free = 0;
     }
+    if (ch_now < CHANT_N && !set.quant) {
+        ch_sing(t, tick_fr);
+        return;
+    }
+    ch_free = 0;
     if (ch_now >= CHANT_N || t % step)
         return;
     c = &CHANT[ch_now].tune[ch_pos];
@@ -2359,9 +2451,7 @@ static void ch_tick(uint32_t t, uint32_t tick_fr)
         return;
     while (c[1u + held] == '-')
         held++;
-    ch_deg = (int16_t)(CH_ORIG + *c - 'h');
-    in_on(ch_deg, 100, TO_USB | TO_BLE, 3);
-    ch_struck++;
+    ch_strike(ch_at, ch_sung(ch_at), step * tick_fr);
     ch_off_in = ch_gate() >= 100u ? 0u : (held * 100u + ch_gate()) * step / 5u * tick_fr / 20u;
 }
 
@@ -2373,6 +2463,7 @@ extern const acc_style_t ACC_STYLES[];
 extern const unsigned ACC_NSTYLES;
 extern const acc_style_t ACC_GROOVES[];
 extern const unsigned ACC_NGROOVES;
+extern const acc_feels_t ACC_GROOVE_FEEL[];
 /* .. and one more, made here from two or three numbers: RESULTANT (issue #56; res_build, below); after it the
  * drummers' beats (grooves.inc), last, so that a style kept in the settings keeps its number */
 #define NSTYLES (ACC_NSTYLES + 1u + ACC_NGROOVES)
@@ -2734,6 +2825,57 @@ static void acc_emit(void *user, uint8_t part, uint8_t note, uint8_t vel, uint8_
         sa_synth_part_note_on(p, note, vel);
     else
         sa_synth_part_note_off(p, note);
+}
+
+/* The drummers' own timing (QUANTIZE OFF, issue #62): hits between steps wait here, in frames, and are struck at the
+ * block of audio they fall in. */
+#define LATE_N 32u
+static struct { uint8_t drum, vel; int32_t in; } late_q[LATE_N];
+static uint32_t late_n, late_struck;     /* waiting; struck so far, those on a step too (the tests) */
+
+static void late_hit(uint8_t drum, uint8_t vel)
+{
+    late_struck++;
+    if (!lead_alone())
+        dr_hit(drum, vel);
+}
+
+static void acc_late(void *user, uint8_t note, uint8_t vel, uint8_t after)   /* audio interrupt */
+{
+    uint32_t bpm = hs_bpm10 ? hs_bpm10 : 1200u, fr;
+    (void)user;
+    fr = CLK_PPQ / acc.style->steps_per_beat * (CLK_FULL / (bpm * CLK_PPQ)) * after / 128u;
+    if (poly_layers() & ACC_L_DRUM)
+        fr = fr * POLY[poly_now][1] / POLY[poly_now][0];
+    if (!fr || late_n == LATE_N) {
+        late_hit(note, vel);
+        return;
+    }
+    late_q[late_n].drum = note;
+    late_q[late_n].vel = vel;
+    late_q[late_n++].in = (int32_t)fr;
+}
+
+static void late_frames(uint32_t n)      /* a block of audio, before the clock's ticks in it */
+{
+    uint32_t i, k = 0;
+    if (!acc_running)
+        late_n = 0;
+    for (i = 0; i < late_n; i++) {
+        late_q[i].in -= (int32_t)n;
+        if (late_q[i].in <= 0)
+            late_hit(late_q[i].drum, late_q[i].vel);
+        else
+            late_q[k++] = late_q[i];
+    }
+    late_n = k;
+}
+
+static void feel_take(void)              /* audio interrupt: the style's drums as played, or its rows */
+{
+    const acc_style_t *s = acc.style;
+    acc.late = acc_late;
+    acc.feel = !set.quant && s >= ACC_GROOVES && s < ACC_GROOVES + ACC_NGROOVES ? &ACC_GROOVE_FEEL[s - ACC_GROOVES] : 0;
 }
 
 static void part_sound(uint32_t part, uint32_t k)   /* main loop: a part's sound, of all the sounds PRESET has */
@@ -3263,6 +3405,7 @@ static void style_switch(void)           /* audio interrupt, on a beat, before i
     acc_change_style(&acc, res_take(style));
     acc.turn = (uint8_t)res_is(acc.style);
     acc.rows = (uint8_t)(res_is(acc.style) ? res_rows_want : ACC_ROWS_BAR);
+    feel_take();
     if (res_is(acc.style)) {
         acc.bass = 0;
         acc.chord_pat = 0;
@@ -3364,6 +3507,8 @@ static void beat_run(uint32_t n)         /* audio interrupt */
     arp_frames(n);
     sq_frames(n);
     ch_frames(n);
+    late_frames(n);
+    feel_take();
     beat_at += beat_blk;
     while (clk_advance(&clk, fb, ck, &t)) {
         int line = 0;
@@ -3978,6 +4123,7 @@ static void settings_defaults(void)
     fx_defaults(&set.fx);
     sq_defaults();
     memset(&set.ch, 0, sizeof set.ch);
+    set.quant = 0;
 }
 
 static void settings_apply(void)         /* main loop: the settings as they are, given to the synth and the accompaniment */
@@ -4112,6 +4258,8 @@ void app_init(void)
     if (set.ch.mode >= SQ_NMODE || set.ch.tune >= CHANT_N || set.ch.start > 11u || set.ch.rate > 4u || set.ch.oct < -2
         || set.ch.oct > 2 || set.ch.gate > 100u || (set.ch.gate && set.ch.gate < 20u))
         memset(&set.ch, 0, sizeof set.ch);
+    if (set.quant > 1u)
+        set.quant = 0;
     if (set.acc_change > CH_N)
         set.acc_change = 0;
     if (set.colour > CV_N)
@@ -5222,13 +5370,13 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"LFO", "LFO", PG_LFO},
     {"FILTER AND FX", "FX", PG_FILTER},  /* the filter's rows, then the effects' (SELECT) */
 };
-/* The settings (GLO): seven rows a player sets, and under the eighth, ADVANCED (SEL opens it, HOME goes back), the
+/* The settings (GLO): eight rows a player sets, and under the ninth, ADVANCED (SEL opens it, HOME goes back), the
  * eight that are set once or seldom. What has a place of its own is not here: the arp's rate, octaves, and pattern
  * are ARP held with K1, K2, and K3, and the walking bass's rhythm is on the accompaniment's page. */
-enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_FOLLOW, ST_LISTEN, ST_DIM, ST_ADVANCED,
+enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_FOLLOW, ST_LISTEN, ST_DIM, ST_QUANT, ST_ADVANCED,
        ST_CHANNEL, ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_CHANGE, ST_FACTORY, ST_RESET, ST_CREDITS, ST_N };
 static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "FOLLOW HOST", "LISTEN TO",
-                                         "DIM SCREEN", "ADVANCED", "MIDI CHANNEL", "BEND UP", "BEND DOWN", "PRESSURE",
+                                         "DIM SCREEN", "QUANTIZE", "ADVANCED", "MIDI CHANNEL", "BEND UP", "BEND DOWN", "PRESSURE",
                                          "CHANGE ON", "FACTORY SOUNDS", "RESET EVERYTHING", "CREDITS"};
 #define ST_MAIN_N (ST_ADVANCED + 1u)     /* the first list is rows 0 .. ST_ADVANCED, the second the rest */
 #define ST_FIRST(row) ((row) > ST_ADVANCED ? ST_MAIN_N : 0u)
@@ -5396,6 +5544,8 @@ static void setup_text(uint32_t row, char *t)   /* 16 bytes: a setting's value a
         text_cat(t, FH_NAME[follow_mode()]);
     else if (row == ST_DIM)
         text_cat(t, DIM_NAME[set.dim % DIM_N]);
+    else if (row == ST_QUANT)
+        text_cat(t, set.quant ? "ON" : "OFF");
     else if (row == ST_FACTORY)
         text_cat(t, FACT_NAME[ui.fact_arm % 3u]);
     else
@@ -5557,6 +5707,8 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
         set.follow = (uint8_t)(clamp((int32_t)follow_mode() + (e > 0 ? 1 : -1), 0, (int32_t)FH_N - 1) + 1);
     } else if (row == ST_DIM) {
         set.dim = (uint8_t)clamp((int32_t)set.dim + (e > 0 ? 1 : -1), 0, (int32_t)DIM_N - 1);
+    } else if (row == ST_QUANT) {
+        set.quant = (uint8_t)(e > 0);
     }
     changed();
     setup_text(row, t);
@@ -7436,12 +7588,12 @@ static void draw(void)
     } else if (ui.page == PG_SETUP) {    /* the settings without a page of their own: SELECT the row, K1 its value */
         uint32_t r;
         char v[16];
-        /* the list the row chosen is in: eight rows at most above the firmware's line, so each list is whole */
+        /* the list the row chosen is in: nine rows at most above the firmware's line, so each list is whole */
         const uint32_t first = ST_FIRST(ui.setrow), count = ST_COUNT(ui.setrow);
         for (r = first; r < first + count; r++) {
-            int32_t y = 2 + (int32_t)(r - first) * 12;
+            int32_t y = 2 + (int32_t)(r - first) * 11;
             if (r == ui.setrow)
-                cv_rect(4, y + 1, 232, 12, C_WHITE);
+                cv_rect(4, y + 2, 232, 11, C_WHITE);
             cv_text(10, y, &FONT_XS, ST_NAME[r], r == ui.setrow ? C_BLACK : C_GRAY);
             setup_text(r, v);
             cv_text(150, y, &FONT_XS, r == ST_ADVANCED || r == ST_CREDITS ? ">" : v, r == ui.setrow ? C_BLACK : C_WHITE);
@@ -8324,6 +8476,14 @@ int app_expect(const char *what, int *got)
         *got = set.ch.tune;
     else if (!strcmp(what, "chat"))
         *got = ch_at == 0xFF ? -1 : ch_at;
+    else if (!strcmp(what, "late"))      /* the drummers' beats as played: hits struck, and those waiting */
+        *got = (int)late_struck;
+    else if (!strcmp(what, "latewait"))
+        *got = (int)late_n;
+    else if (!strcmp(what, "chshakes"))
+        *got = (int)ch_shakes;
+    else if (!strcmp(what, "quant"))
+        *got = set.quant;
     else if (!strcmp(what, "chstruck"))
         *got = (int)ch_struck;
     else if (!strcmp(what, "chsounds")) {

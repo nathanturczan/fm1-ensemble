@@ -53,6 +53,9 @@ python3 tools/licences.py --check
 rm -rf app/build/host/chant && mkdir -p app/build/host/chant
 app/build/host/ensemble_host app/tests/chant.txt app/build/host/chant
 python3 tools/test_chants.py app/build/host/ensemble_host app/build/host/chant
+# QUANTIZE: the drummers' beats and the chants in their own time, or on the grid (issue #62)
+rm -rf app/build/host/quantize && mkdir -p app/build/host/quantize
+app/build/host/ensemble_host app/tests/quantize.txt app/build/host/quantize
 # the note colours' depth, the arp's gate and swing, LISTEN TO, HOME held, the low battery: from a first start too
 rm -rf app/build/host/more && mkdir -p app/build/host/more
 app/build/host/ensemble_host app/tests/more.txt app/build/host/more

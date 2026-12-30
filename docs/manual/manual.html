@@ -593,7 +593,9 @@ HIP HOP 1, HIP HOP 2, HIP HOP 3, HIP HOP 4, BREAKBEAT, DISCO 2, SWING 2, SWING 3
 REGGAE, SLOW REGGAE, REGGAETON, AFROBEAT 1, AFROBEAT 2, AFROBEAT 3, HIGHLIFE, AFRO CUBAN, BEMBE, 
 CALYPSO, RUMBA, SONGO, CHA CHA, MERENGUE, BOMBA, SAMBA 2, SAMBA REGGAE, BOSSA NOVA 2, 
 BAIAO, IJEXA, MARACATU, and FREVO. Drums are from Google's Groove MIDI Dataset; the bass line and chord rhythm beside each are
-this firmware's, and K1 and K2 change them as for any style. (After v0.6.0.)</td></tr>
+this firmware's, and K1 and K2 change them as for any style. Each hit keeps the drummer's own timing and loudness;
+QUANTIZE in settings (chapter 12) puts them on the grid instead. Fill-ins are always on the grid, and so are drums under
+some polyrhythms. (After v0.6.0.)</td></tr>
 <tr><th><b class="k k1">K1</b></th><td><b>Chords' rhythm.</b> STYLE'S OWN, or one written on a grid: SON CLAVE, 1 4 11 13,
 CM600 ROCK 3, 3 6 9 12, 5 8 11, EVERY BEAT, and BEATS 2 AND 4.</td></tr>
 <tr><th><b class="k k2">K2</b></th><td><b>Bass line</b>, chosen apart from the style. STYLE'S OWN comes first. WALK is a
@@ -703,14 +705,19 @@ steps, the third a rest.</figcaption></figure>
 a diatonic scale it begins as it is sung: DIES IRAE ends on D in C diatonic. K1 moves the final to another note of the
 scale, and the same melody is heard from there. When the scale changes the chant goes on in the new one. Key mapping
 does not touch it.</p>
+<p>Chant is not written in beats, so its rhythm is read from the singers' signs in the source and from the words.
+Marked notes are held, and so is the end of each phrase; the notes of a syllable sung on several go quicker; accented
+syllables are louder. A quilisma trembles with the note under it, and a liquescent is short and soft. Each phrase begins
+on a beat. The signs are the source's; how long and how loud each one makes a note is this firmware's reading. QUANTIZE in
+settings (chapter 12) puts the notes on the grid.</p>
 <p>A scale of seven notes keeps the melody's shape exactly. Octatonic, with eight, keeps it too and leaves one of its
 notes out. Hexatonic and whole tone have six, so two neighbouring steps of the melody share a note there.</p>
 <table class="def">
 <tr><th>SELECT</th><td><b>The chant.</b> Choosing one turns OFF to WITH BACKING. While it plays, the new one begins on the
 next beat.</td></tr>
 <tr><th><b class="k k1">K1</b></th><td><b>Final on</b>: which note of the scale the melody comes to rest on.</td></tr>
-<tr><th><b class="k k2">K2</b></th><td><b>A note's length</b>: 1/4, 1/8, 1/16, or 1/32. Chant has no written rhythm: all notes are
-even, doubled where the source lengthens them, with a breath after each phrase.</td></tr>
+<tr><th><b class="k k2">K2</b></th><td><b>A note's length</b>: 1/4, 1/8, 1/16, or 1/32, before the chant's own rhythm lengthens
+or shortens it.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td><b>Octave</b>, -2 to +2.</td></tr>
 <tr><th><b class="k k4">K4</b></th><td><b>The gate</b>, 20 to 100%.</td></tr>
 <tr><th>ALGO</th><td><b>What PLAY runs</b>: OFF, WITH BACKING, or ALONE. A chant and a sequencer pattern take turns: turning one on
@@ -866,6 +873,9 @@ chooses the row and <b class="k k1">K1</b> changes its value.</p>
 <tr><th>DIM SCREEN</th><td>NEVER, or after 1, 5, or 15 minutes with nothing touched: the screen drops to a quarter
 of its light, and any key, button, knob, or MASTER brings it back. It starts at NEVER, so a screen on stage does
 not go dark by surprise.</td></tr>
+<tr><th>QUANTIZE</th><td>OFF: drummers' beats have the drummers' own timing and loudness, and chants the rhythm they are
+sung in. ON: every note is on the grid. Other styles are written on the grid, so they are the same either way. (After
+v0.6.0.)</td></tr>
 <tr><th>ADVANCED</th><td>Press <b class="k">SEL</b> on this row for a second list, of things set once or seldom.
 <b class="k">HOME</b> goes back to the first list, and SEL opens ADVANCED again where you left it.</td></tr>
 </table>
@@ -1082,6 +1092,7 @@ algorithm, K2 feedback level, K3 oscillator sync</td></tr>
 <tr><th>FOLLOW HOST</th><td>OFF, BEAT, BAR, PLAY</td></tr>
 <tr><th>LISTEN TO</th><td>ANY, USB, BLUETOOTH, TRS, NONE</td></tr>
 <tr><th>DIM SCREEN</th><td>NEVER, 1, 5, 15 minutes</td></tr>
+<tr><th>QUANTIZE</th><td>OFF, ON: beats and chants</td></tr>
 <tr><th>ADVANCED</th><td>SEL opens the second list; HOME goes back</td></tr>
 <tr><th>MIDI CHANNEL</th><td>ANY, 1, 4 to 9, 11 to 15</td></tr>
 <tr><th>BEND UP, DOWN</th><td>0 to 24 semitones</td></tr>
@@ -1185,10 +1196,11 @@ Felucca it grew from. MPL-2.0. Its Bluetooth and Wi-Fi are by Henri David, from 
 FREVO, are adapted from the Groove MIDI Dataset, by Google LLC (magenta.withgoogle.com/datasets/groove), CC BY 4.0
 (creativecommons.org/licenses/by/4.0): Jon Gillick, Adam Roberts, Jesse Engel, Douglas Eck, and David Bamman, &ldquo;Learning
 to Groove with Inverse Sequence Transformations&rdquo;, ICML 2019. Changed: two bars were taken from each performance,
-each hit moved to the nearest step, its loudness to one of three levels, and its drum to the nearest the firmware
-has.</td></tr>
+each drum moved to the nearest the firmware has, and with QUANTIZE ON each hit to the nearest step and its loudness to
+one of three levels.</td></tr>
 <tr><th>Chants</th><td>Melodies are traditional; the transcriptions are GregoBase's (gregobase.selapa.net), by way of
-GregoBaseCorpus by Bas Cornelissen, both CC0. Taken here: the opening of each, as steps from its final.</td></tr>
+GregoBaseCorpus by Bas Cornelissen, both CC0. Taken here: the opening of each, as steps from its final, with a
+rhythm read from its signs and syllables.</td></tr>
 <tr><th>Letters</th><td>Barlow, by The Barlow Project Authors, and Terminus, by Dimitar Toshkov Zhekov. SIL Open Font
 License 1.1.</td></tr>
 <tr><th>Filter and effects</th><td>The code is this project's. The reverb's arrangement is Freeverb's, by Jezar at
