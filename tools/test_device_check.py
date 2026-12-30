@@ -165,7 +165,7 @@ def breaks(c):
 
     def cmd(*a):
         n[0] += 1
-        if n[0] == 40:
+        if n[0] == 45:                   # (not inside a step that alone puts its setting back: issue #63)
             raise RuntimeError("the cable")
         if n[0] == 400:
             raise KeyboardInterrupt
