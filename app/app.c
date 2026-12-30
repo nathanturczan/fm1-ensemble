@@ -3009,7 +3009,8 @@ static void fill_play(void)              /* audio interrupt */
                 break;
         }
         if (n && acc_fill_played(&acc, &ACC_PLAYED[i], set.quant, JOIN[rng >> 8 & 3u]) >= 0) {
-            memmove(fill_had + 1, fill_had, sizeof fill_had - sizeof fill_had[0]);
+            for (k = 7; k; k--)
+                fill_had[k] = fill_had[k - 1u];
             fill_had[0] = fill_i = (uint16_t)(i + 1u);
         }
     }
