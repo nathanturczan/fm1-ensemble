@@ -19,4 +19,4 @@ mirror = true                  # the screen sent to a computer on request (base/
 tagline = "Scale Navigator Ensemble: an FM-1 that follows the ensemble's scale, chord, and tempo"
 licence = "MPL-2.0"
 repo = "https://github.com/nathanturczan/fm1-ensemble"
-credits = "Made for the LA Laptop Orchestra. Built on fm1-base (Charles Vestal), felucca-bsp (Leo Kuroshita), and saadet's FM6 (Kerem Kilic)."
+credits = "Made for the LA Laptop Orchestra. The FM synth engine (FM6) and all sixteen built-in sounds are by Kerem Kilic (Ellic Studio), from saadet, by way of RemoteFM1 (Quixotic7); its DX7 synthesis is MSFA, by Google, Pascal Gauthier, and Jean Pierre Cimalando. The platform is by Charles Vestal (fm1-base) and Leo Kuroshita (felucca-bsp)."

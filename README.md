@@ -12,6 +12,10 @@ DX7 sounds, with an arpeggiator, a filter, effects, and pages for shaping a soun
 bass, chords, and drums that works every note out from the ensemble's harmony at its tempo. Built on
 [fm1-base](https://github.com/charlesvestal/fm1-base) (`base/`, a submodule).
 
+> **The synth engine and the sounds are not Nathan Turczan's work.** The six-operator FM engine is **FM6, by Kerem Kilic
+> (Ellic Studio)**, from [saadet](https://github.com/keremimo/saadet), and **all sixteen built-in sounds are Kerem Kilic's too**. Who made
+> everything else is under [Who made what](#who-made-what).
+
 **[The manual (PDF)](docs/Scale-Navigator-Ensemble-Manual.pdf)** has every screen, button, and knob. This page is
 the short version, and the notes for working on the firmware.
 
@@ -139,6 +143,30 @@ Every push is built by GitHub Actions, which keeps the `.fwsc` as the run's arti
 
 When a page of the firmware changes, run `tools/screens.py` and `tools/manual.sh` again, and change the manual's
 text in `docs/manual/manual.html`: the manual is the one place the controls are written down.
+
+## Who made what
+
+Not Nathan Turczan's work, and used under its makers' licences:
+
+| Part | Made by | Licence |
+|---|---|---|
+| The FM synth engine (FM6) | Kerem Kilic (Ellic Studio), in [saadet](https://github.com/keremimo/saadet), with portions by Leo Kuroshita (Hügelton Instruments) | MPL-2.0 |
+| The DX7 synthesis inside it (MSFA) | Google (Raph Levien), Pascal Gauthier (Dexed), and Jean Pierre Cimalando | Apache-2.0 |
+| The sixteen built-in sounds, TINE EP to TUBULAR | Kerem Kilic, unchanged from saadet | MPL-2.0 |
+| The instrument around the engine (`app/sa/`): voices, mono and poly, the engine's fit to the FM-1 | [RemoteFM1](https://github.com/Quixotic7/RemoteFM1) by Quixotic7 and contributors, with changes made here | MPL-2.0 |
+| The platform (`base/`): device support, installer, simulator | [fm1-base](https://github.com/charlesvestal/fm1-base) by Charles Vestal, on [felucca-bsp](https://github.com/hugelton/felucca-bsp) by Leo Kuroshita, whose Felucca it grew from | MPL-2.0 |
+| Bluetooth and Wi-Fi (in `base/`) | Henri David, from [Optimist](https://github.com/w0ts/optimist) | MPL-2.0 |
+| The letters on the screen | Barlow (The Barlow Project Authors) and Terminus (Dimitar Toshkov Zhekov) | OFL-1.1 |
+| The reverb's arrangement | Freeverb, by Jezar at Dreampoint | public domain |
+| The filter's method | Andrew Simper's published design; the code is written here | |
+| The bridge page's connection to an ensemble | Google's Firebase SDK | Apache-2.0 |
+
+fm1-base's own list of everyone behind it is [`base/CREDITS.md`](https://github.com/charlesvestal/fm1-base/blob/main/CREDITS.md).
+RHYTHMICON follows an instrument by Henry Cowell and Leon Theremin, and RESULTANT a method of Joseph Schillinger's.
+The rhythm and shape of the twenty DROP bass lines come from a commercial MIDI pack; the notes are worked out here.
+
+Made for this firmware: following an ensemble, the key modes and screens, the accompaniment and its drum synth, the
+arpeggiator, the step sequencer, and the filter and effects code.
 
 ## The sound
 

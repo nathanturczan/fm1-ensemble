@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* The accompaniment's styles, bass lines, and chord rhythms. Each is written out here from common knowledge of how
+/* The accompaniment's styles, bass lines, and chord rhythms. Each but the DROP lines (below) is written out here from common knowledge of how
  * the rhythm is played; none is copied or converted from a collection (not MMA, not Impro-Visor, not openstand, not
  * a drum-pattern book or dataset).
  *
@@ -234,8 +234,8 @@ const acc_bass_t ACC_BASSES[] = {
     /* five notes against four beats: the list goes round at its own length, so the line drifts against the bar
      * (an isorhythm) and comes back after five bars */
     {"FIVE ROUND", 1, "2111", FIVE_R, N(FIVE_R), 0, 0, 0},
-    /* The DROP lines: the rhythm and the contour of twenty four-bar bass lines in a commercial MIDI pack Nathan
-     * owns, which he picked out (2026-12-26). Only where each note starts, on its grid, and whether it is the same
+    /* The DROP lines: the rhythm and the contour of twenty four-bar bass lines in a commercial MIDI pack,
+     * which Nathan picked out (2026-12-26). Only where each note starts, on its grid, and whether it is the same
      * as the note before, higher, or lower, were taken: no pitch, no interval, no key, no note length. The pack's
      * files are not in this repository. The notes come from the harmony of the moment (accomp.h, "a contour
      * bass"). Numbered in the order Nathan chose them (they were named for the pack's files until 2026-12-27; a saved
