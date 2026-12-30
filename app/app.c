@@ -1157,6 +1157,27 @@ static void wu_rx(void *ctx, uint32_t src_ip, uint16_t src_port, const uint8_t *
     wu_late = late;
 }
 
+/* n control changes to the host heard over Wi-Fi, in a datagram of the same form: 0, or -1 with no host or no way */
+static int wu_send(const uint8_t (*cv)[2], uint32_t n)
+{
+    static uint16_t seq;
+    uint8_t b[WU_HEAD + 2u * 8u] = {'S', 'N', 'E', 1};
+    const int id = plat_dev_id();
+    const uint32_t v = id < 0 ? 0u : (uint32_t)id & 0xFFFFu;
+    uint32_t i;
+    if (!wu_on || n > 8u || plat_ms() - wu_heard_at >= HOST_LOST_MS)
+        return -1;
+    b[4] = (uint8_t)(v >> 8), b[5] = (uint8_t)v;
+    b[6] = (uint8_t)(seq >> 8), b[7] = (uint8_t)seq;
+    seq++;
+    b[12] = (uint8_t)n;
+    for (i = 0; i < n; i++) {
+        b[WU_HEAD + 2u * i] = cv[i][0];
+        b[WU_HEAD + 2u * i + 1u] = (uint8_t)(cv[i][1] & 0x7Fu);
+    }
+    return plat_net_udp_send(WU_PORT, wu_ip, wu_sport, b, WU_HEAD + 2u * n);
+}
+
 static void wu_run(uint32_t ls)          /* audio interrupt: what came, to the harmony's parser */
 {
     while (wu_r != wu_w) {
@@ -1170,9 +1191,7 @@ static void wu_run(uint32_t ls)          /* audio interrupt: what came, to the h
             hs_deaf++;
             continue;
         }
-        if (cc >= HS_CC_HERE && cc < HS_CC_FIRST)   /* (nothing a host sends; the lists of ensembles are not sent */
-            continue;                               /*  here either: a room's choice is not one player's) */
-        if (cc >= HS_CC_LIST)
+        if (cc >= HS_CC_HERE && cc < HS_CC_FIRST)   /* (nothing a host sends) */
             continue;
         hs_rx_from = TO_WIFI;
         hs_cc(cc, e & 0x7Fu);
@@ -5096,12 +5115,23 @@ static const char *const CH_NAME[CH_N] = {"NOW", "32ND", "STEP", "BEAT", "BAR"};
 static const char *const BOCT_NAME[ACC_NBOCT] = {"LOW", "MIDDLE", "HIGH", "HIGHEST"};   /* the bass's octave, as drawn and said */
 static const char *const ARP_RATE_NAME[4] = {"1/4", "1/8", "1/16", "1/32"};
 
+static void pick_send(uint32_t v)        /* to the host: 0, send the list of ensembles; n, follow its entry n */
+{
+    plat_midi_send(0x0Bu | HS_STATUS << 8 | HS_CC_PICK << 16 | v << 24, TO_USB | TO_BLE);
+#if FM1B_WIFI_OWN
+    {
+        const uint8_t cv[1][2] = {{HS_CC_PICK, (uint8_t)v}};
+        (void)wu_send(cv, 1);
+    }
+#endif
+}
+
 static void rooms_open(void)             /* the list of ensembles, asked of the host */
 {
     ui.page = PG_ROOMS;
     ui.pick_seq = rl_seq;
     ui.pick_at = plat_ms();
-    plat_midi_send(0x0Bu | HS_STATUS << 8 | HS_CC_PICK << 16, TO_USB | TO_BLE);
+    pick_send(0);
 }
 
 /* The keys' notes end, the keys staying down as far as the panel knows: before the keys become something else
@@ -5796,7 +5826,7 @@ static void input(void)
                     uint32_t i;
                     for (i = 0; i <= HS_NAME_MAX; i++)
                         name[i] = rl_name[ui.pick][i];
-                    plat_midi_send(0x0Bu | HS_STATUS << 8 | HS_CC_PICK << 16 | (ui.pick + 1u) << 24, TO_USB | TO_BLE);
+                    pick_send(ui.pick + 1u);
                     app_say("JOIN", name);
                     ui.msg_name = 1;
                 }
@@ -7734,22 +7764,19 @@ void app_frame(void)
         if (!wu_here_due) {
             wu_here_due = (now + (id < 0 ? 0u : (uint32_t)id) * 37u % 4000u) | 1u;
         } else if ((int32_t)(now - wu_here_due) >= 0) {
-            uint8_t b[WU_HEAD + 10u] = {'S', 'N', 'E', 1};
-            const uint32_t v = id < 0 ? 0u : (uint32_t)id & 0xFFFFu, seq = wu_heres & 0xFFFFu;
+            const uint32_t v = id < 0 ? 0u : (uint32_t)id & 0xFFFFu;
+            uint8_t cv[5][2];
             uint32_t i, sum = HERE_SALT;
-            b[4] = (uint8_t)(v >> 8), b[5] = (uint8_t)v;
-            b[6] = (uint8_t)(seq >> 8), b[7] = (uint8_t)seq;
-            b[12] = 5;
-            b[14] = (uint8_t)(v >> 14 & 3u);
-            b[16] = (uint8_t)(v >> 7 & 0x7Fu);
-            b[18] = (uint8_t)(v & 0x7Fu);
-            b[20] = (uint8_t)((acc_want ? HERE_PLAY : 0u) | (arp_on ? HERE_ARP : 0u) | (id < 0 ? HERE_NO_ID : 0u));
+            cv[0][1] = (uint8_t)(v >> 14 & 3u);
+            cv[1][1] = (uint8_t)(v >> 7 & 0x7Fu);
+            cv[2][1] = (uint8_t)(v & 0x7Fu);
+            cv[3][1] = (uint8_t)((acc_want ? HERE_PLAY : 0u) | (arp_on ? HERE_ARP : 0u) | (id < 0 ? HERE_NO_ID : 0u));
             for (i = 0; i < 4u; i++)
-                sum ^= b[WU_HEAD + 2u * i + 1u];
-            b[22] = (uint8_t)sum;
+                sum ^= cv[i][1];
+            cv[4][1] = (uint8_t)sum;
             for (i = 0; i < 5u; i++)
-                b[WU_HEAD + 2u * i] = (uint8_t)(HS_CC_HERE + i);
-            (void)plat_net_udp_send(WU_PORT, wu_ip, wu_sport, b, sizeof b);
+                cv[i][0] = (uint8_t)(HS_CC_HERE + i);
+            (void)wu_send((const uint8_t (*)[2])cv, 5);
             wu_heres++;
             wu_here_due = (now + WU_HERE_MS) | 1u;
         }
@@ -8194,10 +8221,10 @@ int app_expect(const char *what, int *got)
     else if (!strncmp(what, "wufile:", 7)) {   /* datagrams from a file, a line each: when it comes (ms), then its bytes
                                                 * in hex (tools/test_wifi.py writes them); how many were taken */
         FILE *f = fopen(what + 7, "r");
-        char line[1200];
+        char line[1400];
         uint32_t t0 = wu_taken;
         while (f && fgets(line, sizeof line, f)) {
-            uint8_t b[512];
+            uint8_t b[600];
             uint32_t n = 0;
             char *q = line;
             long long ms = strtoll(q, &q, 10);

@@ -61,9 +61,9 @@ def main():
     # numbers past 65535, and a host that starts again
     s.feed(3, (5000, (7, 40000, k(5000), st)), (5001, (7, 65535, k(5001), st)), (5002, (7, 0, k(5002), st)))
     s.feed(1, (6000, (7, 30000, k(6000), state(0xAB5, 0))))
-    # the lists of ensembles are not read here
-    s.feed(1, (6100, (7, 30001, k(6100), [(c, v) for _, c, v in snstate.encode_list(["A", "B"], 0)])))
-    s.add("expect ensembles 0")
+    # a list of ensembles, the longest there is
+    s.feed(1, (6100, (7, 30001, k(6100), [(c, v) for _, c, v in snstate.encode_list(["ABCDEFGHIJKLMNOPQRST"] * 12, 0)])))
+    s.add("expect ensembles 12")
     # LISTEN TO: USB alone leaves it out, WI-FI takes it (and not USB's)
     s.add("expect wulisten1 1")
     s.feed(1, (6200, (7, 30002, k(6200), st)))
@@ -97,7 +97,13 @@ def main():
         p, back = rx.recvfrom(600)
         got.append(p)
     check(len(set(got)) == 2 and all(got.count(p) == 3 for p in got), "a state and what comes next, three times each")
-    check(not any(c >= snstate.CC_PICK for p in got for c, _ in U.read(p)), "no list of ensembles")
+    check(not any(c >= snstate.CC_PICK for p in got for c, _ in U.read(p)), "no list of ensembles to everyone")
+    rx.sendto(U.packet(0xA42D, 0, 0, [(snstate.CC_PICK, 0)]), back)
+    time.sleep(0.1)
+    check(u.pending() == [("Wi-Fi", snstate.CC_PICK, 0)], "an FM-1 asks for the list")
+    u.answer(snstate.encode_list(["A"], 0))
+    got = [rx.recvfrom(600)[0] for _ in range(3)]
+    check(len(set(got)) == 1 and U.read(got[0]) == [(c, v) for _, c, v in snstate.encode_list(["A"], 0)], "it is answered")
     u.send(snstate.encode(0xAB5, 0, name="OLD"))
     u.send(snstate.encode(0xAB5, 0, name="NEW"))
     got = [rx.recvfrom(600)[0] for _ in range(3)]

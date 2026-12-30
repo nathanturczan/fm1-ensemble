@@ -243,7 +243,8 @@ A UDP datagram to port 15700, numbers with their high byte first:
 - **How late it came** is known from the clock, past the quickest datagram so far: an access point may hold broadcasts
   back while a phone on it sleeps. The place in a beat message is carried on by that much.
 - **One sender at a time**: another is followed only when the first has not been heard for 15 seconds.
-- **Lists of ensembles are not sent or read here**: which ensemble a room follows is not one player's choice.
+- **Choosing an ensemble**: an FM-1 asks the sender (its address and port), and the list goes to that FM-1 alone. The
+  choice moves everyone on that host; `--lock` on the bridge leaves only the one ensemble in the list.
 - **Who is there** goes back to the sender's address and port in a datagram of the same form (the sender: the FM-1's
   own number), every eight seconds, each FM-1 at a moment of its own.
 

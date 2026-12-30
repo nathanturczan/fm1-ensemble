@@ -182,7 +182,7 @@ class Udp:
 
     def __init__(self, to="255.255.255.255"):
         import socket, threading
-        self.to, self.queue, self.wake, self.failed = to, {}, threading.Condition(), None
+        self.to, self.queue, self.wake, self.failed, self.asked = to, {}, threading.Condition(), None, set()
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         self.sock.bind(("", 0))
@@ -198,8 +198,8 @@ class Udp:
 
     @staticmethod
     def kind(cc):
-        """The message a control change belongs to, or None for one that is not sent this way (the lists of
-        ensembles: choosing one is not for a single player of a room)."""
+        """The message a control change belongs to, or None for one that is not broadcast (a list of ensembles goes
+        to the FM-1s that asked: answer())."""
         if snstate.CC_BEAT <= cc <= snstate.CC_BEAT_END:
             return "beat"
         if snstate.CC_NEXT <= cc <= snstate.CC_NEXT_END:
@@ -226,7 +226,18 @@ class Udp:
             for kind, pairs in self.split(msgs):
                 p = self.packet(self.sender, self.seq, int(now * 1e6) >> 10, pairs)
                 self.seq += 1
-                self.queue[kind] = [(now + t, p) for t in self.AGAIN]
+                self.queue[kind] = [(now + t, p, self.to, self.PORT) for t in self.AGAIN]
+            self.wake.notify()
+
+    def answer(self, msgs):
+        """To the FM-1s that asked something since the last answer, and to nobody else"""
+        now, pairs = time.monotonic(), [(c, v) for _, c, v in msgs]
+        with self.wake:
+            for ip, port in self.asked:
+                p = self.packet(self.sender, self.seq, int(now * 1e6) >> 10, pairs)
+                self.seq += 1
+                self.queue[ip] = [(now + t, p, ip, port) for t in self.AGAIN]
+            self.asked = set()
             self.wake.notify()
 
     def run(self):
@@ -238,9 +249,9 @@ class Udp:
                     self.wake.wait(min(due) - now if due else None)
                     continue
                 kind = min((q[0][0], k) for k, q in self.queue.items() if q)[1]
-                p = self.queue[kind].pop(0)[1]
+                _, p, ip, port = self.queue[kind].pop(0)
             try:
-                self.sock.sendto(p, (self.to, self.PORT))
+                self.sock.sendto(p, (ip, port))
                 self.failed = None
             except OSError as e:             # (no network, or a full buffer: said once, the next one is tried)
                 if self.failed != str(e):
@@ -259,9 +270,11 @@ class Udp:
         out = []
         for _ in range(500):
             try:
-                p, (ip, _) = self.sock.recvfrom(600)
+                p, back = self.sock.recvfrom(600)
             except OSError:
                 break
+            if any(c == snstate.CC_PICK for c, _ in self.read(p)):
+                self.asked.add(back)
             out += [("Wi-Fi", c, v) for c, v in self.read(p)]
         return out
 
@@ -556,6 +569,9 @@ def main():
     ap.add_argument("--udp", metavar="ADDRESS", nargs="?", const="255.255.255.255",
                     help="over Wi-Fi too, to every FM-1 on this network with the Wi-Fi build (ADDRESS: the network's "
                          "broadcast address, when this computer is on several)")
+    ap.add_argument("--lock", action="store_true",
+                    help="the ensemble stays the one given here: SEL on an FM-1 lists that one alone (for a room of "
+                         "players, where one of them would otherwise change it for all)")
     ap.add_argument("--local", action="store_true",
                     help="kept for old command lines: this is what happens anyway. While the Dashboard plugin runs "
                          "on this computer, the scale and chord come from its shared memory, within milliseconds of "
@@ -758,8 +774,8 @@ def main():
         if ble:
             back += [("Bluetooth", m[1], m[2]) for m in ble.pending() if m[0] == snstate.STATUS]
         if udp:
-            back += [m for m in udp.pending() if snstate.CC_HERE <= m[1] <= snstate.CC_HERE_END]
-        asked = [v for _, c, v in back if c == snstate.CC_PICK]
+            back += [m for m in udp.pending() if snstate.CC_HERE <= m[1] <= snstate.CC_HERE_END or m[1] == snstate.CC_PICK]
+        asked = list(dict.fromkeys(v for _, c, v in back if c == snstate.CC_PICK))   # (one asks by the cable and by Wi-Fi)
         for src, c, v in back:               # the FM-1s that say they are there (issue #8)
             for line in here.feed(src, c, v, now):
                 print(time.strftime("%H:%M:%S"), line + "; %d there" % len(here.names()), flush=True)
@@ -769,9 +785,12 @@ def main():
             def pick(value=value):
                 nonlocal offered, rid, last, cur, looked_at
                 if value == 0:
-                    offered = listed()
+                    offered = [(rid, title or rid)] if a.lock else listed()
                     ids = [r[0] for r in offered]
-                    send(snstate.encode_list([r[1] for r in offered], ids.index(rid) if rid in ids else None))
+                    names = snstate.encode_list([r[1] for r in offered], ids.index(rid) if rid in ids else None)
+                    wired(names)
+                    if udp:
+                        udp.answer(names)
                     print(time.strftime("%H:%M:%S"), "an FM-1 asked for the ensembles: %d sent" % len(offered),
                           flush=True)
                 elif value <= len(offered):
