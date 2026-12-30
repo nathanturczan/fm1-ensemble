@@ -89,6 +89,10 @@ app/build/host/ensemble_host app/tests/arpown.txt app/build/host/arpown
 rm -rf app/build/host/here && mkdir -p app/build/host/here
 app/build/host/ensemble_host app/tests/here.txt app/build/host/here
 grep -q "BF 41 26" app/build/host/here/midi_out.txt   # (its commit, as tools/test_bridge.py has it)
+# the ensembles page opened before any host is there: it asks again until one answers
+rm -rf app/build/host/ensembles_late && mkdir -p app/build/host/ensembles_late
+app/build/host/ensemble_host app/tests/ensembles_late.txt app/build/host/ensembles_late
+[ "$(grep -c "BF 71 00" app/build/host/ensembles_late/midi_out.txt)" = 4 ]   # (at 0, 2, 4, and 6 seconds)
 # THIRDS from the chord's root, through the scale
 rm -rf app/build/host/thirds && mkdir -p app/build/host/thirds
 app/build/host/ensemble_host app/tests/thirds.txt app/build/host/thirds

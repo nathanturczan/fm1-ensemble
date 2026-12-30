@@ -7779,9 +7779,12 @@ static void draw(void)
     } else if (ui.page == PG_ROOMS) {    /* the ensembles the bridge can follow: SELECT moves, SEL follows, HOME leaves */
         if (rl_seq == ui.pick_seq) {
             uint32_t late = plat_ms() - ui.pick_at >= 2000u;
-            cv_text(10, 40, &FONT_B, late ? "NO ANSWER" : "ASKING...", C_WHITE);
-            if (late)
-                cv_text(10, 62, &FONT_XS, "needs tools/room_bridge.py on the computer", C_GRAY);
+            cv_text(10, 20, &FONT_B, late ? "NOT CONNECTED YET" : "ASKING...", C_WHITE);
+            if (late) {
+                cv_text(10, 48, &FONT_XS, "On a computer, open this in Chrome:", C_GRAY);
+                cv_text(10, 64, &FONT_XS, "nathanturczan.com/fm1-ensemble/bridge", C_WHITE);
+                cv_text(10, 80, &FONT_XS, "and press Follow. The list comes by itself.", C_GRAY);
+            }
         } else if (!rl_n) {
             cv_text(10, 40, &FONT_B, "NO ENSEMBLES", C_WHITE);
         } else {
@@ -8336,9 +8339,15 @@ void app_frame(void)
         ui.redraw = 1;
     }
     if (ui.page == PG_ROOMS) {
-        static uint32_t last_rl, last_late;
+        static uint32_t last_rl, last_late, asked;
         uint32_t late = now - ui.pick_at >= 2000u;
-        if (rl_seq != last_rl && rl_seq != ui.pick_seq)
+        if (rl_seq != ui.pick_seq || !late) {
+            asked = rl_seq != ui.pick_seq ? now : ui.pick_at;
+        } else if (now - asked >= 2000u) {   /* no answer yet: asked again, for a host that comes after the page */
+            asked = now;
+            pick_send(0);
+        }
+        if (rl_seq != last_rl && last_rl == ui.pick_seq)    /* (the first list to come: another leaves the cursor) */
             ui.pick = rl_cur < rl_n ? rl_cur : 0;
         if (rl_seq != last_rl || late != last_late)
             ui.redraw = 1;

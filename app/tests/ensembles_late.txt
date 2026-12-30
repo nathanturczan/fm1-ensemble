@@ -1,0 +1,43 @@
+# the ensembles page opened before any host is there: it says what to open, and the list still comes
+tap SEL
+wait 6500
+shot ensembles_none.png
+expect ensembles 0
+midi BF 72 03
+midi BF 73 4C
+midi BF 73 41
+midi BF 73 20
+midi BF 73 4C
+midi BF 73 61
+midi BF 73 70
+midi BF 73 74
+midi BF 73 6F
+midi BF 73 70
+midi BF 73 20
+midi BF 73 4F
+midi BF 73 72
+midi BF 73 63
+midi BF 73 68
+midi BF 73 65
+midi BF 73 73
+midi BF 73 74
+midi BF 73 72
+midi BF 73 61
+midi BF 74 01
+midi BF 73 43
+midi BF 73 72
+midi BF 73 6F
+midi BF 73 43
+midi BF 73 72
+midi BF 73 6F
+midi BF 74 00
+midi BF 73 59
+midi BF 73 69
+midi BF 73 6B
+midi BF 73 65
+midi BF 73 73
+midi BF 74 00
+midi BF 75 33
+wait 100
+shot ensembles_late.png
+expect ensembles 3
