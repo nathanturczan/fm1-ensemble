@@ -20,7 +20,7 @@ PLACE = {7: [0, 1, 2, 3, 4, 5, 6], 8: [0, 1, 2, 3, 5, 6, 7], 6: [0, 1, 2, 3, 3, 
 
 def note(scale, root, own, start, deg, follow=0):
     """the final by its sung note, the melody up and down the scale from it"""
-    if follow:
+    if follow and len(scale) == 7:       # (octatonic, hexatonic, and whole tone have no root to go with)
         return transposed(scale, root, own, start, deg)
     pcs, sung, n = {(root + x) % 12 for x in scale}, {1: 62, 2: 64, 3: 65, 4: 67}[own], len(scale)
     ladder = [x for x in range(-24, 160) if x % 12 in pcs]

@@ -40,6 +40,36 @@ expect chfollow 1
 expect chnote0 60
 expect chnote3 57
 shot chant_transpose.png
+# whole tone, C sharp to B: no root, so the final stays by D (C sharp, the lower of two as near) though TRANSPOSE is on
+midi BF 66 2A
+midi BF 67 15
+midi BF 68 01
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 3E
+wait 60
+expect chfollow 1
+expect chnote3 61
+turn K1 1
+wait 60
+said FINAL Eb
+shot chant_whole.png
+turn K1 -1
+wait 60
+said FINAL Db
+midi BF 66 55
+midi BF 67 15
+midi BF 68 07
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 47
+wait 60
 tap SEL
 wait 60
 said NEW SCALE FINAL STAYS

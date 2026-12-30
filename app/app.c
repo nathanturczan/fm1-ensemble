@@ -2320,10 +2320,20 @@ static int32_t ch_walk(uint32_t m, int32_t v, int32_t k)   /* k tones of the sca
     return v;
 }
 
+static int ch_rootless(void)             /* a mode of limited transposition: the same notes from some other of its notes */
+{
+    uint32_t n, k;
+    const uint32_t m = ch_scale(&n);
+    for (k = 1; k < 12u; k++)
+        if (((m << k | m >> (12u - k)) & 0xFFFu) == m)
+            return 1;
+    return 0;
+}
+
 /* The final stays where it is sung, D 4, E 4, F 4, or G 4, or on the scale's nearest note to that (the lower of two),
  * and the melody goes up and down the scale from there: a new scale changes the notes it must and the melody does not
  * leap. With TRANSPOSE (SEL) the final keeps its place counted from the scale's root instead, and the chant moves with
- * the root. K1 puts it on another tone of the scale either way. */
+ * the root; a mode of limited transposition has no root to go with, so there the final stays. K1 puts it on another tone of the scale either way. */
 static int32_t ch_note(int32_t deg)      /* a degree from the final: its note now, or -1 */
 {
     static const uint8_t HOME[5] = {60, 62, 64, 65, 67};
@@ -2331,7 +2341,7 @@ static int32_t ch_note(int32_t deg)      /* a degree from the final: its note no
     const uint32_t m = ch_scale(&n), root = hs_sroot % 12u;
     const int32_t own = CHANT[set.ch.tune % CHANT_N].own, up = (int32_t)(set.ch.start % n);
     int32_t fin, v, d = 0;
-    if (set.ch.follow) {
+    if (set.ch.follow && !ch_rootless()) {
         int32_t sh = 0;
         fin = degree_note(ch_tone(own, (int32_t)n) + up, m, root, 1);
         while (fin + sh > 67)            /* the final from G sharp 3 to G 4 */
@@ -5753,13 +5763,21 @@ static void signed_text(int32_t v, char *t)   /* "+1", "0", "-2" */
     int_text(v < 0 ? -v : v, t + (v != 0));
 }
 
-static void ch_start_text(char *t)       /* the final's note by its place in the scale: "2 OF 7" */
+static void ch_start_text(char *t)       /* 12 bytes: the final by its place from the scale's root, "2 OF 7"; with no root, its name */
 {
     char d[4];
     uint32_t n;
     const uint32_t m = ch_scale(&n), fin = (uint32_t)(ch_note(0) + 12) % 12u;
     uint32_t pc = hs_sroot % 12u;
-    int32_t at = 1;
+    int32_t at = 1, let, acc;
+    if (ch_rootless()) {
+        spell(fin, &let, &acc);
+        t[0] = (char)('A' + (let + 2) % 7);
+        t[1] = 0;
+        for (; acc; acc += acc < 0 ? 1 : -1)
+            text_cat(t, acc < 0 ? "b" : "#");
+        return;
+    }
     for (; pc != fin; pc = (pc + 1u) % 12u)
         at += m >> pc & 1u;
     int_text(at, t);
@@ -7553,7 +7571,8 @@ static void draw(void)
         cv_text(10, 70, &FONT_XS, "K1", C_DIM);
         cv_text(30, 70, &FONT_XS, "FINAL", C_GRAY);
         ch_start_text(num);
-        cv_text(134, 70, &FONT_XS, num, C_WHITE);
+        if (!ch_rootless())
+            cv_text(134, 70, &FONT_XS, num, C_WHITE);
         if (fin >= 0)
             note_draw(82, 68, 0, (uint32_t)fin % 12u, C_WHITE);
         cv_text(10, 84, &FONT_XS, "K2", C_DIM);
@@ -7568,7 +7587,8 @@ static void draw(void)
         int_text((int32_t)ch_gate(), num);
         cv_text(82, 98, &FONT_XS, num, C_WHITE);
         cv_text(134, 98, &FONT_XS, "SEL", C_DIM);
-        cv_text(158, 98, &FONT_XS, set.ch.follow ? "TRANSPOSE" : "FINAL STAYS", C_WHITE);
+        cv_text(158, 98, &FONT_XS, set.ch.follow ? "TRANSPOSE" : "FINAL STAYS",
+                set.ch.follow && ch_rootless() ? C_DIM : C_WHITE);
         cv_text(10, 114, &FONT_XS, "ALGO", C_DIM);
         cv_text(44, 114, &FONT_XS, "PLAY RUNS THE CHANT", C_GRAY);
         cv_text(160, 114, &FONT_XS, SQ_MODE_NAME[set.ch.mode % SQ_NMODE], C_WHITE);
