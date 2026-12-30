@@ -1,0 +1,124 @@
+# MELODY MAKER (issue #59): a chant with PLAY, in the ensemble's scale; and CREDITS (issue #58). From a first start.
+# (120 to the minute: an eighth is 250 ms.)
+wait 700
+listen
+key 7 down
+wait 40
+key 7 up
+wait 40
+expect chmode 0
+tap HOME
+wait 60
+turn SELECT 8
+turn SELECT 8
+wait 60
+tap SEL
+wait 60
+expect page 16
+# choosing a chant has PLAY run it; it starts on the bar line, as sung in C diatonic: F E F D E C D D (Dies irae)
+turn SELECT 1
+turn SELECT -1
+wait 60
+said CHANT DIES IRAE
+expect chtune 0
+expect chmode 1
+expect chsounds -1
+tap PLAY
+wait 100
+expect chsounds 65
+wait 250
+expect chsounds 64
+wait 250
+expect chsounds 65
+wait 250
+expect chsounds 62
+wait 250
+expect chsounds 64
+shot chant.png
+wait 250
+expect chsounds 60
+expect chstruck 6
+# K1: the final on the next tone of the scale, E: the same shape from there, at the next note
+turn K1 1
+wait 250
+said FINAL ON 3 OF 7
+expect chsounds 64
+# the gate: with the shortest a note is over before its step is
+spin K4 -4
+spin K4 -4
+spin K4 -4
+spin K4 -4
+wait 60
+said GATE 20
+wait 160
+expect chsounds -1
+spin K4 4
+spin K4 4
+spin K4 4
+spin K4 4
+turn K1 -1
+# another chant while it plays: from its start on a beat
+turn SELECT 1
+wait 600
+expect chtune 1
+expect chsounds 67
+# the sequencer and the chant: one at a time
+turn ALGO 1
+wait 30
+said PLAY RUNS THE CHANT ALONE
+expect chmode 2
+tap SEQ
+wait 40
+tap SEQ
+wait 40
+turn ALGO 1
+wait 40
+expect sqmode 1
+expect chmode 0
+wait 40
+expect chsounds -1
+turn ALGO -1
+wait 40
+expect sqmode 0
+# stopped: silent, and from its start again with PLAY
+tap HOME
+wait 40
+tap HOME
+wait 40
+turn SELECT 8
+turn SELECT 8
+wait 40
+tap SEL
+wait 40
+turn ALGO 1
+tap PLAY
+wait 200
+expect chsounds -1
+tap PLAY
+wait 100
+expect chat 0
+expect chsounds 67
+tap PLAY
+wait 100
+expect chsounds -1
+# CREDITS: the last row of ADVANCED; SEL opens it, HOME is back to the row
+tap GLO
+wait 60
+turn SELECT 4
+turn SELECT 4
+wait 60
+tap SEL
+wait 60
+turn SELECT 4
+turn SELECT 4
+wait 60
+expect setadv 1
+expect setrow 7
+tap SEL
+wait 60
+expect page 17
+shot credits.png
+tap HOME
+wait 60
+expect setadv 1
+expect setrow 7

@@ -122,7 +122,7 @@ def script():
     add(state(), home(5), spin("SELECT", 1), "wait 1800", "shot drums.png", spin("SELECT", -1), "wait 400", "tap HOME",
         "wait 200")
     add("tap GLO", "wait 1800", "shot settings.png")
-    # .. and under ADVANCED (SEL on the first list's last row), its last row turned to YES; HOME goes back to the
+    # .. and under ADVANCED (SEL on the first list's last row), RESET EVERYTHING turned to YES; HOME goes back to the
     # first list, GLO leaves
     add(*spin("SELECT", 7), "wait 60", "tap SEL", "wait 60", *spin("SELECT", 6), "wait 60", *spin("K1", 1), "wait 1800",
         "shot settings_reset.png")
@@ -131,6 +131,9 @@ def script():
     add(state(), spin("PRESET", 1), "wait 1800", home(8), "key 9 down", "key 13 down", "key 16 down", "wait 400",
         "shot scope.png", "key 9 up", "key 13 up", "key 16 up", "wait 80", "tap HOME", "wait 200", spin("PRESET", -1),
         "wait 1800")
+    # a chant in the melody maker, playing (then off again, and the first one chosen)
+    add(state(), home(10), spin("SELECT", 2), "wait 100", "tap PLAY", "wait 3600", "shot melody.png", "tap PLAY", "wait 100",
+        spin("ALGO", -1), spin("SELECT", -2), spin("ALGO", -1), "wait 100", "tap HOME", "wait 200")
     # the accompaniment: its page while it plays
     add(state(), "tap SEQ", "wait 200", spin("SELECT", 5), "wait 200", "tap PLAY", "wait 2300", "shot accompaniment.png")
     add("tap HOME", "wait 200", "key 16 down", "key 19 down", "wait 700", "shot harmony_play.png", "key 16 up",

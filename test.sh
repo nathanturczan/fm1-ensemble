@@ -47,6 +47,10 @@ app/build/host/ensemble_host app/tests/basic.txt app/build/host
 # when the accompaniment takes a new harmony (CHANGE ON), from a first start of its own
 rm -rf app/build/host/change && mkdir -p app/build/host/change
 app/build/host/ensemble_host app/tests/change.txt app/build/host/change
+# the melody maker: a chant with PLAY, then its notes in every scale (issue #59); and the credits page
+rm -rf app/build/host/chant && mkdir -p app/build/host/chant
+app/build/host/ensemble_host app/tests/chant.txt app/build/host/chant
+python3 tools/test_chants.py app/build/host/ensemble_host app/build/host/chant
 # the note colours' depth, the arp's gate and swing, LISTEN TO, HOME held, the low battery: from a first start too
 rm -rf app/build/host/more && mkdir -p app/build/host/more
 app/build/host/ensemble_host app/tests/more.txt app/build/host/more

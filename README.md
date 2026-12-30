@@ -103,6 +103,8 @@ switch-on (it then plays in C diatonic).
 - **Step sequencer.** SEQ twice: sixteen patterns of up to sixteen steps on your own sound, entered with REC and
   the keys, run by PLAY in step with accompaniment. Each step is mapped to the harmony as it plays, so a pattern
   follows the ensemble.
+- **Melody maker.** Home screen's last entry: the openings of thirty-two Gregorian chants, played with PLAY in whatever
+  scale the ensemble is in. K1 moves the note the melody rests on, so one chant is heard from every note of a scale.
 - **Polyrhythm and bar length.** With PLAY held, K3 puts the bar on another grid (1/2 to 2/1): the bar keeps its length,
   its beats become more or fewer and stay even, and each plays the nearest beat of the pattern. PRESET with PLAY held
   chooses the older way instead, SNAPPED, which moves every hit to the nearest step and swings unevenly. SELECT
@@ -114,7 +116,7 @@ switch-on (it then plays in C diatonic).
   the keys, arp, and accompaniment; the screen names them with the four standard quarter-tone signs
   ([the message](docs/PROTOCOL.md#bent-keys-quarter-tones-and-other-tunings)). The bridge sends them, and so does
   the iPhone app on its branch; notes passed on to MIDI out stay plain.
-- **Starting over.** RESET EVERYTHING is the last row under ADVANCED in settings (GLO, SELECT to ADVANCED, SEL): K1 to YES, then SEL. HOME held while
+- **Starting over.** RESET EVERYTHING is under ADVANCED in settings (GLO, SELECT to ADVANCED, SEL): K1 to YES, then SEL. HOME held while
   switching on does the same.
 
 What is not there yet (a beat and a time signature from the ensemble itself, which today only the bridge's `--clock` and `--own-beat` supply; keeping a shaped sound) is the manual's chapter 15 and the [issues](https://github.com/nathanturczan/fm1-ensemble/issues).
@@ -137,7 +139,7 @@ Every push is built by GitHub Actions, which keeps the `.fwsc` as the run's arti
 - `tools/snstate.py` sends a state from a computer (or prints it for the simulator); `tools/room_bridge.py`
   follows a Scale Navigator room and passes its state on; `tools/dx7_bank.py` sends DX7 voices;
   `tools/bass_contours.py` counts bass figures in a folder of MIDI files; `tools/grooves.py` makes the drummers' beats
-  from the Groove MIDI Dataset
+  from the Groove MIDI Dataset, and `tools/chants.py` the chants from GregoBaseCorpus
 - `docs/manual/` the manual's source; `docs/PROTOCOL.md` the message; `docs/FM1-NOTES.md` what is known about the
   device; `docs/RESEARCH.md` sources
 - Ideas and open work are [issues](https://github.com/nathanturczan/fm1-ensemble/issues)
@@ -158,6 +160,7 @@ Not Nathan Turczan's work, and used under its makers' licences:
 | The platform (`base/`): device support, installer, simulator | [fm1-base](https://github.com/charlesvestal/fm1-base) by Charles Vestal, on [felucca-bsp](https://github.com/hugelton/felucca-bsp) by Leo Kuroshita, whose Felucca it grew from | MPL-2.0 |
 | Bluetooth and Wi-Fi (in `base/`) | Henri David, from [Optimist](https://github.com/w0ts/optimist) | MPL-2.0 |
 | The 58 beats after RESULTANT, ROCK 2 to FREVO (drums only) | Adapted from the [Groove MIDI Dataset](https://magenta.withgoogle.com/datasets/groove), Google LLC: played by ten drummers; collected by Jon Gillick, Adam Roberts, Jesse Engel, Douglas Eck, and David Bamman. Changed: two bars taken from each performance, quantized, three loudness levels, fewer drums | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| The transcriptions of the thirty-two chants | [GregoBase](https://gregobase.selapa.net), by way of [GregoBaseCorpus](https://github.com/bacor/gregobasecorpus) by Bas Cornelissen | CC0-1.0 |
 | The letters on the screen | Barlow (The Barlow Project Authors) and Terminus (Dimitar Toshkov Zhekov) | OFL-1.1 |
 | The reverb's arrangement | Freeverb, by Jezar at Dreampoint | public domain |
 | The filter's method | Andrew Simper's published design; the code is written here | |

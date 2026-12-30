@@ -1960,7 +1960,7 @@ said ADVANCED MIDI CHANNEL
 expect setadv 1
 expect setrow 0
 turn SELECT 4
-turn SELECT 4
+turn SELECT 2
 wait 30
 expect setrow 6
 turn SELECT -3
@@ -2005,7 +2005,7 @@ expect sect 7
 tap HOME
 wait 60
 expect page 0
-# the melody maker is listed and does not open; the oscilloscope and the sequencer open their pages
+# the melody maker opens its page (tests/chant.txt); the oscilloscope and the sequencer open their pages
 tap HOME
 wait 60
 turn SELECT 4
@@ -2015,7 +2015,16 @@ wait 30
 expect menu 10
 tap SEL
 wait 60
-expect page 6
+expect page 16
+tap HOME
+wait 60
+tap HOME
+wait 60
+turn SELECT 4
+turn SELECT 4
+turn SELECT 2
+wait 30
+expect menu 10
 spin SELECT -1
 turn SELECT -1
 wait 29
@@ -2482,6 +2491,8 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
+spin SELECT -1
+wait 40
 expect setadv 1
 expect setrow 6
 expect resetarm 0
@@ -2540,6 +2551,8 @@ spin SELECT 4
 wait 40
 spin SELECT 4
 wait 40
+spin SELECT -1
+wait 40
 expect setadv 1
 expect setrow 6
 # SEL without YES: nothing
@@ -2578,6 +2591,8 @@ wait 40
 spin SELECT 4
 wait 40
 spin SELECT 4
+wait 40
+spin SELECT -1
 wait 40
 expect setrow 6
 expect octave 1
