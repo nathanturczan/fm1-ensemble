@@ -8,9 +8,9 @@ for p in patches/base-*.patch; do
     [ -f "$p" ] || continue
     if git -C base apply --reverse --check "../$p" 2>/dev/null; then :; else git -C base apply "../$p"; fi
 done
-# --wifi: the measuring build (issue #53): the same firmware with fm1-base's own Wi-Fi stack beside Bluetooth, as
-# app/build/ensemble-wifi.fwsc. Nothing uses the network; base/tools/fm1_remote.py's wifi commands turn it on, scan,
-# and join, and the screen reader's line gains WIFI. fm1.toml is put back as it was afterwards.
+# --wifi: the Wi-Fi build (issue #53): the same firmware with fm1-base's own Wi-Fi stack beside Bluetooth, as
+# app/build/ensemble-wifi.fwsc. It follows a harmony broadcast on the network (tools/room_bridge.py --udp);
+# base/tools/fm1_remote.py wifi join joins one. fm1.toml is put back as it was afterwards. With --host: its simulator.
 if [ "$1" = "--wifi" ]; then
     shift
     cp app/fm1.toml app/fm1.toml.plain

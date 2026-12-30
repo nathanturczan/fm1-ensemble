@@ -26,6 +26,9 @@ between), and from the room again when it stops.
   tools/room_bridge.py --own-beat                     no DAW: the bridge counts the bar itself at the room's tempo,
                                                       so every FM-1 on it has one downbeat
 
+  tools/room_bridge.py --udp                          over Wi-Fi as well: to every FM-1 with the Wi-Fi build that has
+                                                      joined this computer's network (docs/PROTOCOL.md "Over Wi-Fi")
+
 The harmony the host is about to move to (the Dashboard's hover, or a prewritten piece's next change) is passed on
 as it is seen in the room, so an FM-1's bass can lead into it.
 
@@ -33,7 +36,7 @@ Joins as an anonymous guest, the way strudel-scalenav does, and only reads the r
 room for its state every --every seconds (strudel-scalenav listens instead); a browser bridge is issue #1.
 Pitches between the keys (quarter tones) go as bent keys: the 12-key rule, tools/twelvekey.py. Needs mido with python-rtmidi.
 """
-import argparse, json, pathlib, re, struct, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, json, pathlib, re, secrets, struct, sys, time, urllib.error, urllib.parse, urllib.request
 
 import snstate
 import twelvekey
@@ -168,6 +171,99 @@ class Ble:
         except Exception as e:
             print("Bluetooth: %s" % e, file=sys.stderr, flush=True)
         return sorted(n for _, n in self.links.values())
+
+
+class Udp:
+    """Over Wi-Fi: each message a UDP datagram broadcast to the network, sent three times, since nobody acknowledges a
+    broadcast (docs/PROTOCOL.md "Over Wi-Fi"). A newer message of a kind takes the place of the older one's repeats.
+    send() takes (status, d1, d2) messages; pending() gives the control changes the FM-1s sent back."""
+    PORT, HEAD, AGAIN = 15700, b"SNE\x01", (0.0, 0.02, 0.06)
+    SENDER = GUEST.with_name("sender.txt")
+
+    def __init__(self, to="255.255.255.255"):
+        import socket, threading
+        self.to, self.queue, self.wake, self.failed = to, {}, threading.Condition(), None
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        self.sock.bind(("", 0))
+        self.sock.setblocking(False)
+        self.seq = secrets.randbelow(65536)
+        try:                                 # the same sender from run to run: an FM-1 follows one at a time
+            self.sender = int(self.SENDER.read_text()) & 0xFFFF
+        except (OSError, ValueError):
+            self.sender = secrets.randbelow(65536)
+            tried(lambda: (self.SENDER.parent.mkdir(parents=True, exist_ok=True),
+                           self.SENDER.write_text("%d\n" % self.sender)), "the sender's number was not kept")
+        threading.Thread(target=self.run, daemon=True).start()
+
+    @staticmethod
+    def kind(cc):
+        """The message a control change belongs to, or None for one that is not sent this way (the lists of
+        ensembles: choosing one is not for a single player of a room)."""
+        if snstate.CC_BEAT <= cc <= snstate.CC_BEAT_END:
+            return "beat"
+        if snstate.CC_NEXT <= cc <= snstate.CC_NEXT_END:
+            return "next"
+        return None if cc >= snstate.CC_PICK or snstate.CC_HERE <= cc <= snstate.CC_HERE_END else "state"
+
+    @classmethod
+    def packet(cls, sender, seq, stamp, pairs):
+        return (cls.HEAD + struct.pack(">HHIB", sender, seq & 0xFFFF, stamp & 0xFFFFFFFF, len(pairs))
+                + bytes(b for p in pairs for b in p))
+
+    @classmethod
+    def split(cls, msgs):
+        """[(kind, [(cc, value)])], in the order the kinds first come"""
+        out = {}
+        for _, c, v in msgs:
+            if cls.kind(c):
+                out.setdefault(cls.kind(c), []).append((c, v))
+        return list(out.items())
+
+    def send(self, msgs):
+        now = time.monotonic()
+        with self.wake:
+            for kind, pairs in self.split(msgs):
+                p = self.packet(self.sender, self.seq, int(now * 1e6) >> 10, pairs)
+                self.seq += 1
+                self.queue[kind] = [(now + t, p) for t in self.AGAIN]
+            self.wake.notify()
+
+    def run(self):
+        while True:
+            with self.wake:
+                due = [q[0][0] for q in self.queue.values() if q]
+                now = time.monotonic()
+                if not due or min(due) > now:
+                    self.wake.wait(min(due) - now if due else None)
+                    continue
+                kind = min((q[0][0], k) for k, q in self.queue.items() if q)[1]
+                p = self.queue[kind].pop(0)[1]
+            try:
+                self.sock.sendto(p, (self.to, self.PORT))
+                self.failed = None
+            except OSError as e:             # (no network, or a full buffer: said once, the next one is tried)
+                if self.failed != str(e):
+                    self.failed = str(e)
+                    print("Wi-Fi: %s" % e, file=sys.stderr, flush=True)
+
+    @classmethod
+    def read(cls, p):
+        """The control changes of a datagram, [] for one that is not ours"""
+        if len(p) < 13 or p[:4] != cls.HEAD or len(p) != 13 + 2 * p[12] or any(b & 0x80 for b in p[13:]):
+            return []
+        return list(zip(p[13::2], p[14::2]))
+
+    def pending(self):
+        """[(from, cc, value)]"""
+        out = []
+        for _ in range(500):
+            try:
+                p, (ip, _) = self.sock.recvfrom(600)
+            except OSError:
+                break
+            out += [("Wi-Fi", c, v) for c, v in self.read(p)]
+        return out
 
 
 class Local:
@@ -457,6 +553,9 @@ def main():
     ap.add_argument("--data", type=pathlib.Path, default=snstate.DATA)
     ap.add_argument("--once", action="store_true", help="send the room's state once and stop")
     ap.add_argument("--ble", action="store_true", help="over Bluetooth MIDI and not the cable (needs bleak)")
+    ap.add_argument("--udp", metavar="ADDRESS", nargs="?", const="255.255.255.255",
+                    help="over Wi-Fi too, to every FM-1 on this network with the Wi-Fi build (ADDRESS: the network's "
+                         "broadcast address, when this computer is on several)")
     ap.add_argument("--local", action="store_true",
                     help="kept for old command lines: this is what happens anyway. While the Dashboard plugin runs "
                          "on this computer, the scale and chord come from its shared memory, within milliseconds of "
@@ -492,6 +591,7 @@ def main():
     unread = 0
     ins, offered = {}, []                    # the FM-1s' inputs, open; the list they were last sent
     ble = Ble(a.port) if a.ble else None
+    udp = Udp(a.udp) if a.udp else None
 
     def outs():                              # (a reading that fails: the outputs as last found)
         outs.last = port_names(mido.get_output_names, outs.last, a.port)
@@ -503,6 +603,11 @@ def main():
     opened, gate = {}, threading.Lock()      # the FM-1s' outputs, kept open (a beat is said as it falls)
 
     def send(msgs, names=None):
+        if udp:
+            udp.send(msgs)
+        return wired(msgs, names) + (["Wi-Fi"] if udp else [])
+
+    def wired(msgs, names=None):
         if ble:
             return ble.send(msgs)
         with gate:
@@ -638,6 +743,7 @@ def main():
             nxt_sent = nxt
         if due:
             if a.once:
+                time.sleep(0.2 if udp else 0)    # (the repeats go out)
                 return
             want = set() if ble else set(port_names(mido.get_input_names, ins, a.port))
             for n in set(ins) - want:        # an FM-1 unplugged
@@ -651,6 +757,8 @@ def main():
                 if m.type == "control_change" and m.channel == 15]
         if ble:
             back += [("Bluetooth", m[1], m[2]) for m in ble.pending() if m[0] == snstate.STATUS]
+        if udp:
+            back += [m for m in udp.pending() if snstate.CC_HERE <= m[1] <= snstate.CC_HERE_END]
         asked = [v for _, c, v in back if c == snstate.CC_PICK]
         for src, c, v in back:               # the FM-1s that say they are there (issue #8)
             for line in here.feed(src, c, v, now):

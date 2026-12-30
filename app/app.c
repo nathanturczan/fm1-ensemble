@@ -65,6 +65,7 @@ enum { HB_NUM, HB_DEN, HB_PLAY, HB_BEAT, HB_FRAC, HB_N };
 #define HERE_PLAY 1u                     /* the accompaniment runs */
 #define HERE_ARP 2u                      /* the arp is on */
 #define HERE_NO_ID 0x40u                 /* it has no ID to give (the digits are 0) */
+#define HOST_LOST_MS 15000u              /* a host not heard for this long is gone */
 #define HERE_MS 5000u                    /* said this often at most, while states arrive */
 #define HS_CC_VOICE 59u                  /* a note of the chord's voicing as the host holds it (a MIDI note), repeated,
                                           * before the state's commit; 60: their check (docs/PROTOCOL.md) */
@@ -74,6 +75,8 @@ enum { HB_NUM, HB_DEN, HB_PLAY, HB_BEAT, HB_FRAC, HB_N };
 static uint8_t hb_rx[HB_N], hb_have, nx_rx[NX_N], nx_have;
 static void hb_commit(uint32_t v);
 static void nx_commit(uint32_t v);
+#define TO_WIFI 0x40u                    /* hs_from: the state came over Wi-Fi (beside plat.h's TO_USB and TO_BLE) */
+static uint32_t hb_late;                 /* how late the beat message being read arrived, in units of 1024 us */
 enum { HS_SCALE_LO, HS_SCALE_HI, HS_SCALE_ROOT, HS_CHORD_LO, HS_CHORD_HI, HS_CHORD_ROOT, HS_BPM_HI, HS_BPM_LO, HS_N };
 
 static volatile uint16_t hs_scale = 0xAB5u;   /* C diatonic until a host says otherwise */
@@ -494,7 +497,11 @@ static uint32_t col_mode(void)           /* CV_*: VIVID until it is set */
 {
     return set.colour >= 1u && set.colour <= CV_N ? set.colour - 1u : CV_VIVID;
 }
+#if FM1B_WIFI_OWN
+enum { LS_ANY, LS_USB, LS_BLE, LS_TRS, LS_NONE, LS_WIFI, LS_N };   /* (last: a kept setting's number stays what it was) */
+#else
 enum { LS_ANY, LS_USB, LS_BLE, LS_TRS, LS_NONE, LS_N };
+#endif
 static uint32_t chg_mode(void) { return set.acc_change ? (uint32_t)(set.acc_change - 1u) % CH_N : CH_STEP; }
 static uint8_t set_dirty;
 static uint32_t set_dirty_at;
@@ -1038,11 +1045,140 @@ static uint32_t sx_refused;              /* (the tests) */
 static void app_say_fwd(const char *a, const char *b);
 
 #if FM1B_WIFI_OWN
-/* The measuring build's Wi-Fi (./build.sh --wifi, issue #53): nothing here uses the network yet. The platform answers
- * base/tools/fm1_remote.py's wifi on, off, scan, status, and join; its record of networks is this, in RAM. */
-static uint8_t wifi_rec[PLAT_WIFI_STORE_SIZE];
-uint8_t *app_wifi_store(void) { return wifi_rec; }
-void app_wifi_store_dirty(void) {}
+/* Following over Wi-Fi (./build.sh --wifi, issue #53; docs/PROTOCOL.md "Over Wi-Fi"): the harmony's control changes in
+ * UDP datagrams, broadcast by one host to every FM-1 on the network. fm1-base joins the network
+ * (base/tools/fm1_remote.py wifi join) and gives a datagram in the main loop; its control changes are read in the
+ * audio interrupt with the MIDI's (midi_in), by the same parser. */
+#define WU_PORT 15700u
+#define WU_HEAD 13u                      /* "SNE" 1, the sender (2 bytes), a number (2), its clock (4), how many pairs */
+#define WU_RING 1024u                    /* control changes waiting: cc << 8 | value; with bit 15, how late what follows is */
+#define WU_LATE_MAX 1000u
+#define WU_HERE_MS 8000u                 /* "I am here" this often */
+static uint8_t wifi_rec[PLAT_WIFI_STORE_SIZE] __attribute__((aligned(4)));
+static uint8_t wifi_rec_dirty, wifi_rec_loaded;
+static uint32_t wifi_rec_at;
+/* The networks joined (each one's key, never its password) and whether the radio is on, kept in the place of the bank
+ * of 32 voices an earlier build kept: that one is 2048 bytes, and app_init takes no other length for a bank. */
+uint8_t *app_wifi_store(void)
+{
+    if (!wifi_rec_loaded) {
+        wifi_rec_loaded = 1;
+        if (plat_store_size(OBJ_BANK_A) != (int)sizeof wifi_rec
+            || plat_store_load(OBJ_BANK_A, wifi_rec, sizeof wifi_rec) != (int)sizeof wifi_rec)
+            memset(wifi_rec, 0, sizeof wifi_rec);
+    }
+    return wifi_rec;
+}
+void app_wifi_store_dirty(void) { wifi_rec_dirty = 1; wifi_rec_at = plat_ms(); }
+
+static volatile uint16_t wu_ring[WU_RING];
+static volatile uint32_t wu_w, wu_r;
+static uint16_t wu_src, wu_seq;          /* the sender followed, and its last number */
+static uint32_t wu_seen, wu_heard_at, wu_on;   /* the 32 numbers up to wu_seq that have come (bit 0: wu_seq) */
+static uint32_t wu_ip, wu_off, wu_off_at;      /* its address; the least its datagrams took to come, on our clock */
+static uint16_t wu_sport;
+static uint32_t wu_taken, wu_again, wu_bad, wu_late;   /* (the tests, and the screen reader's line) */
+static uint32_t wu_here_due, wu_heres;
+
+static void wu_rx(void *ctx, uint32_t src_ip, uint16_t src_port, const uint8_t *p, uint32_t n, int64_t at_us)
+{
+    const uint32_t now = plat_ms(), at = (uint32_t)(at_us >> 10);   /* (units of 1024 us: no 64-bit division) */
+    uint32_t i, w = wu_w, pairs, stamp, off, late;
+    uint16_t src, seq;
+    int32_t d;
+    (void)ctx;
+    if (n < WU_HEAD || p[0] != 'S' || p[1] != 'N' || p[2] != 'E' || p[3] != 1u || n != WU_HEAD + 2u * p[12]) {
+        wu_bad++;
+        return;
+    }
+    src = (uint16_t)(p[4] << 8 | p[5]);
+    seq = (uint16_t)(p[6] << 8 | p[7]);
+    stamp = (uint32_t)p[8] << 24 | (uint32_t)p[9] << 16 | (uint32_t)p[10] << 8 | p[11];
+    pairs = p[12];
+    off = at - stamp;
+    if (!wu_on || src != wu_src) {       /* one host at a time: another only when this one has gone quiet */
+        if (wu_on && now - wu_heard_at < HOST_LOST_MS) {
+            wu_bad++;
+            return;
+        }
+        wu_on = 1;
+        wu_src = src;
+        wu_seq = seq;
+        wu_seen = 1;
+        wu_off = off;
+        wu_off_at = at;
+    } else {                             /* each datagram is sent three times (nobody acknowledges a broadcast) */
+        d = (int16_t)(uint16_t)(seq - wu_seq);
+        if (d > 0) {
+            wu_seen = d < 32 ? wu_seen << d | 1u : 1u;
+            wu_seq = seq;
+        } else if (d > -32) {
+            if (wu_seen >> -d & 1u) {
+                wu_again++;
+                wu_heard_at = now;
+                return;
+            }
+            wu_seen |= 1u << -d;
+        } else {                         /* far behind: the host started again */
+            wu_seen = 1;
+            wu_seq = seq;
+        }
+    }
+    wu_heard_at = now;
+    wu_ip = src_ip;
+    wu_sport = src_port;
+    /* how late: past the quickest one so far. An access point holds broadcasts back while a phone on it sleeps, up to
+     * some tenths of a second. The quickest is let grow by one unit (1 ms) in ten seconds, for the clocks' drift. */
+    d = (int32_t)(off - wu_off);
+    if (d < 0 || d > (int32_t)WU_LATE_MAX) {
+        wu_off = off;
+        wu_off_at = at;
+        d = 0;
+    } else if (at - wu_off_at >= 10240u) {
+        wu_off++;
+        wu_off_at = at;
+    }
+    late = (uint32_t)d;
+    if (WU_RING - (w - wu_r) < pairs + 1u) {
+        wu_bad++;
+        return;
+    }
+    for (i = 0; i < pairs; i++)
+        if ((p[WU_HEAD + 2u * i] | p[WU_HEAD + 2u * i + 1u]) & 0x80u) {
+            wu_bad++;
+            return;
+        }
+    wu_ring[w++ % WU_RING] = (uint16_t)(0x8000u | late);
+    for (i = 0; i < pairs; i++)
+        wu_ring[w++ % WU_RING] = (uint16_t)(p[WU_HEAD + 2u * i] << 8 | p[WU_HEAD + 2u * i + 1u]);
+    __asm__ volatile("" ::: "memory");   /* (the datagram is given whole, once it is all there) */
+    wu_w = w;
+    wu_taken++;
+    wu_late = late;
+}
+
+static void wu_run(uint32_t ls)          /* audio interrupt: what came, to the harmony's parser */
+{
+    while (wu_r != wu_w) {
+        uint32_t e = wu_ring[wu_r % WU_RING], cc = e >> 8;
+        wu_r++;
+        if (e & 0x8000u) {
+            hb_late = e & 0x7FFFu;
+            continue;
+        }
+        if (ls != LS_ANY && ls != LS_WIFI) {
+            hs_deaf++;
+            continue;
+        }
+        if (cc >= HS_CC_HERE && cc < HS_CC_FIRST)   /* (nothing a host sends; the lists of ensembles are not sent */
+            continue;                               /*  here either: a room's choice is not one player's) */
+        if (cc >= HS_CC_LIST)
+            continue;
+        hs_rx_from = TO_WIFI;
+        hs_cc(cc, e & 0x7Fu);
+    }
+    hb_late = 0;
+}
 #endif
 
 static void sx_byte(uint8_t b, uint8_t src)   /* a byte of a frame from one input; another's meanwhile is left out */
@@ -2533,6 +2669,7 @@ static uint8_t hb_at_bar, hb_at_beat;    /* this block of audio: the host's bar 
 static uint8_t hb_want;                  /* the clock is further out than it can be run in: wait for the host's line */
 static uint8_t hb_put;                   /* a message has just put the host's place (not yet carried on) */
 static uint32_t hb_msgs, hb_refused, hb_jumps, hb_lines, hb_puts;   /* (the tests) */
+static int32_t hb_said;                  /* (the tests) the place as a message last gave it, its lateness added */
 static int32_t hb_err;                   /* (the tests) the host's place past the clock's, in thousandths of a tick */
 
 static int32_t hb_wrap(int32_t e, int32_t span)   /* e taken the short way round a span */
@@ -2584,7 +2721,11 @@ static void hb_commit(uint32_t v)        /* audio interrupt: a beat message whol
     span = (int32_t)bar * HB_U;
     at = num ? (int32_t)(hb_rx[HB_BEAT] * bt) * HB_U : 0;
     at += (int32_t)(hb_rx[HB_FRAC] * bt) * HB_U / 128;
+    /* (over Wi-Fi: carried on by how late it came, in units of 1.024 ms: 600 tenths of a beat a minute are a beat a
+     * second, and 600 / 1.024 is 586) */
+    at += (int32_t)(hb_late * (hs_bpm10 ? hs_bpm10 : 1200u) / 586u * CLK_PPQ);
     at %= span;
+    hb_said = at;
     e = hb_wrap(at - hb_place(), span);
     if (!hb_live || bar != hb_bar || hb_known != (num != 0u) || e > (int32_t)HB_NEAR * HB_U
         || e < -(int32_t)HB_NEAR * HB_U) {
@@ -3222,6 +3363,9 @@ static void midi_in(void)                /* audio interrupt */
         else
             in_off((int32_t)(e & 0x7Fu), 0);
     }
+#if FM1B_WIFI_OWN
+    wu_run(set.listen);
+#endif
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
         if ((pkt & 15u) >= 4u && (pkt & 15u) <= 7u) {   /* SysEx: a DX7's voices over Bluetooth (USB's come by its
@@ -3733,6 +3877,10 @@ void app_init(void)
 {
     uint32_t i;
     int n;
+#if FM1B_WIFI_OWN
+    wifi_rec_loaded = 0;
+    (void)plat_net_udp_open(WU_PORT, wu_rx, 0);
+#endif
     sa_synth_init();
 #if EN_ANALOG
     an_init();
@@ -3888,7 +4036,6 @@ void app_init(void)
 int ens_ble_off(void) { return set.ble_off; }
 
 /* --------------------------------------------------------------------- UI --- */
-#define HOST_LOST_MS 15000u
 /* The pages. PG_HOME is the harmony view, where the FM-1 starts and HOME returns; PG_MENU is the home screen, the list
  * of all of them (HOME from the harmony view). */
 enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_EDIT, PG_STYLES, PG_MENU, PG_SOUNDS, PG_DRUMS, PG_SETUP, PG_FILTER,
@@ -4944,7 +5091,7 @@ static const char *const FACT_NAME[3] = {"NO", "THIS SOUND", "ALL SOUNDS"};
 static const char *const FH_NAME[FH_N] = {"OFF", "BEAT", "BAR", "PLAY"};
 static const char *const WALK_NAME[3] = {"PLAIN", "SOME", "BUSY"};
 static const char *const DIM_NAME[DIM_N] = {"NEVER", "1 MIN", "5 MIN", "15 MIN"};
-static const char *const LS_NAME[LS_N] = {"ANY", "USB", "BLUETOOTH", "TRS", "NONE"};
+static const char *const LS_NAME[] = {"ANY", "USB", "BLUETOOTH", "TRS", "NONE", "WI-FI"};   /* (LS_N of them in use) */
 static const char *const CH_NAME[CH_N] = {"NOW", "32ND", "STEP", "BEAT", "BAR"};
 static const char *const BOCT_NAME[ACC_NBOCT] = {"LOW", "MIDDLE", "HIGH", "HIGHEST"};   /* the bass's octave, as drawn and said */
 static const char *const ARP_RATE_NAME[4] = {"1/4", "1/8", "1/16", "1/32"};
@@ -6627,7 +6774,7 @@ static void draw(void)
                     cv_text(x + 6, 9, &FONT_XS, POLY_NAME[set.acc_ratio % NPOLY], C_GRAY);
             }
         }
-        cv_text(200, 3, &FONT_XS, !hs_alive ? "SOLO" : ui.lost ? "LOST" : hs_from & TO_USB ? "USB" : hs_from & TO_BLE ? "BLE" : "TRS",
+        cv_text(200, 3, &FONT_XS, !hs_alive ? "SOLO" : ui.lost ? "LOST" : hs_from & TO_WIFI ? "WIFI" : hs_from & TO_USB ? "USB" : hs_from & TO_BLE ? "BLE" : "TRS",
                 hs_alive && !ui.lost ? C_WHITE : C_DIM);
         if (ui.low && (plat_ms() >> 9 & 1u))     /* (in turn with what else is shown there) */
             cv_text(176, 17, &FONT_XS, "LOW BATT", C_HI);
@@ -7450,7 +7597,7 @@ void app_frame(void)
         WCAT(src_name());
         WCAT(" ");
         WCAT(fix_name());
-        WCAT(!hs_alive ? ". SOLO" : ui.lost ? ". LOST" : hs_from & TO_USB ? ". VIA USB" : hs_from & TO_BLE ? ". VIA BLE" : ". VIA TRS");
+        WCAT(!hs_alive ? ". SOLO" : ui.lost ? ". LOST" : hs_from & TO_WIFI ? ". VIA WIFI" : hs_from & TO_USB ? ". VIA USB" : hs_from & TO_BLE ? ". VIA BLE" : ". VIA TRS");
         if (acc_want) {
             WCAT(". PLAY ");
             WCAT(style_of(set.acc_style)->name);
@@ -7529,6 +7676,15 @@ void app_frame(void)
             WCAT(" RSSI ");
             int_text((int32_t)plat_wifi_rssi(), s);
             WCAT(s);
+            WCAT(" RX ");         /* datagrams taken, repeats of them, and how late the last was (ms, nearly) */
+            int_text((int32_t)wu_taken, s);
+            WCAT(s);
+            WCAT("+");
+            int_text((int32_t)wu_again, s);
+            WCAT(s);
+            WCAT(" LATE ");
+            int_text((int32_t)wu_late, s);
+            WCAT(s);
         }
 #endif
         WCAT(". SOUND ");                /* last, so that a cut line loses it first: the place and the name */
@@ -7570,6 +7726,43 @@ void app_frame(void)
         ui.lost = 1;
         ui.redraw = 1;
     }
+#if FM1B_WIFI_OWN
+    /* "I am here" to a host heard over Wi-Fi: each FM-1 at a moment of its own, so a room of them do not all answer
+     * one broadcast at once */
+    if (hs_alive && !ui.lost && (hs_from & TO_WIFI)) {
+        const int id = plat_dev_id();
+        if (!wu_here_due) {
+            wu_here_due = (now + (id < 0 ? 0u : (uint32_t)id) * 37u % 4000u) | 1u;
+        } else if ((int32_t)(now - wu_here_due) >= 0) {
+            uint8_t b[WU_HEAD + 10u] = {'S', 'N', 'E', 1};
+            const uint32_t v = id < 0 ? 0u : (uint32_t)id & 0xFFFFu, seq = wu_heres & 0xFFFFu;
+            uint32_t i, sum = HERE_SALT;
+            b[4] = (uint8_t)(v >> 8), b[5] = (uint8_t)v;
+            b[6] = (uint8_t)(seq >> 8), b[7] = (uint8_t)seq;
+            b[12] = 5;
+            b[14] = (uint8_t)(v >> 14 & 3u);
+            b[16] = (uint8_t)(v >> 7 & 0x7Fu);
+            b[18] = (uint8_t)(v & 0x7Fu);
+            b[20] = (uint8_t)((acc_want ? HERE_PLAY : 0u) | (arp_on ? HERE_ARP : 0u) | (id < 0 ? HERE_NO_ID : 0u));
+            for (i = 0; i < 4u; i++)
+                sum ^= b[WU_HEAD + 2u * i + 1u];
+            b[22] = (uint8_t)sum;
+            for (i = 0; i < 5u; i++)
+                b[WU_HEAD + 2u * i] = (uint8_t)(HS_CC_HERE + i);
+            (void)plat_net_udp_send(WU_PORT, wu_ip, wu_sport, b, sizeof b);
+            wu_heres++;
+            wu_here_due = (now + WU_HERE_MS) | 1u;
+        }
+    } else {
+        wu_here_due = 0;
+    }
+    if (wifi_rec_dirty && !ui.keys && now - wifi_rec_at >= 1000u) {   /* (a save writes the flash) */
+        if (plat_store_save(OBJ_BANK_A, wifi_rec, sizeof wifi_rec) == 0)
+            wifi_rec_dirty = 0;
+        else
+            wifi_rec_at = now;
+    }
+#endif
     /* a changed setting is kept once nothing has been touched for three seconds and no key is held (a save writes
      * the flash) */
     if (set_dirty && !ui.keys && now - set_dirty_at >= 3000u) {
@@ -7997,6 +8190,37 @@ int app_expect(const char *what, int *got)
         *got = rl_n;
     else if (!strcmp(what, "from"))
         *got = hs_from;
+#if FM1B_WIFI_OWN
+    else if (!strncmp(what, "wufile:", 7)) {   /* datagrams from a file, a line each: when it comes (ms), then its bytes
+                                                * in hex (tools/test_wifi.py writes them); how many were taken */
+        FILE *f = fopen(what + 7, "r");
+        char line[1200];
+        uint32_t t0 = wu_taken;
+        while (f && fgets(line, sizeof line, f)) {
+            uint8_t b[512];
+            uint32_t n = 0;
+            char *q = line;
+            long long ms = strtoll(q, &q, 10);
+            while (*q == ' ')
+                q++;
+            while (n < sizeof b && sscanf(q, "%2hhx", &b[n]) == 1)
+                n++, q += 2;
+            wu_rx(0, 0xC0A83201u, 40000, b, n, ms * 1000);
+        }
+        *got = f ? (int)(wu_taken - t0) : -1;
+        if (f)
+            fclose(f);
+    } else if (!strncmp(what, "wulisten", 8))   /* LISTEN TO put to N */
+        *got = set.listen = (uint8_t)atoi(what + 8);
+    else if (!strcmp(what, "wuagain"))
+        *got = (int)wu_again;
+    else if (!strcmp(what, "wubad"))
+        *got = (int)wu_bad;
+    else if (!strcmp(what, "wulate"))
+        *got = (int)wu_late;
+    else if (!strcmp(what, "wuheres"))
+        *got = (int)wu_heres;
+#endif
     else if (!strcmp(what, "algorithm"))
         *got = snd_alg + 1;
     else if (!strncmp(what, "part", 4) && what[4] >= '0' && what[4] < '0' + (int)SA_PARTS && !what[5])
@@ -8196,7 +8420,9 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "hbin")) {    /* .. and within 3 ms */
         long long ms10 = (long long)hb_err * 6000 / (int)(hs_bpm10 ? hs_bpm10 : 1200u) / (int)CLK_PPQ;
         *got = ms10 <= 30 && ms10 >= -30;
-    } else if (!strcmp(what, "hbtick"))    /* the host's tick of its bar */
+    } else if (!strcmp(what, "hbsaid"))    /* .. in thousandths of a quarter note */
+        *got = hb_said / (int32_t)CLK_PPQ;
+    else if (!strcmp(what, "hbtick"))    /* the host's tick of its bar */
         *got = (int)hb_tick;
     else if (!strcmp(what, "clktick"))   /* the clock's next tick of its bar */
         *got = (int)(clk.tick % bar_ticks());

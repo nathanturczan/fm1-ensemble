@@ -221,6 +221,36 @@ an FM-1 that hears nothing says nothing. A host counts an FM-1 as gone when it h
 `tools/room_bridge.py` prints who is there, who changes what they do, and who goes quiet (`snstate.Here`). It
 does not write this anywhere: listing FM-1s in the ensemble itself (issue #8) is the Dashboard's side to design.
 
+## Over Wi-Fi
+
+The Wi-Fi build (`./build.sh --wifi`, `ensemble-wifi.fwsc`; not in the releases) also follows a harmony broadcast on
+the local network, so one host can feed a room of FM-1s with no cable and no Bluetooth link to any of them.
+
+A UDP datagram to port 15700, numbers with their high byte first:
+
+| Bytes | |
+| --- | --- |
+| 4 | `SNE` and the version, 1 |
+| 2 | the sender: a number of its own, the same from run to run |
+| 2 | the datagram's number, one more each time |
+| 4 | the sender's clock when what it says was true, in units of 1024 microseconds |
+| 1 | how many pairs follow |
+| 2 each | a control change and its value, the ones above, on no channel |
+
+- **One message to a datagram**, whole: a state (with its bent keys, names, and voicing), a beat, or what comes next.
+- **Sent three times** (at once, 20 ms, and 60 ms later) with the same number and the same clock, since nobody
+  acknowledges a broadcast. The FM-1 takes the first that comes. A newer message of a kind ends the older one's repeats.
+- **How late it came** is known from the clock, past the quickest datagram so far: an access point may hold broadcasts
+  back while a phone on it sleeps. The place in a beat message is carried on by that much.
+- **One sender at a time**: another is followed only when the first has not been heard for 15 seconds.
+- **Lists of ensembles are not sent or read here**: which ensemble a room follows is not one player's choice.
+- **Who is there** goes back to the sender's address and port in a datagram of the same form (the sender: the FM-1's
+  own number), every eight seconds, each FM-1 at a moment of its own.
+
+Nothing in a datagram is secret or signed: anyone on the network can send one. `tools/room_bridge.py --udp` sends them.
+An FM-1 joins a network with `python3 base/tools/fm1_remote.py wifi on`, then `wifi join NAME PASSWORD` (2.4 GHz, WPA2),
+and joins it again by itself after that; LISTEN TO has WI-FI in this build.
+
 ## Repeats
 
 A host sends its state again every few seconds though nothing changed (`tools/room_bridge.py --repeat`, 5 by

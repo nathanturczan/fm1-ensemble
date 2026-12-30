@@ -21,7 +21,7 @@ jobs:
         run: ./test.sh
       - name: Toolchain (pinned and hash-checked by fm1-base)
         run: sh base/tools/setup_toolchain.sh --only jieli,ac79-sdk
-      - name: The Wi-Fi measuring build (issue #53)
+      - name: The Wi-Fi build (issue #53)
         run: ./build.sh --wifi
       - name: The analogue measuring build (issue #36)
         run: ./build.sh --analog
