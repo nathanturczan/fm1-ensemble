@@ -15,11 +15,11 @@ bass, chords, and drums that works every note out from the ensemble's harmony at
 **[The manual (PDF)](docs/Scale-Navigator-Ensemble-Manual.pdf)** has every screen, button, and knob. This page is
 the short version, and the notes for working on the firmware.
 
-The latest release is v0.5.1: twelve notes at once shared between your playing and the accompaniment, an
-oscilloscope, the volume shown as you turn it, and DIM SCREEN. v0.5.0 before it added effects (chorus, delay, reverb), a step sequencer, 128 places
-for sounds with SAVE, DX7 banks received over MIDI, the whole DX7 voice on EDIT, vibrato and glissando, pitch bend
-and the wheel from MIDI in, the host's beat, bar, and transport (FOLLOW HOST), the bass leading into the next
-harmony, CHANGE ON, LISTEN TO, more arp patterns with gate and swing, transpose, and a colour depth setting.
+The latest release is v0.6.0. Since v0.5.1 it adds pattern pages for your own drum, bass, and chord patterns and a
+chain of them, the key modes DEGREES, THIRDS, VOICING (the chord as the host holds it), BLOCK, and RHYTHMICON, the
+RESULTANT style (Schillinger's resultants, computed from a ratio), bars with a half beat (5/8 to 17/8), an arp
+pattern of your own and an arp over the harmony with nothing held, pressure to brightness, bend to 24 semitones,
+DX7 banks at the MIDI jack, a shorter settings list with ADVANCED, and a bridge that runs in the browser.
 
 <p>
   <img src="docs/img/home.png" width="180" alt="The home screen">
