@@ -6870,9 +6870,9 @@ static void draw(void)
                 text_cat(t, " -");
                 cv_text(84, 48, &FONT_XS, t, C_DIM);
             }
-            cv_text(132, 48, &FONT_XS, "ALGO", C_DIM);   /* a contour bass (the DROP lines): what a step up or down is */
-            cv_text(164, 48, &FONT_XS, set.acc_move == ACC_MOVE_WALK ? "BASS" : "DROP", C_GRAY);   /* (WALK: any line's) */
-            cv_text(198, 48, &FONT_XS, ACC_MOVE_NAME[set.acc_move % 4u], C_WHITE);
+            cv_text(132, 48, &FONT_XS, "ALGO", C_DIM);   /* a contour bass (the SHAPE lines): what a step up or down is */
+            cv_text(164, 48, &FONT_XS, set.acc_move == ACC_MOVE_WALK ? "BASS" : "SHAPE", C_GRAY);   /* (WALK: any line's) */
+            cv_text(203, 48, &FONT_XS, ACC_MOVE_NAME[set.acc_move % 4u], C_WHITE);
         }
         /* K4 chooses among the bass's sound, the chords' sound, and the drums' level; PRESET sets the one marked */
         acc_sound_name(0, name);

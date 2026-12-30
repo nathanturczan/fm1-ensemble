@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* The accompaniment's styles, bass lines, and chord rhythms. Each but the DROP lines (below) is written out here from common knowledge of how
+/* The accompaniment's styles, bass lines, and chord rhythms. Each but the SHAPE lines (below) is written out here from common knowledge of how
  * the rhythm is played; none is copied or converted from a collection (not MMA, not Impro-Visor, not openstand, not
  * a drum-pattern book or dataset).
  *
@@ -234,52 +234,52 @@ const acc_bass_t ACC_BASSES[] = {
     /* five notes against four beats: the list goes round at its own length, so the line drifts against the bar
      * (an isorhythm) and comes back after five bars */
     {"FIVE ROUND", 1, "2111", FIVE_R, N(FIVE_R), 0, 0, 0},
-    /* The DROP lines: the rhythm and the contour of twenty four-bar bass lines in a commercial MIDI pack,
+    /* The SHAPE lines: the rhythm and the contour of twenty four-bar bass lines in a commercial MIDI pack,
      * which Nathan picked out (2026-12-26). Only where each note starts, on its grid, and whether it is the same
      * as the note before, higher, or lower, were taken: no pitch, no interval, no key, no note length. The pack's
      * files are not in this repository. The notes come from the harmony of the moment (accomp.h, "a contour
-     * bass"). Numbered in the order Nathan chose them (they were named for the pack's files until 2026-12-27; a saved
-     * setting is the line's place in this list, which has not changed). Sixteenths, but DROP 8 and DROP 14, which
+     * bass"). Numbered in the order Nathan chose them (named DROP 1 to 20 until 2026-12-30; a saved
+     * setting is the line's place in this list, which has not changed). Sixteenths, but SHAPE 8 and SHAPE 14, which
      * are in triplets (the triplet styles only). */
-    {"DROP 1", 4, "2010010010010011001001001001001000100100100100110010010010010000", 0, 0, 0, 0,
+    {"SHAPE 1", 4, "2010010010010011001001001001001000100100100100110010010010010000", 0, 0, 0, 0,
      "sussssdussudsssssdussu"},
-    {"DROP 2", 4, "2101001011010100001100101101011021010010110101000011001011010110", 0, 0, 0, 0,
+    {"SHAPE 2", 4, "2101001011010100001100101101011021010010110101000011001011010110", 0, 0, 0, 0,
      "sdussdudsussdudusdussdudsussdudu"},
-    {"DROP 3", 4, "2111001100101011211100110010110121110011001010112111001100101010", 0, 0, 0, 0,
+    {"SHAPE 3", 4, "2111001100101011211100110010110121110011001010112111001100101010", 0, 0, 0, 0,
      "ssssssssddusssssssuudsssssssddusssssssd"},
-    {"DROP 4", 4, "2010010010010010201101001010111000100100100100102011010010101110", 0, 0, 0, 0,
+    {"SHAPE 4", 4, "2010010010010010201101001010111000100100100100102011010010101110", 0, 0, 0, 0,
      "sssssdussssssddusssdussssssdu"},
-    {"DROP 5", 4, "2111001011011010211100101101101121110010110110102111001011011011", 0, 0, 0, 0,
+    {"SHAPE 5", 4, "2111001011011010211100101101101121110010110110102111001011011011", 0, 0, 0, 0,
      "sdddssssssudddsssssududddssssssudddsssssuu"},
-    {"DROP 6", 4, "2000101010000001001010101001001000101010100000010010101010001000", 0, 0, 0, 0,
+    {"SHAPE 6", 4, "2000101010000001001010101001001000101010100000010010101010001000", 0, 0, 0, 0,
      "ssuusuddudddsuusuddud"},
-    {"DROP 7", 4, "2011001010101010201000101010101020110010101010102011001010101010", 0, 0, 0, 0,
+    {"SHAPE 7", 4, "2011001010101010201000101010101020110010101010102011001010101010", 0, 0, 0, 0,
      "ssdusdddusssdusssdusdddusussdus"},
-    {"DROP 8", 3, "201010111111001111101111001110111111001111101111", 0, 0, 0, 0,
+    {"SHAPE 8", 3, "201010111111001111101111001110111111001111101111", 0, 0, 0, 0,
      "sdusssuuddssssssuddussssuuddssssssud"},
-    {"DROP 9", 4, "2001010110001000000101011001001020100101100010000001010110010010", 0, 0, 0, 0,
+    {"SHAPE 9", 4, "2001010110001000000101011001001020100101100010000001010110010010", 0, 0, 0, 0,
      "ssssssssssssdusssssssssd"},
-    {"DROP 10", 4, "2000100010010110001010101001010020001000100101100010101010010100", 0, 0, 0, 0,
+    {"SHAPE 10", 4, "2000100010010110001010101001010020001000100101100010101010010100", 0, 0, 0, 0,
      "sssduddsssdudssduddsssud"},
-    {"DROP 11", 4, "2000100010101000001010001010101120001000101010000010100010101000", 0, 0, 0, 0,
+    {"SHAPE 11", 4, "2000100010101000001010001010101120001000101010000010100010101000", 0, 0, 0, 0,
      "ssuudduuudddusuudduuud"},
-    {"DROP 12", 4, "2000010101001010001001010100101100100101010010100010010101001010", 0, 0, 0, 0,
+    {"SHAPE 12", 4, "2000010101001010001001010100101100100101010010100010010101001010", 0, 0, 0, 0,
      "ssududdsududdusududdsuddu"},
-    {"DROP 13", 4, "2000100100101010001010001010101020001001001010100010100010101010", 0, 0, 0, 0,
+    {"SHAPE 13", 4, "2000100100101010001010001010101020001001001010100010100010101010", 0, 0, 0, 0,
      "sssuddussuddussuddussudu"},
-    {"DROP 14", 3, "200111110111001111101111000111110111001111101111", 0, 0, 0, 0,
+    {"SHAPE 14", 3, "200111110111001111101111000111110111001111101111", 0, 0, 0, 0,
      "ssssssssdusssssduuussssssdusssssudd"},
-    {"DROP 15", 4, "2010001001001010001101001010101020100010010010100010010010101010", 0, 0, 0, 0,
+    {"SHAPE 15", 4, "2010001001001010001101001010101020100010010010100010010010101010", 0, 0, 0, 0,
      "sssssdussssudussssdussudd"},
-    {"DROP 16", 4, "2000100010001101001010001000110100101000100011010010100010001010", 0, 0, 0, 0,
+    {"SHAPE 16", 4, "2000100010001101001010001000110100101000100011010010100010001010", 0, 0, 0, 0,
      "ssssssdusudddsssssdusud"},
-    {"DROP 17", 4, "2000110110010010001011011000101020101101100100100010110110001010", 0, 0, 0, 0,
+    {"SHAPE 17", 4, "2000110110010010001011011000101020101101100100100010110110001010", 0, 0, 0, 0,
      "ssssssssssssuddusssssssdussud"},
-    {"DROP 18", 4, "2000110111001100000111011100111020001101110011000001110111101110", 0, 0, 0, 0,
+    {"SHAPE 18", 4, "2000110111001100000111011100111020001101110011000001110111101110", 0, 0, 0, 0,
      "sssssududssssududussssududssssudsud"},
-    {"DROP 19", 4, "2000101010101010000010101010101000001010101010100000101010101010", 0, 0, 0, 0,
+    {"SHAPE 19", 4, "2000101010101010000010101010101000001010101010100000101010101010", 0, 0, 0, 0,
      "ssdsusuddsuududsusuddsdsu"},
-    {"DROP 20", 4, "0010010101010010001101010101001000100101010100100011010101010110", 0, 0, 0, 0,
+    {"SHAPE 20", 4, "0010010101010010001101010101001000100101010100100011010101010110", 0, 0, 0, 0,
      "ssssssssssssdussssssssssssd"},
 };
 const unsigned ACC_NBASSES = sizeof ACC_BASSES / sizeof ACC_BASSES[0];

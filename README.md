@@ -163,7 +163,7 @@ Not Nathan Turczan's work, and used under its makers' licences:
 
 fm1-base's own list of everyone behind it is [`base/CREDITS.md`](https://github.com/charlesvestal/fm1-base/blob/main/CREDITS.md).
 RHYTHMICON follows an instrument by Henry Cowell and Leon Theremin, and RESULTANT a method of Joseph Schillinger's.
-The rhythm and shape of the twenty DROP bass lines come from a commercial MIDI pack; the notes are worked out here.
+The rhythm and shape of the twenty SHAPE bass lines come from a commercial MIDI pack; the notes are worked out here.
 
 Made for this firmware: following an ensemble, the key modes and screens, the accompaniment and its drum synth, the
 arpeggiator, the step sequencer, and the filter and effects code.

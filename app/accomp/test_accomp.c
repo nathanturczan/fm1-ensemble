@@ -750,7 +750,7 @@ int main(void)
                     CHECK("it plays", n_on > 4, 1);
                 }
         }
-        CHECK("the DROP lines", ncont, 20);
+        CHECK("the SHAPE lines", ncont, 20);
     }
 
     /* the layers apart: each keeps its own place, and all of them together is acc_step */
