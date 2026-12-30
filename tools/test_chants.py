@@ -5,8 +5,8 @@
     python3 tools/test_chants.py HOST OUTDIR        HOST the simulator (./build.sh --host)
 
 Every scale, with the final on two of its tones by turns so that all are met; the notes of two chants that go from
-four degrees under the final to an octave over it. And of the model: a scale of seven notes or eight keeps the contour
-exactly, a scale of six flattens one step in seven and never turns one round."""
+four degrees under the final to an octave over it. And of the model: every scale keeps the contour exactly:
+up is up, down is down, and a note repeated is repeated."""
 import pathlib, re, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -27,7 +27,7 @@ def note(scale, root, own, start, deg, follow=0):
     at = ladder.index(min(ladder, key=lambda x: (abs(x - sung), x))) + start
     while start and ladder[at] > 68:
         at -= n
-    return ladder[at + deg // 7 * n + PLACE[n][deg % 7]]
+    return ladder[at + deg]
 
 
 def transposed(scale, root, own, start, deg):
@@ -37,7 +37,7 @@ def transposed(scale, root, own, start, deg):
     pitch = lambda k: 12 * (k // n) + scale[k % n] + root
     f = pitch(rung(own))
     lift = next(o for o in range(-120, 121, 12) if 56 <= f + o <= 67)
-    return pitch(rung(own + deg)) + lift
+    return pitch(rung(own) + deg) + lift
 
 
 chants = [(m[1], int(m[2]), m[3]) for m in re.finditer(r'\{"([^"]+)", (\d), [1-8], "([^"]+)",\s+"[^"]+"\}', (ROOT.parent / "app/chants.inc").read_text())]
@@ -63,7 +63,7 @@ for scale, count in CLASSES:             # the contour, over every chant and sta
             v = [note(scale, 0, own, start, x, follow) for x in d]
             for i in range(1, len(d)):
                 a, b = d[i] - d[i - 1], v[i] - v[i - 1]
-                if a * b < 0 or (a == 0) != (b == 0) and (a == 0 or len(scale) > 6):
+                if (a > 0) != (b > 0) or (a < 0) != (b < 0):
                     fails += 1
                     print("FAIL %s: the contour at %d" % (name, i))
 every = [(s, r, frozenset((r + x) % 12 for x in s)) for s, c in CLASSES for r in range(c)]

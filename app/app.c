@@ -2266,9 +2266,9 @@ static void sq_tick(uint32_t t, uint32_t tick_fr)   /* a tick of the clock the a
 /* --------------------------------------------------------- melody maker --- */
 /* A Gregorian chant on the player's part while PLAY runs (issue #59). The chants are scale degrees counted from the
  * final (chants.inc); the ensemble's scale, whichever it is, gives the notes: not through the keys' mapping, so the
- * contour is the chant's. Seven degrees go one for one on a scale of seven notes. On eight (octatonic) they keep
- * their order and one scale tone is left out; on six (hexatonic, whole tone) two neighbours share a tone. The final is
- * the scale tone it has in a diatonic scale (D for a chant of the first mode in C diatonic: as it is sung) and as many
+ * contour is the chant's: a step of the melody is a step of the scale, whatever the scale, so no two notes of it are
+ * ever made one and none turns round. In a scale of six notes seven steps are an octave and a tone more, and in one
+ * of eight a tone less. The final is a scale tone near the one it is sung on and as many
  * scale tones over that as K1 says (ch_note has where it goes in another scale). A note sounding when the harmony changes moves with it as a held
  * key does; the next is of the new scale anyway. */
 static const struct { const char *name; uint8_t own, mode; const char *tune, *sung; } CHANT[] = {
@@ -2336,7 +2336,7 @@ static int32_t ch_note(int32_t deg)      /* a degree from the final: its note no
         fin = degree_note(ch_tone(own, (int32_t)n) + up, m, root, 1);
         while (fin + sh > 67)            /* the final from G sharp 3 to G 4 */
             sh -= 12;
-        v = degree_note(ch_tone(own + deg, (int32_t)n) + up, m, root, 1);
+        v = degree_note(ch_tone(own, (int32_t)n) + up + deg, m, root, 1);
         v = v < 0 ? -1 : v + sh + 12 * set.ch.oct;
         return v < 0 || v > 127 ? -1 : v;
     }
@@ -2348,7 +2348,7 @@ static int32_t ch_note(int32_t deg)      /* a degree from the final: its note no
         fin = ch_walk(m, fin, up);
     while (up && fin > 68)
         fin -= 12;
-    v = ch_walk(m, fin, ch_tone(deg, (int32_t)n)) + 12 * set.ch.oct;
+    v = ch_walk(m, fin, deg) + 12 * set.ch.oct;
     return v < 0 || v > 127 ? -1 : v;
 }
 
