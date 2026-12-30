@@ -2330,7 +2330,27 @@ static int ch_rootless(void)             /* a mode of limited transposition: the
     return 0;
 }
 
-/* The final stays where it is sung, D 4, E 4, F 4, or G 4, or on the scale's nearest note to that (the lower of two),
+/* How unlike itself the chant is with its final on v, of the scale: for each of its notes, the semitones its distance
+ * from the final is out from what it is as sung (among the white notes, the final on `sung`), together. 0: exact. */
+static uint32_t ch_unlike(uint32_t m, int32_t v, int32_t sung)
+{
+    const char *c = CHANT[set.ch.tune % CHANT_N].tune;
+    uint8_t times[26] = {0};
+    uint32_t i, sum = 0;
+    for (; *c; c++)
+        if (*c >= 'a')
+            times[*c - 'a']++;
+    for (i = 0; i < 26u; i++)
+        if (times[i]) {
+            const int32_t k = (int32_t)i - ('h' - 'a');
+            const int32_t d = (ch_walk(m, v, k) - v) - (ch_walk(0xAB5u, sung, k) - sung);
+            sum += times[i] * (uint32_t)(d < 0 ? -d : d);
+        }
+    return sum;
+}
+
+/* The final stays where it is sung, D 4, E 4, F 4, or G 4, or on the scale's nearest note to that (of two as near, the one
+ * with which the chant is more like itself: ch_unlike),
  * and the melody goes up and down the scale from there: a new scale changes the notes it must and the melody does not
  * leap. With TRANSPOSE (SEL) the final keeps its place counted from the scale's root instead, and the chant moves with
  * the root; a mode of limited transposition has no root to go with, so there the final stays. K1 puts it on another tone of the scale either way. */
@@ -2353,7 +2373,12 @@ static int32_t ch_note(int32_t deg)      /* a degree from the final: its note no
     fin = HOME[own % 5];
     while (d < 6 && !(m >> (uint32_t)((fin - d) % 12) & 1u) && !(m >> (uint32_t)((fin + d) % 12) & 1u))
         d++;
-    fin += m >> (uint32_t)((fin - d) % 12) & 1u ? -d : d;
+    if (!(m >> (uint32_t)((fin - d) % 12) & 1u))
+        fin += d;
+    else if (d && m >> (uint32_t)((fin + d) % 12) & 1u && ch_unlike(m, fin + d, fin) < ch_unlike(m, fin - d, fin))
+        fin += d;                        /* two as near: the one round which the melody is more like itself */
+    else
+        fin -= d;
     if (up)
         fin = ch_walk(m, fin, up);
     while (up && fin > 68)

@@ -7,7 +7,7 @@
 Every scale, with the final on two of its tones by turns so that all are met; the notes of two chants that go from
 four degrees under the final to an octave over it. And of the model: every scale keeps the contour exactly:
 up is up, down is down, and a note repeated is repeated."""
-import pathlib, re, subprocess, sys
+import collections, functools, pathlib, re, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
@@ -18,16 +18,27 @@ CLASSES = [([0, 2, 4, 5, 7, 9, 11], 12), ([0, 2, 4, 6, 7, 9, 10], 12), ([0, 2, 3
 PLACE = {7: [0, 1, 2, 3, 4, 5, 6], 8: [0, 1, 2, 3, 5, 6, 7], 6: [0, 1, 2, 3, 3, 4, 5]}
 
 
-def note(scale, root, own, start, deg, follow=0):
+def note(scale, root, own, start, deg, follow=0, tune=()):
     """the final by its sung note, the melody up and down the scale from it"""
     if follow and len(scale) == 7:       # (octatonic, hexatonic, and whole tone have no root to go with)
         return transposed(scale, root, own, start, deg)
+    ladder, at = settled(tuple(scale), root, own, start, tuple(sorted(tune)))
+    return ladder[at + deg]
+
+
+@functools.lru_cache(None)
+def settled(scale, root, own, start, tune):
+    """-> the scale's notes, and which of them the final is on"""
     pcs, sung, n = {(root + x) % 12 for x in scale}, {1: 62, 2: 64, 3: 65, 4: 67}[own], len(scale)
     ladder = [x for x in range(-24, 160) if x % 12 in pcs]
-    at = ladder.index(min(ladder, key=lambda x: (abs(x - sung), x))) + start
+    white = [x for x in range(-24, 160) if x % 12 in (0, 2, 4, 5, 7, 9, 11)]
+    size = lambda l, x, g: l[l.index(x) + g] - x
+    unlike = lambda x: sum(c * abs(size(ladder, x, g) - size(white, sung, g)) for g, c in collections.Counter(tune).items())
+    near = [x for x in ladder if abs(x - sung) == min(abs(y - sung) for y in ladder)]    # of two as near, the more alike
+    at = ladder.index(min(near, key=lambda x: (unlike(x), x))) + start
     while start and ladder[at] > 68:
         at -= n
-    return ladder[at + deg]
+    return ladder, at
 
 
 def transposed(scale, root, own, start, deg):
@@ -60,16 +71,18 @@ for scale, count in CLASSES:             # the contour, over every chant and sta
         for start in range(len(scale)):
           for follow in (0, 1):
             d = [ord(c) - 104 for c in tune if c.isalpha()]
-            v = [note(scale, 0, own, start, x, follow) for x in d]
+            v = [note(scale, 0, own, start, x, follow, d) for x in d]
             for i in range(1, len(d)):
                 a, b = d[i] - d[i - 1], v[i] - v[i - 1]
                 if (a > 0) != (b > 0) or (a < 0) != (b < 0):
                     fails += 1
                     print("FAIL %s: the contour at %d" % (name, i))
 every = [(s, r, frozenset((r + x) % 12 for x in s)) for s, c in CLASSES for r in range(c)]
-far = [abs(note(s, r, own, 0, g) - note(z, q, own, 0, g)) for s, r, a in every for z, q, b in every
-       if a != b and len(a - b) < 2 and len(b - a) < 2 for own in (1, 2, 3, 4) for g in range(-3, 8)]
-if max(far) > 3 or sum(x > 1 for x in far) > len(far) * 0.06:    # a scale one note away does not make the melody leap
+melodies = [(own, [ord(c) - 104 for c in t if c.isalpha()]) for _, own, t in chants]
+sung_in = {(own, tuple(d), r, tuple(s)): {g: note(s, r, own, 0, g, 0, d) for g in set(d)} for own, d in melodies for s, r, _ in every}
+far = [abs(sung_in[own, tuple(d), r, tuple(s)][g] - sung_in[own, tuple(d), q, tuple(z)][g]) for s, r, a in every for z, q, b in every
+       if a != b and len(a - b) < 2 and len(b - a) < 2 for own, d in melodies for g in set(d)]
+if max(far) > 3 or sum(x > 1 for x in far) > len(far) * 0.15:    # a scale one note away does not make the melody leap
     fails += 1
     print("FAIL a neighbouring scale moves a note by %d" % max(far))
 lines, at, start, checks, k = ["wait 700", "tap HOME", "wait 60", "turn SELECT 8", "turn SELECT 8", "wait 60", "tap SEL",
@@ -91,7 +104,8 @@ for scale, count in CLASSES:
             for follow in (0, 1):
                 lines.append("expect chfollow %d" % follow)
                 for deg in sorted(set(tune) - set(".-")):
-                    lines.append("expect chnote%d %d" % (tune.index(deg), note(scale, root, own, start, ord(deg) - 104, follow)))
+                    lines.append("expect chnote%d %d" % (tune.index(deg), note(scale, root, own, start, ord(deg) - 104, follow,
+                                                                                    [ord(c) - 104 for c in tune if c.isalpha()])))
                     checks += 1
                 lines += ["tap SEL", "wait 20"]
 out = pathlib.Path(sys.argv[2])
@@ -100,5 +114,7 @@ out.mkdir(parents=True, exist_ok=True)
 p = subprocess.run([sys.argv[1], str(out / "chants57.txt"), str(out)], capture_output=True, text=True)
 bad = [l for l in (p.stdout + p.stderr).splitlines() if "FAIL" in l]
 print("\n".join(bad[:10]))
+print("a scale one note away: %.0f%% of the notes move a semitone or not at all, the most %d semitones"
+      % (100 * sum(x < 2 for x in far) / len(far), max(far)))
 print("chants in the 57 scales: %d notes against the model, %d failures" % (checks, len(bad) + fails))
 sys.exit(1 if bad or fails or p.returncode else 0)

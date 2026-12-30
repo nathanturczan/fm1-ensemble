@@ -15,6 +15,44 @@ wait 60
 tap SEL
 wait 60
 expect page 16
+# far off: E flat diatonic has a D, so the final stays (F first); F sharp has none: D sharp, round which it is exact (F sharp
+# first), not C sharp; and in C again it is where it began
+midi BF 66 2D
+midi BF 67 0B
+midi BF 68 03
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 25
+wait 60
+expect chnote3 62
+expect chnote0 65
+midi BF 66 6A
+midi BF 67 1A
+midi BF 68 06
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 76
+wait 60
+expect chnote3 63
+expect chnote0 66
+midi BF 66 35
+midi BF 67 15
+midi BF 68 00
+midi BF 69 00
+midi BF 6A 00
+midi BF 6B 00
+midi BF 6C 00
+midi BF 6D 00
+midi BF 6E 20
+wait 60
+expect chnote3 62
+expect chnote0 65
 # a new scale, G diatonic, one note away from C: the final stays on D and the F (the chant's first note) is F sharp.
 # SEL: the chant goes with the root, its final A; SEL again: back
 expect chfollow 0
@@ -40,7 +78,7 @@ expect chfollow 1
 expect chnote0 60
 expect chnote3 57
 shot chant_transpose.png
-# whole tone, C sharp to B: no root, so the final stays by D (C sharp, the lower of two as near) though TRANSPOSE is on
+# whole tone, C sharp to B: no root, so the final stays by D (C sharp or E flat: as near, and as like in whole tone, so the lower) though TRANSPOSE is on
 midi BF 66 2A
 midi BF 67 15
 midi BF 68 01
