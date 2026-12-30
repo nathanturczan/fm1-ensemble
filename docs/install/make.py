@@ -88,6 +88,8 @@ def main(pkg, version):
         if lic.name != "GPL-3.0.txt":                        # (Link is not built into this firmware)
             shutil.copy(lic, fw / lic.name)
 
+    shutil.copy(HERE.parent / "LICENCES.txt", fw / "LICENCES.txt")   # every notice and licence text (tools/licences.py)
+
     html = (BASE / "web" / "installer.html").read_text(encoding="utf-8")
     lib = "\n".join(strip_module((BASE / "web" / f).read_text(encoding="utf-8"))
                     for f in ("fm1ports.js", "fm1pkg.js", "fm1ota.js"))
@@ -119,6 +121,8 @@ def main(pkg, version):
                 'Edge on a computer, or use the command line, at the foot of this page."', "the words for no Web MIDI")
     html = once(html, "    Fonts: Barlow Semi Condensed (SIL OFL 1.1). M-VAVE and FM-1 are trademarks",
                 "    M-VAVE and FM-1 are trademarks", "the footer's fonts")
+    html = once(html, '  <p class="small">{{NAME}} is built on', '  <p class="small"><a href="firmware/LICENCES.txt">Notices '
+                'and licences</a> of everything in the firmware. {{NAME}} is built on', "the footer's licences")
     html = once(html, "const APP = /*APP*/;",
                 f"const NAME_OF_FIRMWARE = {json.dumps(NAME)}, ID_PREFIX = {json.dumps(prefix)};\nconst APP = /*APP*/;",
                 "the app's steps")

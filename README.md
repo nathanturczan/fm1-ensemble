@@ -193,5 +193,6 @@ letters (`Bb m7b5`) and are drawn as B♭ m7♭5 (`app/names.h` has the rule).
 ## Licence
 
 [MPL-2.0](LICENSE). The FM engine and its wrapper are other people's work under MPL-2.0 and Apache-2.0
-(`app/third_party/saadet-fm6/PROVENANCE.md`); fm1-base has its own licences in `base/`. Not made or endorsed by
+(`app/third_party/saadet-fm6/PROVENANCE.md`); fm1-base has its own licences in `base/`. Every notice and licence text goes with each release as
+[`LICENCES.txt`](docs/LICENCES.txt) (`tools/licences.py` writes it). Not made or endorsed by
 M-VAVE.

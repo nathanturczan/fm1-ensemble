@@ -47,6 +47,8 @@ app/build/host/ensemble_host app/tests/basic.txt app/build/host
 # when the accompaniment takes a new harmony (CHANGE ON), from a first start of its own
 rm -rf app/build/host/change && mkdir -p app/build/host/change
 app/build/host/ensemble_host app/tests/change.txt app/build/host/change
+# the notices and licence texts that go with a release are the sources' own of today
+python3 tools/licences.py --check
 # the melody maker: a chant with PLAY, then its notes in every scale (issue #59); and the credits page
 rm -rf app/build/host/chant && mkdir -p app/build/host/chant
 app/build/host/ensemble_host app/tests/chant.txt app/build/host/chant

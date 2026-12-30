@@ -7387,13 +7387,13 @@ static void draw(void)
             {"DX7 SYNTHESIS", "MSFA: Google, Dexed"}, {"INSTRUMENT", "RemoteFM1, Quixotic7"},
             {"PLATFORM", "fm1-base, Charles Vestal"}, {"DEVICE", "felucca-bsp, L. Kuroshita"},
             {"WIRELESS", "Optimist, Henri David"}, {"MORE BEATS", "Groove MIDI, Google"},
-            {"CHANTS", "GregoBase"}, {"THE REST", "Nathan Turczan"}};
+            {"CHANTS", "GregoBase"}, {"ENSEMBLE, KEYS", "Nathan Turczan"}};
         uint32_t i;
         for (i = 0; i < sizeof LINE / sizeof LINE[0]; i++) {
             cv_text(10, 1 + (int32_t)i * 11, &FONT_XS, LINE[i][0], i < 2u ? C_WHITE : C_GRAY);
             cv_text(100, 1 + (int32_t)i * 11, &FONT_XS, LINE[i][1], C_WHITE);
         }
-        cv_text(10, 117, &FONT_XS, "licences: the manual, chapter 17   HOME back", C_GRAY);
+        cv_text(10, 117, &FONT_XS, "full list: the manual, chapter 17   HOME back", C_GRAY);
     } else if (ui.page == PG_SCOPE) {
         scope_body();
     } else if (ui.page == PG_BANK) {     /* a bank from a computer: which of the four banks of places takes it */
