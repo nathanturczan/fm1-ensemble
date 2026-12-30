@@ -2983,8 +2983,12 @@ static void fill_play(void)              /* audio interrupt */
     fill_i = 0;
     if (set.fills % FL_N != FL_WRITTEN && bar == 4u * spb) {
         if (set.fills % FL_N == FL_STYLE) {
-            for (i = 0; strncmp(s->name, FILL_FOR[i].name, strlen(FILL_FOR[i].name)); i++)
-                ;
+            for (i = 0;; i++) {          /* (the last row's name is empty: it is anyone's) */
+                for (k = 0; FILL_FOR[i].name[k] && FILL_FOR[i].name[k] == s->name[k]; k++)
+                    ;
+                if (!FILL_FOR[i].name[k])
+                    break;
+            }
             fam = FILL_FOR[i].fam;
         }
         for (pass = 0; pass < 2u && n < 12u; pass++) {   /* (few for that style on this grid: any style's) */
