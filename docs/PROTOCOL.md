@@ -240,6 +240,9 @@ A UDP datagram to port 15700, numbers with their high byte first:
 - **One message to a datagram**, whole: a state (with its bent keys, names, and voicing), a beat, or what comes next.
 - **Sent three times** (at once, 20 ms, and 60 ms later) with the same number and the same clock, since nobody
   acknowledges a broadcast. The FM-1 takes the first that comes. A newer message of a kind ends the older one's repeats.
+- **To an FM-1's own address too**, once it has said it is there (the bridge: to forty at most), the same datagram
+  with the same number: an access point does not hold those back. On a home network, broadcasts alone came 8 to 407 ms
+  late.
 - **How late it came** is known from the clock, past the quickest datagram so far: an access point may hold broadcasts
   back while a phone on it sleeps. The place in a beat message is carried on by that much.
 - **One sender at a time**: another is followed only when the first has not been heard for 15 seconds.

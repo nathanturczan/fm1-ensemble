@@ -175,14 +175,18 @@ class Ble:
 
 class Udp:
     """Over Wi-Fi: each message a UDP datagram broadcast to the network, sent three times, since nobody acknowledges a
-    broadcast (docs/PROTOCOL.md "Over Wi-Fi"). A newer message of a kind takes the place of the older one's repeats.
+    broadcast (docs/PROTOCOL.md "Over Wi-Fi"), and to each FM-1 that has said it is there by its own address too: an
+    access point holds broadcasts back, by some tenths of a second, while a phone on it sleeps. A newer message of a kind takes the place of the older one's repeats.
     send() takes (status, d1, d2) messages; pending() gives the control changes the FM-1s sent back."""
     PORT, HEAD, AGAIN = 15700, b"SNE\x01", (0.0, 0.02, 0.06)
+    DIRECT, QUIET = 40, 25.0                    # so many FM-1s by address at most (each costs air time); seconds
+                                                # without a word from one until it is left to the broadcasts
     SENDER = GUEST.with_name("sender.txt")
 
     def __init__(self, to="255.255.255.255"):
         import socket, threading
         self.to, self.queue, self.wake, self.failed, self.asked = to, {}, threading.Condition(), None, set()
+        self.there = {}                      # (address, port) -> when it was last heard
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         self.sock.bind(("", 0))
@@ -226,7 +230,9 @@ class Udp:
             for kind, pairs in self.split(msgs):
                 p = self.packet(self.sender, self.seq, int(now * 1e6) >> 10, pairs)
                 self.seq += 1
-                self.queue[kind] = [(now + t, p, self.to, self.PORT) for t in self.AGAIN]
+                self.there = {a: at for a, at in self.there.items() if now - at < self.QUIET}
+                to = [(ip, self.PORT) for ip, _ in list(self.there)[:self.DIRECT]] + [(self.to, self.PORT)]
+                self.queue[kind] = [(now + t, p, ip, port) for t in self.AGAIN for ip, port in to]
             self.wake.notify()
 
     def answer(self, msgs):
@@ -273,8 +279,11 @@ class Udp:
                 p, back = self.sock.recvfrom(600)
             except OSError:
                 break
-            if any(c == snstate.CC_PICK for c, _ in self.read(p)):
-                self.asked.add(back)
+            with self.wake:
+                if self.read(p):
+                    self.there[back] = time.monotonic()
+                if any(c == snstate.CC_PICK for c, _ in self.read(p)):
+                    self.asked.add(back)
             out += [("Wi-Fi", c, v) for c, v in self.read(p)]
         return out
 

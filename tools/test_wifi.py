@@ -115,6 +115,17 @@ def main():
     for src, c, v in u.pending():
         lines += here.feed(src, c, v, 0.0)
     check(lines and lines[0].startswith("FM1-A42D is there (Wi-Fi)"), "an FM-1's answer: %s" % lines)
+    time.sleep(0.1)
+    rx.setblocking(False)
+    try:                                     # (what is left of the messages before)
+        while True:
+            rx.recvfrom(600)
+    except OSError:
+        rx.settimeout(1)
+    u.there = {("127.0.0.1", 1): time.monotonic(), ("127.0.0.2", 1): time.monotonic() - 60}
+    u.send(snstate.encode_beat(4, 4, 1, 0))
+    got = [rx.recvfrom(600)[0] for _ in range(6)]
+    check(len(set(got)) == 1 and len(u.there) == 1, "to an FM-1's own address and to everyone, one number")
     check(U("127.0.0.1").sender == u.sender, "the same sender from run to run")
     print("the bridge's Wi-Fi side:", "ok" if not bad else "FAILED")
     sys.exit(1 if bad else 0)
