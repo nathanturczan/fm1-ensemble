@@ -123,6 +123,21 @@ app/build/host/ensemble_host app/tests/rhythmicon.txt app/build/host/rhythmicon
 # RESULTANT: the style made from two or three generators (issue #56)
 rm -rf app/build/host/resultant && mkdir -p app/build/host/resultant
 app/build/host/ensemble_host app/tests/resultant.txt app/build/host/resultant
+# the catalogue's listing (fmhub.json at the root): valid JSON with its fields, and a square card within the limits
+python3 - <<'PY'
+import json, os, sys
+from PIL import Image
+d = json.load(open("fmhub.json"))
+want = {"what", "author", "kinds", "cheat", "image", "color", "sounds"}
+im = Image.open(d["image"])
+bad = [t for ok, t in (
+    (want <= set(d), "a field is missing: %s" % sorted(want - set(d))),
+    (20 <= len(d.get("what", "")) <= 300 and "http" not in d.get("what", ""), "`what` is not 20 to 300 characters without a link"),
+    (im.format == "PNG" and im.width == im.height and 240 <= im.width <= 1024, "the card is not a square PNG of 240 to 1024"),
+    (os.path.getsize(d["image"]) <= 300 * 1024, "the card is over 300 KB")) if not ok]
+print("fmhub.json: %d fields, card %dx%d, %s" % (len(d), im.width, im.height, "ok" if not bad else "; ".join(bad)))
+sys.exit(1 if bad else 0)
+PY
 # the device check's logic against its model of the panel (tools/device_check.py)
 python3 tools/test_device_check.py > app/build/host/device_check.log 2>&1 || { grep '^FAIL' app/build/host/device_check.log; exit 1; }
 tail -1 app/build/host/device_check.log

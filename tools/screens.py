@@ -154,6 +154,13 @@ def script():
     add(state(), held("PLAY", ("K3", 2), ("SELECT", 6)))
     add("wait 4200", state(), "key 16 down", "wait 300", "shot harmony_poly.png", "key 16 up", "wait 80")
     add("tap SEQ", "wait 1800", "shot accompaniment_poly.png", "tap HOME", "wait 200", "tap PLAY", "wait 200")
+    # the card (docs/card.png, for a catalogue's listing): the harmony view following the ensemble in F diatonic,
+    # F major ninth held
+    add(held("PLAY", ("K3", -2), ("SELECT", -6)), "wait 2000",
+        midi(snstate.encode(snstate.mask_of([5, 7, 9, 10, 0, 2, 4]), 5, snstate.mask_of([5, 9, 0, 4, 7]), 5, 120, "F maj9",
+                            "LA Laptop Orchestra")), "wait 300",
+        "key 0 down", "key 4 down", "key 7 down", "key 11 down", "key 14 down", "wait 400", "shot card.png",
+        "key 0 up", "key 4 up", "key 7 up", "key 11 up", "key 14 up", "wait 80")
     return "\n".join(L) + "\n"
 
 
@@ -172,8 +179,9 @@ def main():
             if png.name in CUT:
                 im = im.crop(CUT[png.name])
             im = im.resize((im.width * SCALE, im.height * SCALE), Image.NEAREST)
-            im.save(OUT / png.name, optimize=True)
-            print(OUT / png.name)
+            to = (ROOT / "docs" if png.name == "card.png" else OUT) / png.name
+            im.save(to, optimize=True)
+            print(to)
 
 
 if __name__ == "__main__":

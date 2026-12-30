@@ -1,0 +1,9 @@
+{
+  "what": "Follows a Scale Navigator ensemble: the keys map onto the host's scale and chord as they change. Underneath is a six-operator FM synth that plays DX7 sounds, with an arpeggiator, effects, a step sequencer, and an accompaniment of bass, chords, and drums worked out from the ensemble's harmony.",
+  "author": "Nathan Turczan",
+  "kinds": ["chords"],
+  "cheat": "https://www.nathanturczan.com/fm1-ensemble/Scale-Navigator-Ensemble-Manual.pdf",
+  "image": "docs/card.png",
+  "color": "#EE7A3C",
+  "sounds": "the sixteen built-in FM sounds are Kerem Kilic's own voices from saadet's FM6, used under MPL-2.0; no Yamaha ROM voices are included"
+}
