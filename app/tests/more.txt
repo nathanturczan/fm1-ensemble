@@ -1,63 +1,41 @@
-# What came with CHANGE ON's build: the note colours and their depth, the arp's gate and swing, LISTEN TO, HOME held
+# What came with CHANGE ON's build: the note colours, K4 as the cutoff, the arp's gate and swing, LISTEN TO, HOME held
 # for Bluetooth, and the low battery warning. From a first start of its own (./test.sh).
 wait 700
 listen
 wait 40
-# the note colours: the Dashboard's twelve (dashboard#487), G, D, and A moved for this screen, drawn MORE VIVID at a first start: the
-# brightest channel of each as it is, the other two down a curve (C: 255,107,125 becomes 255,58,76). K4 on the harmony view sets it.
-expect colour 2
+# the note colours: the Dashboard's twelve, deepened for this screen, with G, D, and A moved
 expect pccolour0 63945
+expect pccolour1 1744
 expect pccolour2 64222
+expect pccolour3 65280
 expect pccolour4 635
+expect pccolour5 60002
+expect pccolour6 1820
 expect pccolour7 64113
+expect pccolour8 22496
 expect pccolour9 35391
+expect pccolour10 64544
+expect pccolour11 1179
+# K4 on the harmony view is the filter's cutoff, open as made, the same one as on its page; and on that view only
+expect fltcut 127
 turn K4 -1
 wait 40
-expect colour 1
-expect pccolour0 64108
-turn K4 -1
+said CUTOFF 125
+expect fltcut 125
+turn K4 -3
 wait 40
-said COLOUR NORMAL
-expect colour 0
-expect pccolour0 64335
-expect pccolour1 1747
-expect pccolour11 1403
-turn K4 -1
+expect fltcut 119
+turn K4 4
 wait 40
-expect colour 0
-turn K4 1
+turn K4 4
 wait 40
-turn K4 1
-wait 40
-said COLOUR MORE VIVID
-expect pccolour0 63945
-turn K4 1
-wait 40
-turn K4 1
-wait 40
-said COLOUR MOST VIVID
-expect colour 3
-expect pccolour0 63815
-expect pccolour3 65248
-# .. kept with the settings
-tap SAVE
-wait 200
-reboot
-wait 700
-listen
-expect colour 3
-expect pccolour0 63815
-turn K4 -1
-wait 40
-turn K4 -1
-wait 40
-expect colour 1
-# K4 is the colours' on the harmony view only
+said CUTOFF OPEN
+expect fltcut 127
 tap GLO
 wait 60
-turn K4 1
+turn K4 -1
 wait 40
-expect colour 1
+expect fltcut 127
 tap HOME
 wait 60
 expect page 0

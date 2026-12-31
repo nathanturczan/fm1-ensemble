@@ -341,7 +341,6 @@ static const char *scale_class_name(uint32_t mask, uint32_t root)
 
 static void text_cat(char *d, const char *s);
 static void int_text(int32_t v, char *b);
-static void colours_make(void);
 
 /* ------------------------------------------------------------- settings --- */
 /* Tonalign's three choices: where the notes come from, what is done with a note, and whether held notes move */
@@ -410,8 +409,7 @@ typedef struct {
     uint8_t arp_mode;                    /* the arp's pattern: ARP_* (ARP held, K3) */
     uint8_t acc_change;                  /* when the accompaniment takes a new harmony: 0 on the next step (as it was
                                           * before this was a setting), else CH_* + 1 (the settings' CHANGE ON) */
-    uint8_t colour;                      /* how deep the note colours are drawn: 0 MORE VIVID (also for what an earlier
-                                          * build kept), else CV_* + 1 (the harmony view's K4) */
+    uint8_t was_colour;                  /* (the note colours' depth, a setting until v0.7.0: its place is kept) */
     uint8_t arp_gate;                    /* the arp's note, % of its step: 20..100 (ARP held, K4) */
     uint8_t arp_swing;                   /* where a pair of the arp's steps has its second, %: 50..75 (ARP held, SELECT) */
     uint8_t listen;                      /* which input the harmony is taken from: LS_* (the settings' LISTEN TO) */
@@ -506,11 +504,6 @@ static settings_t set;
 static uint32_t walk_mode(void)          /* ACC_WALK_*: SOME until it is set */
 {
     return set.walk >= 1u && set.walk <= 3u ? set.walk - 1u : ACC_WALK_SOME;
-}
-enum { CV_NORMAL, CV_VIVID, CV_MORE, CV_MOST, CV_N };
-static uint32_t col_mode(void)           /* CV_*: MORE VIVID until it is set */
-{
-    return set.colour >= 1u && set.colour <= CV_N ? set.colour - 1u : CV_MORE;
 }
 #if FM1B_WIFI_OWN
 enum { LS_ANY, LS_USB, LS_BLE, LS_TRS, LS_NONE, LS_WIFI, LS_N };   /* (last: a kept setting's number stays what it was) */
@@ -4228,7 +4221,7 @@ static void settings_defaults(void)
     set.arp_oct = 1;
     set.arp_mode = 0;
     set.acc_change = 0;
-    set.colour = 0;
+    set.was_colour = 0;
     set.arp_gate = 50;
     set.arp_swing = 50;
     set.listen = LS_ANY;
@@ -4273,7 +4266,6 @@ static void settings_defaults(void)
 static void settings_apply(void)         /* main loop: the settings as they are, given to the synth and the accompaniment */
 {
     uint32_t i;
-    colours_make();
     res_dirty = 1;                       /* (RESULTANT is made from them: again, after a reset or a load) */
     if (!sound_listed(set.sound))
         set.sound = 0;
@@ -4408,8 +4400,6 @@ void app_init(void)
         set.fills = 0;
     if (set.acc_change > CH_N)
         set.acc_change = 0;
-    if (set.colour > CV_N)
-        set.colour = 0;
     if (set.arp_gate < 20u || set.arp_gate > 100u)
         set.arp_gate = 50;
     if (set.arp_swing < 50u || set.arp_swing > 75u)
@@ -4832,50 +4822,17 @@ static void chord_name_text(char *t)     /* the chord's name as the host sent it
     t[i] = 0;
 }
 
-/* Scale Navigator's root colours, C to B, as the Dashboard draws its network and navigator: the only colour on the
- * screen, so colour always means a pitch class. These are the Dashboard's own twelve: its palette is a search in
- * OKLCH (scale-navigator-dashboard, src/components/Workspace/Visualization/ScaleGraph3D/colors.js) that is seeded
- * now (dashboard#487, seed 13), so it comes out the same each time. Three are moved for this screen, by eye beside the
- * Dashboard (Nathan, 2026-12-30): G was too pink here, D too purple, and A too blue (the Dashboard's: G 255, 126, 202;
- * D 221, 136, 255; A 134, 117, 249). */
-static const uint8_t PC_RGB[12][3] = {
-    {255, 107, 125}, {0, 216, 159}, {255, 136, 248}, {248, 235, 5}, {28, 118, 221}, {238, 122, 60},
-    {4, 228, 229}, {255, 126, 181}, {129, 252, 7}, {178, 117, 249}, {254, 174, 3}, {5, 172, 217},
+/* Scale Navigator's root colours, C to B, the only colour on the screen, so colour always means a pitch class. They are
+ * the Dashboard's own twelve (scale-navigator-dashboard#487), made to look on this screen as they do there: the FM-1's
+ * panel shows mid-tones lighter than a phone or a laptop does, so each is deepened, its brightest channel as it is and
+ * the other two taken down a power curve, max * (v / max) ^ 1.7. Three are also moved, by eye beside the Dashboard
+ * (Nathan, 2026-12-30): G was too pink here, D too purple, and A too blue. Before the curve, G is 255, 126, 181 (the
+ * Dashboard's 255, 126, 202), D 255, 136, 248 (221, 136, 255), and A 178, 117, 249 (134, 117, 249). */
+static const uint16_t PC_COLOR[12] = {
+    RGB(255, 58, 76), RGB(0, 216, 128), RGB(255, 88, 243), RGB(248, 226, 1),
+    RGB(7, 76, 221), RGB(238, 76, 23), RGB(1, 227, 229), RGB(255, 77, 142),
+    RGB(81, 252, 1), RGB(141, 69, 249), RGB(254, 133, 0), RGB(1, 146, 217),
 };
-/* .. as they are drawn (colours_make). The FM-1's panel shows mid-tones lighter than a phone or a laptop does, and
- * the twelve look washed out on it beside the Dashboard. So each colour can be deepened: its brightest channel
- * stays as it is and the other two are taken down a power curve, max * (v / max) ^ g, which keeps the hue and the
- * peak and adds saturation. g by the setting: NORMAL 1 (the values above), VIVID 1.35, MORE VIVID 1.7, MOST
- * VIVID 2.1. Greys and white are not these colours and are not touched. */
-static uint16_t PC_COLOR[12];
-static const char *const CV_NAME[CV_N] = {"NORMAL", "VIVID", "MORE VIVID", "MOST VIVID"};
-/* x ^ g at x = 0, 1/16 .. 1, in 4096ths, for g = 1.35, 1.7, 2.1 (read with a straight line between two) */
-static const uint16_t CV_CURVE[CV_N - 1][17] = {
-    {0, 97, 247, 427, 630, 852, 1090, 1342, 1607, 1884, 2172, 2470, 2778, 3095, 3420, 3754, 4096},
-    {0, 37, 119, 238, 388, 567, 773, 1005, 1261, 1540, 1842, 2166, 2512, 2878, 3264, 3670, 4096},
-    {0, 12, 52, 122, 223, 356, 522, 722, 955, 1224, 1527, 1865, 2239, 2648, 3094, 3577, 4096},
-};
-static uint8_t colours_for = 0xFF;       /* the setting PC_COLOR was made for */
-static void colours_make(void)           /* the twelve, once when the setting changes */
-{
-    uint32_t m = col_mode(), i, c;
-    if (m == colours_for)
-        return;
-    colours_for = (uint8_t)m;
-    for (i = 0; i < 12u; i++) {
-        uint32_t v[3], top = 0;
-        for (c = 0; c < 3u; c++) {
-            v[c] = PC_RGB[i][c];
-            top = v[c] > top ? v[c] : top;
-        }
-        for (c = 0; m && top && c < 3u; c++) {
-            uint32_t x = v[c] * 4096u / top, k = x >> 8, f = x & 255u;
-            uint32_t y = k >= 16u ? 4096u : (CV_CURVE[m - 1u][k] * (256u - f) + CV_CURVE[m - 1u][k + 1u] * f) / 256u;
-            v[c] = (top * y + 2048u) / 4096u;
-        }
-        PC_COLOR[i] = RGB(v[0], v[1], v[2]);
-    }
-}
 
 /* What is written on a fill of some colour: black or white, whichever stands out more, by the fill's luminance as
  * the screen shows it (RGB565; the channels squared stand for the screen's gamma, and 108 of 255 is where black
@@ -6961,11 +6918,12 @@ static void input(void)
             map_seq++;
         } else if (k == EN_K3) {             /* K3: held notes move with the harmony, or stay */
             step_setting(&set.interrupt, e, 2, "INTERRUPT", ONOFF);
-        } else if (k == EN_K4 && ui.page == PG_HOME) {   /* K4 on the harmony view: how deep the note colours are */
-            set.colour = (uint8_t)(clamp((int32_t)col_mode() + (e > 0 ? 1 : -1), 0, CV_N - 1) + 1);
-            colours_make();
-            changed();
-            app_say("COLOUR", CV_NAME[col_mode()]);
+        } else if (k == EN_K4 && ui.page == PG_HOME) {   /* K4 on the harmony view: the filter's cutoff, as FX's K1 */
+            const par_t *c = &PAR_FLT[0][0];
+            char t[16];
+            par_set(c, par_get(c) + clamp(e, -4, 4) * c->step);
+            par_text(c, t);
+            app_say("CUTOFF", t);
         } else if (k == EN_K4) {             /* (K4 elsewhere: nothing) */
         } else if (k == EN_PRESET || (k == EN_SELECT && ui.page == PG_SOUNDS)) {   /* PRESET: the sound (and SELECT
                                                                                     * in the list of them) */
@@ -9056,8 +9014,6 @@ int app_expect(const char *what, int *got)
         *got = ui.arp_latch;
     else if (!strcmp(what, "transpose"))
         *got = set.transpose;
-    else if (!strcmp(what, "colour"))    /* the note colours' depth: CV_* */
-        *got = (int)col_mode();
     else if (!strncmp(what, "pccolour", 8))   /* pccolour0..11: a note colour as drawn (RGB565) */
         *got = (int)PC_COLOR[(uint32_t)atoi(what + 8) % 12u];
     else if (!strcmp(what, "arpgate"))

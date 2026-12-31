@@ -261,18 +261,13 @@ numbers multiplied.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td><b>Interrupt.</b> With INT lit, a note you are holding moves when the harmony changes
 under it. With it dim, a held note stays where it is until you let go. (In RHYTHMICON K3 is BAR or UNITS; every
 pulse takes the harmony of its moment.)</td></tr>
-<tr><th><b class="k k4">K4</b></th><td><b>Colour.</b> How deep the note colours are drawn: NORMAL, VIVID, MORE VIVID,
-or MOST VIVID. The colours change as you turn it.</td></tr>
+<tr><th><b class="k k4">K4</b></th><td><b>Cutoff.</b> How bright your part is: the cutoff of filter, the same one as on
+FX (chapter 7). All the way up it reads OPEN, which means no filter. (After v0.7.0.)</td></tr>
 </table>
-<p>The note colours are the Dashboard's twelve, with G, D, and A moved a little so that they look the same here. The FM-1's screen shows them lighter than a phone or a
-laptop does, so the FM-1 can deepen them: each step keeps a colour's hue and its brightest part and takes the rest
-down, which makes it more saturated. It starts at MORE VIVID, and NORMAL deepens nothing. Whites and
-greys stay as they are.</p>
+<p>The note colours are the Dashboard's twelve, deepened so that they look the same on this screen.</p>
 </div>
 <div class="stack">
 <figure><img src="../img/harmony.png" alt="Harmony view while following an ensemble"><figcaption>Following an ensemble in A<span class="acc">♭</span> diatonic. D<span class="acc">♭</span> is held, and sounds itself.</figcaption></figure>
-<figure><img src="../img/harmony_normal.png" alt="The same view with the note colours at NORMAL"><figcaption>The same
-with K4 at NORMAL: the first picture is MORE VIVID.</figcaption></figure>
 <figure><img src="../img/harmony_solo.png" alt="Harmony view with no host"><figcaption>SOLO: no host yet, so C
 diatonic.</figcaption></figure>
 <figure><img src="../img/harmony_name.png" alt="The chord G13♭9 over an octatonic scale"><figcaption>G13<span class="acc">♭</span>9 over an
@@ -1043,7 +1038,7 @@ held.</figcaption></figure>
 <tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, DEGREES, THIRDS, VOICING, BLOCK, RHYTHMICON</td></tr>
 <tr><th>OCT held, K2</th><td>In STACK: white keys only, or every key</td></tr>
 <tr><th>K3</th><td>Interrupt: held notes follow the harmony. In RHYTHMICON: pulses a BAR, or every so many UNITS</td></tr>
-<tr><th>K4</th><td>Colour: NORMAL to MOST VIVID</td></tr>
+<tr><th>K4</th><td>Cutoff of filter</td></tr>
 </table>
 <h4>ARP held</h4>
 <table class="ref">
@@ -1187,7 +1182,6 @@ or a phone's Bluetooth settings.</td></tr>
 Stop one of them, or set LISTEN TO in settings to the input you want.</td></tr>
 <tr><th>The harmony never changes, and the corner says LOST</th><td>LISTEN TO may be set to an input nothing is
 arriving at, or to NONE. Set it back to ANY.</td></tr>
-<tr><th>The colours look pale, or too strong</th><td>Turn K4 on harmony view.</td></tr>
 <tr><th>The installer does not find the FM-1</th><td>Stop the bridge first: it holds the USB connection. Then check
 the cable and that the FM-1 is switched on.</td></tr>
 <tr><th>A key makes no sound</th><td>In FILTER, keys outside the harmony are silent, and in STACK with white keys only the black keys

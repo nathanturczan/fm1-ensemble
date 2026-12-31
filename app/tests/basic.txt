@@ -266,7 +266,7 @@ listen
 wait 100
 said ENSEMBLE. SCALE [0,1] OCTATONIC. CHORD G Bb D F. SCALE CORRECTIVE
 shot named.png
-# the chord's name large, its notes small under it, always; K4 does nothing here
+# the chord's name large, its notes small under it, always; K4 leaves it (it is the cutoff)
 expect chordname 1
 shot chordname.png
 turn K4 1
