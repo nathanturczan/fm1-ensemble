@@ -53,6 +53,9 @@ python3 tools/licences.py --check
 rm -rf app/build/host/chant && mkdir -p app/build/host/chant
 app/build/host/ensemble_host app/tests/chant.txt app/build/host/chant
 python3 tools/test_chants.py app/build/host/ensemble_host app/build/host/chant
+# HEADPHONES: Bluetooth audio found, connected, ended, and connected again at power-on (fm1-base's stand-in)
+rm -rf app/build/host/headphones && mkdir -p app/build/host/headphones
+app/build/host/ensemble_host app/tests/headphones.txt app/build/host/headphones
 # QUANTIZE: the drummers' beats and the chants in their own time, or on the grid (issue #62)
 rm -rf app/build/host/quantize && mkdir -p app/build/host/quantize
 app/build/host/ensemble_host app/tests/quantize.txt app/build/host/quantize

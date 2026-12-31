@@ -31,6 +31,8 @@ spin SELECT 4
 wait 40
 spin SELECT -1
 wait 40
+spin SELECT -1
+wait 40
 said ADVANCED RESET EVERYTHING
 turn K1 1
 wait 40

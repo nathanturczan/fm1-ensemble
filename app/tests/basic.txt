@@ -2542,6 +2542,8 @@ spin SELECT 4
 wait 40
 spin SELECT -1
 wait 40
+spin SELECT -1
+wait 40
 expect setadv 1
 expect setrow 6
 expect resetarm 0
@@ -2604,6 +2606,8 @@ spin SELECT 4
 wait 40
 spin SELECT -1
 wait 40
+spin SELECT -1
+wait 40
 expect setadv 1
 expect setrow 6
 # SEL without YES: nothing
@@ -2642,6 +2646,8 @@ wait 40
 spin SELECT 4
 wait 40
 spin SELECT 4
+wait 40
+spin SELECT -1
 wait 40
 spin SELECT -1
 wait 40

@@ -4298,10 +4298,16 @@ static void settings_apply(void)         /* main loop: the settings as they are,
     fx_set(&set.fx);
 }
 
+#if FM1B_BT_AUDIO
+static void phn_reset(void);
+#endif
 void app_init(void)
 {
     uint32_t i;
     int n;
+#if FM1B_BT_AUDIO
+    phn_reset();
+#endif
 #if FM1B_WIFI_OWN
     wifi_rec_loaded = 0;
     (void)plat_net_udp_open(WU_PORT, wu_rx, 0);
@@ -5479,13 +5485,13 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"FILTER AND FX", "FX", PG_FILTER},  /* the filter's rows, then the effects' (SELECT) */
 };
 /* The settings (GLO): nine rows a player sets, and under the tenth, ADVANCED (SEL opens it, HOME goes back), the
- * eight that are set once or seldom. What has a place of its own is not here: the arp's pattern, octaves, and rate
+ * nine that are set once or seldom. What has a place of its own is not here: the arp's pattern, octaves, and rate
  * are ARP held with K1, K2, and K3, the accompaniment's level is the harmony view's K3 and PLAY held with K1, and the walking bass's rhythm is on the accompaniment's page. */
 enum { ST_BLE, ST_INT, ST_DRUMS, ST_VOICES, ST_FOLLOW, ST_LISTEN, ST_DIM, ST_QUANT, ST_FILLS, ST_ADVANCED,
-       ST_CHANNEL, ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_CHANGE, ST_FACTORY, ST_RESET, ST_CREDITS, ST_N };
+       ST_CHANNEL, ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_CHANGE, ST_FACTORY, ST_RESET, ST_CREDITS, ST_PHONES, ST_N };
 static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "INTERRUPT", "DRUM LEVEL", "VOICES", "FOLLOW HOST", "LISTEN TO",
                                          "DIM SCREEN", "QUANTIZE", "FILLS", "ADVANCED", "MIDI CHANNEL", "BEND UP", "BEND DOWN", "PRESSURE",
-                                         "CHANGE ON", "FACTORY SOUNDS", "RESET EVERYTHING", "CREDITS"};
+                                         "CHANGE ON", "FACTORY SOUNDS", "RESET EVERYTHING", "CREDITS", "HEADPHONES"};
 #define ST_MAIN_N (ST_ADVANCED + 1u)     /* the first list is rows 0 .. ST_ADVANCED, the second the rest */
 #define ST_FIRST(row) ((row) > ST_ADVANCED ? ST_MAIN_N : 0u)
 #define ST_COUNT(row) ((row) > ST_ADVANCED ? ST_N - ST_MAIN_N : ST_MAIN_N)
@@ -5624,10 +5630,167 @@ static void drum_edit(uint32_t what, int32_t e)   /* the drums' page: K1 to K4 a
     app_say(t, v);
 }
 
+/* HEADPHONES (ADVANCED's last row): Bluetooth audio to headphones or a speaker (fm1-base's bt_audio, A2DP). K1 turns
+ * through OFF, SEARCH, the devices remembered (the last one first), then those the search found; SEL does what is
+ * shown. While it plays to them the FM-1's own speaker and jack are muted. The last one is connected again at
+ * power-on. Expect 150-300 ms from a key to the ear. */
+#if FM1B_BT_AUDIO
+static uint8_t phn_searched;             /* the last SEL was SEARCH: a list found is shown as found, whatever the state */
+static uint8_t phn_ch, phn_up, phn_boot, phn_seen_n;   /* the row's choice; the audio side brought up; the power-on try's step;
+                                                       * the devices last drawn */
+static int phn_seen = -1;                /* the state last drawn */
+static uint32_t phn_t0;                  /* app_init's time: the power-on try counts from it */
+static void phn_reset(void)              /* app_init: from the start (a restart in the simulator keeps statics) */
+{
+    phn_ch = phn_up = phn_boot = phn_seen_n = 0;
+    phn_seen = -1;
+    phn_t0 = plat_ms();
+}
+static uint32_t phn_known_n(void)
+{
+    char n[17];
+    uint32_t i = 0;
+    while (i < 4u && plat_bta_known((int)i, n))
+        i++;
+    return i;
+}
+static uint32_t phn_found_n(void)
+{
+    char n[17];
+    uint32_t i = 0;
+    while (i < 16u && plat_bta_found((int)i, n))
+        i++;
+    return i;
+}
+static void phn_bring_up(void)
+{
+    if (!phn_up) {
+        plat_bta_on(1);
+        phn_up = 1;
+    }
+}
+static int phn_playing(void) { return plat_bta_state() == PLAT_BTA_STREAMING; }
+static void phn_choice(uint32_t c, char *t)   /* 16 bytes: choice c as shown */
+{
+    char n[17];
+    uint32_t nk = phn_known_n(), i;
+    int got;
+    t[0] = 0;
+    if (c == 0u) {
+        text_cat(t, phn_playing() || plat_bta_state() == PLAT_BTA_PAGING || plat_bta_state() == PLAT_BTA_LINKED
+                    || plat_bta_state() == PLAT_BTA_SETUP ? "DISCONNECT" : "OFF");
+        return;
+    }
+    if (c == 1u) {
+        text_cat(t, "SEARCH");
+        return;
+    }
+    got = c - 2u < nk ? plat_bta_known((int)(c - 2u), n) : plat_bta_found((int)(c - 2u - nk), n);
+    if (!got || !n[0]) {
+        text_cat(t, "NO NAME");
+        return;
+    }
+    for (i = 0; i < 15u && n[i]; i++)    /* (a name is up to 16: the value has room for 15) */
+        t[i] = n[i] >= 'a' && n[i] <= 'z' ? (char)(n[i] - 32) : n[i];   /* (the fonts' capitals) */
+    t[i] = 0;
+}
+static const char *phn_state_text(void)
+{
+    const int st = plat_bta_state();
+    if (phn_searched && st != PLAT_BTA_SCANNING && (st == PLAT_BTA_FAILED || st == PLAT_BTA_NONE || st == PLAT_BTA_READY)
+        && phn_found_n())               /* (the search may end FAILED with devices heard: they are listed) */
+        return "FOUND: K1 TO CHOOSE";
+    switch (st) {
+    case PLAT_BTA_SCANNING: return "SEARCHING";
+    case PLAT_BTA_FOUND: return "FOUND: K1 TO CHOOSE";
+    case PLAT_BTA_NONE: return "NONE FOUND";
+    case PLAT_BTA_PAGING: case PLAT_BTA_LINKED: case PLAT_BTA_SETUP: return "CONNECTING";
+    case PLAT_BTA_STREAMING: return "PLAYING TO HEADPHONES";
+    case PLAT_BTA_REFUSED: return plat_bta_timed_out() ? "NO ANSWER" : "REFUSED";
+    case PLAT_BTA_FAILED: return "FAILED";
+    default: return "NOT CONNECTED";
+    }
+}
+static void phn_edit(int32_t e)           /* K1 on HEADPHONES: the next choice */
+{
+    char t[16];
+    const uint32_t last = 1u + phn_known_n() + phn_found_n();
+    phn_ch = (uint8_t)clamp((int32_t)phn_ch + (e > 0 ? 1 : -1), 0, (int32_t)last);
+    ui.redraw = 1;
+    phn_choice(phn_ch, t);
+    app_say("HEADPHONES", t);
+}
+static void phn_do(void)                  /* SEL on HEADPHONES: what is shown */
+{
+    char t[16];
+    const uint32_t nk = phn_known_n();
+    phn_bring_up();
+    phn_choice(phn_ch, t);
+    phn_searched = 0;
+    if (phn_ch == 0u) {
+        plat_bta_scan(0);
+        plat_bta_hangup();
+        app_say("HEADPHONES", "OFF");
+    } else if (phn_ch == 1u) {
+        plat_bta_scan(1);
+        phn_searched = 1;
+        app_say("SEARCHING", "PUT THEM IN PAIRING MODE");
+    } else if (phn_ch - 2u < nk) {
+        (void)plat_bta_reconnect((int)(phn_ch - 2u));
+        app_say("CONNECTING", t);
+    } else {
+        plat_bta_pick((int)(phn_ch - 2u - nk));
+        phn_ch = 2u;                     /* (picked, it becomes the first remembered) */
+        app_say("CONNECTING", t);
+    }
+    ui.redraw = 1;
+}
+static void phn_poll(uint32_t now)        /* app_frame: the last device again at power-on; what changed, shown */
+{
+    int s, w;
+    uint32_t n;
+    if (phn_boot == 0u && now - phn_t0 > 2000u) { /* (the radio up first, its record loaded: then the last one) */
+        phn_boot = 1;
+        if (!set.ble_off)
+            phn_bring_up();
+    } else if (phn_boot == 1u && now - phn_t0 > 4000u) {
+        phn_boot = 2;
+        if (phn_up && phn_known_n())
+            (void)plat_bta_reconnect(0);
+    }
+    if (!phn_up)
+        return;
+    s = plat_bta_state();
+    n = phn_found_n();
+    if (s != phn_seen) {
+        if (s == PLAT_BTA_STREAMING) {
+            char t[16];
+            phn_choice(2u, t);           /* (the one playing is the last one remembered) */
+            app_say("HEADPHONES", t);
+        } else if (phn_seen == PLAT_BTA_SCANNING && s != PLAT_BTA_SCANNING && ui.page == PG_SETUP && ui.setrow == ST_PHONES)
+            app_say("HEADPHONES", phn_state_text());
+        phn_seen = s;
+        ui.redraw = 1;
+    }
+    if (n != phn_seen_n) {
+        phn_seen_n = (uint8_t)n;
+        ui.redraw = 1;
+    }
+    if ((w = plat_bta_lost()) != PLAT_BTA_LOST_NONE)
+        app_say("HEADPHONES", w == PLAT_BTA_LOST_PAIRING ? "PAIRING FAILED" : "LOST");
+}
+#endif
+
 static void setup_text(uint32_t row, char *t)   /* 16 bytes: a setting's value as shown (the longest: UP DOWN ENDS) */
 {
     t[0] = 0;
-    if (row == ST_BLE)
+    if (row == ST_PHONES) {
+#if FM1B_BT_AUDIO
+        phn_choice(phn_ch, t);
+#else
+        text_cat(t, "NONE");
+#endif
+    } else if (row == ST_BLE)
         text_cat(t, !FM1B_BLE ? "NONE" : set.ble_off ? "OFF" : "ON");
     else if (row == ST_INT)
         text_cat(t, set.interrupt ? "ON" : "OFF");
@@ -5763,6 +5926,14 @@ static int batt_now(void)
 static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
 {
     char t[16];
+    if (row == ST_PHONES) {              /* (a choice, then SEL: not a setting that is kept) */
+#if FM1B_BT_AUDIO
+        phn_edit(e);
+#else
+        app_say("HEADPHONES", "NOT IN THIS BUILD");
+#endif
+        return;
+    }
     if (row == ST_FACTORY) {             /* armed only, as RESET EVERYTHING is */
         ui.fact_arm = (uint8_t)clamp((int32_t)ui.fact_arm + (e > 0 ? 1 : -1), 0, 2);
         ui.redraw = 1;
@@ -6265,6 +6436,10 @@ static void input(void)
         } else if (k == B_SEL && ui.page == PG_SETUP && ui.setrow == ST_CREDITS) {   /* who made what; HOME: back */
             page_open(PG_CREDITS);
             app_say("CREDITS", "");
+        } else if (k == B_SEL && ui.page == PG_SETUP && ui.setrow == ST_PHONES) {   /* HEADPHONES: the choice shown */
+#if FM1B_BT_AUDIO
+            phn_do();
+#endif
         } else if (k == B_SEL && ui.page == PG_SETUP && ui.setrow == ST_FACTORY) {
             if (ui.fact_arm)
                 factory_sounds();
@@ -7765,7 +7940,13 @@ static void draw(void)
             setup_text(r, v);
             cv_text(150, y, &FONT_XS, r == ST_ADVANCED || r == ST_CREDITS ? ">" : v, r == ui.setrow ? C_BLACK : C_WHITE);
         }
-        if (count < 10u) {
+        if (count < 10u && ui.setrow == ST_PHONES) {   /* HEADPHONES: how it stands, in the firmware's place */
+#if FM1B_BT_AUDIO
+            cv_text(10, 103, &FONT_XS, phn_up ? phn_state_text() : "OFF", C_WHITE);
+#else
+            cv_text(10, 103, &FONT_XS, "NOT IN THIS BUILD", C_DIM);
+#endif
+        } else if (count < 10u) {
             cv_text(10, 103, &FONT_XS, "FIRMWARE", C_DIM);
             cv_text(150, 103, &FONT_XS, APP_VERSION, C_DIM);
         }
@@ -7773,6 +7954,7 @@ static void draw(void)
                                                                            : "K1 to choose, then SEL   HOME back")
                 : ui.setrow == ST_ADVANCED ? "SEL opens ADVANCED   HOME back"
                 : ui.setrow == ST_CREDITS ? "SEL: who made what   HOME back"
+                : ui.setrow == ST_PHONES ? "K1 choose   SEL do it   HOME back"
                 : ui.setrow != ST_RESET ? "SELECT turn   K1 change   HOME back"
                 : ui.reset_arm ? "SEL resets everything   K1 back to NO" : "K1 to YES, then SEL   HOME back", C_GRAY);
     } else if (ui.page == PG_ENV || ui.page == PG_LFO || ui.page == PG_FILTER) {
@@ -8115,6 +8297,9 @@ void app_frame(void)
     static int32_t last_arp;
     uint32_t now = plat_ms(), ble = (uint32_t)plat_ble_connected();
     input();
+#if FM1B_BT_AUDIO
+    phn_poll(now);
+#endif
     if (ui.title) {                          /* the title: its pieces in turn, then the harmony view */
         uint32_t dt = now - ui.title_at, st = dt / TITLE_STEP_MS > LOGO_N ? LOGO_N : dt / TITLE_STEP_MS;
         if (dt >= TITLE_MS) {
