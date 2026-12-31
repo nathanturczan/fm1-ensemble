@@ -56,7 +56,7 @@ FIX_SHOWN = FIX + ["STACK WHITE", "RHYTHMICON UNITS"]
 SRC = ["SCALE", "CHORD"]                 # (and HARMONICS, K1's third place in RHYTHMICON)
 ARP_PATTERNS = ["UP", "DOWN", "UP DOWN", "UP DOWN ENDS", "RANDOM", "AS PLAYED", "EACH TWICE", "0 2 1 3", "0 1 0 2",
                 "0 3 1 2", "YOUR OWN"]
-MAIN_ROWS = ["BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "FOLLOW HOST", "LISTEN TO", "DIM SCREEN", "QUANTIZE",
+MAIN_ROWS = ["BLUETOOTH", "INTERRUPT", "DRUM LEVEL", "VOICES", "FOLLOW HOST", "LISTEN TO", "DIM SCREEN", "QUANTIZE",
              "FILLS", "ADVANCED"]
 ADV_ROWS = ["MIDI CHANNEL", "BEND UP", "BEND DOWN", "PRESSURE", "CHANGE ON", "FACTORY SOUNDS", "RESET EVERYTHING", "CREDITS"]
 ARPS = ["KEYS", "SCALE", "VOICING", "CLOSED", "THIRDS"]
@@ -145,7 +145,7 @@ class FakeDev:
     """A model of the firmware's panel, enough for the steps here: the settings' rows, the harmony view's K1 and
     K2, PLAY, the bar, the arp and its notes, the effects, SEQ's pages, the menu. For --dry-run and the tests.
     `drop`: every nth turn is lost, as a detent sometimes is."""
-    VALS = {"BLUETOOTH": ["ON", "OFF"], "BACKING LEVEL": [str(v) for v in range(0, 130, 5)],
+    VALS = {"BLUETOOTH": ["ON", "OFF"], "INTERRUPT": ["OFF", "ON"],
             "DRUM LEVEL": [str(v) for v in range(0, 130, 5)], "VOICES": ["MONO", "POLY"], "FOLLOW HOST": ["OFF", "PLAY"],
             "LISTEN TO": ["ANY", "USB", "BLUETOOTH", "TRS", "NONE"], "DIM SCREEN": ["NEVER", "1 MIN", "5 MIN", "15 MIN"],
             "QUANTIZE": ["OFF", "ON"], "FILLS": ["BY STYLE", "ALL STYLES", "WRITTEN"],
@@ -279,7 +279,7 @@ class FakeDev:
             if enc == "ALGO":
                 self.arp_notes = step(self.arp_notes, len(ARPS))
                 self.say("ARP NOTES", ARPS[self.arp_notes])
-            elif enc == "K3":
+            elif enc == "K1":
                 self.pattern = step(self.pattern, len(ARP_PATTERNS))
                 self.say("ARP PATTERN", ARP_PATTERNS[self.pattern])
         elif "PLAY" in self.held:
@@ -1000,14 +1000,14 @@ class Check:
         self.step("the pattern pages", patterns)
 
         def arp_own():
-            """ARP held, K3 up to YOUR OWN, each pattern said as it is reached: the first said is the one after the
+            """ARP held, K1 up to YOUR OWN, each pattern said as it is reached: the first said is the one after the
             pattern it had, which is put back after (the settings have no row for it to be read from)."""
             seen = []
             self.cmd("listen", "press", "ARP")
             self.pause(150)
             try:
                 for _ in range(len(ARP_PATTERNS) + 4):
-                    got = [x[12:] for x in self.said("turn", "K3", 1) if x.startswith("ARP PATTERN ")]
+                    got = [x[12:] for x in self.said("turn", "K1", 1) if x.startswith("ARP PATTERN ")]
                     seen += got[-1:]
                     if seen and seen[-1] == "YOUR OWN":
                         break
@@ -1016,14 +1016,14 @@ class Check:
                 self.pause(200)
             got = seen[-1] if seen else ""
             self.arp(k.get("arp"))       # (ARP held with a turn lost would have switched it)
-            self.pages.append(("ARP held, K3: YOUR OWN", "ok" if got == "YOUR OWN" else "MISSING YOUR OWN", "",
+            self.pages.append(("ARP held, K1: YOUR OWN", "ok" if got == "YOUR OWN" else "MISSING YOUR OWN", "",
                                "ARP PATTERN " + got, self.shot("arp_your_own")))
             if got != "YOUR OWN":
-                self.flag("ARP held, K3 did not reach YOUR OWN (it said %r)" % got)
+                self.flag("ARP held, K1 did not reach YOUR OWN (it said %r)" % got)
             first = seen[0] if seen else ""
             if first in ARP_PATTERNS[1:-1]:
                 was = ARP_PATTERNS[ARP_PATTERNS.index(first) - 1]
-                self.held_turn("ARP", "K3", -1, "ARP PATTERN", was, steps=len(ARP_PATTERNS) + 4)
+                self.held_turn("ARP", "K1", -1, "ARP PATTERN", was, steps=len(ARP_PATTERNS) + 4)
                 self.arp(k.get("arp"))
                 self.notes.append("The arp's pattern was %s: put back." % was)
             elif first == "YOUR OWN":    # (it was the last or the one before: the first turn says YOUR OWN of both)

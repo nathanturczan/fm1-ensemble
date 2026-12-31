@@ -255,14 +255,14 @@ eleventh, and thirteenth are well off their keys), which bends those keys for ac
 chosen, in place of a host's bent keys. Over MIDI the notes go out as the keys nearest them.
 <b class="k k3">K3</b> chooses how the pulses are counted: <b>BAR</b>, as above, or <b>UNITS</b>, as Joseph
 Schillinger's generators count: a key sounds every so many units, middle C on every unit, the key above on every
-second, the next on every third. The unit is the note value of arp RATE (ARP held, K1), and the count runs
+second, the next on every third. The unit is the note value of arp RATE (ARP held, K3), and the count runs
 from the moment PLAY starts, so the keys go round against the bar and meet again after as many units as their
 numbers multiplied.</td></tr>
-<tr><th><b class="k k3">K3</b></th><td><b>Interrupt.</b> With INT lit, a note you are holding moves when the harmony changes
-under it. With it dim, a held note stays where it is until you let go. (In RHYTHMICON K3 is BAR or UNITS; every
-pulse takes the harmony of its moment.)</td></tr>
+<tr><th><b class="k k3">K3</b></th><td><b>Band.</b> How loud accompaniment is beside your playing, 0 to 125. (In RHYTHMICON K3 is
+BAR or UNITS; PLAY held with K1 is the same level.)</td></tr>
 <tr><th><b class="k k4">K4</b></th><td><b>Cutoff.</b> How bright your part is: the cutoff of filter, the same one as on
 FX (chapter 7). All the way up it reads OPEN, which means no filter. (After v0.7.0.)</td></tr>
+<tr><th><b class="k">SELECT</b></th><td><b>Style</b> of accompaniment, as on its own page.</td></tr>
 </table>
 <p>The note colours are the Dashboard's twelve, deepened so that they look the same on this screen.</p>
 </div>
@@ -517,8 +517,8 @@ screen.</figcaption></figure>
 <h2><span class="n">8</span>Arpeggiator</h2>
 <p><b class="k">ARP</b> plays the keys you hold one at a time, at the ensemble's tempo. Press it again for LATCH:
 the notes go on after you let the keys go, they move with the harmony, and a key pressed when none is held starts a
-new set. Press it a third time to turn it off. With <b class="k">ARP</b> held, <b class="k k1">K1</b> is the rate,
-from 1/4 to 1/32, <b class="k k2">K2</b> the range, one to three octaves, and <b class="k k3">K3</b> the pattern.
+new set. Press it a third time to turn it off. With <b class="k">ARP</b> held, <b class="k k1">K1</b> is the pattern,
+<b class="k k2">K2</b> the range, one to three octaves, and <b class="k k3">K3</b> the rate, from 1/4 to 1/32.
 <b class="k k4">K4</b> is the gate, how much of its step a note lasts,
 from 20 to 100 percent: 50 to begin with, and at 100 each note lasts until the next. <b class="k">SELECT</b> is the
 swing, from 50 to 75 percent: it is where the second of every two steps falls between the first and the next
@@ -745,9 +745,9 @@ scale's root; or CHORD ROOT, which puts the final on the root of the chord, so t
 steps of the scale. TRANSPOSE keeps the intervals from one diatonic scale to another, and it can leap.
 Octatonic, hexatonic, and whole tone have no root, so with TRANSPOSE the final stays there; CHORD ROOT works in every scale. With no chord the final stays.</td></tr>
 <tr><th><b class="k k1">K1</b></th><td><b>Final</b>: which note of the scale the melody comes to rest on.</td></tr>
-<tr><th><b class="k k2">K2</b></th><td><b>A note's length</b>: 1/4, 1/8, 1/16, or 1/32, before the chant's own rhythm lengthens
+<tr><th><b class="k k2">K2</b></th><td><b>Octave</b>, -2 to +2.</td></tr>
+<tr><th><b class="k k3">K3</b></th><td><b>A note's length</b>: 1/4, 1/8, 1/16, or 1/32, before the chant's own rhythm lengthens
 or shortens it.</td></tr>
-<tr><th><b class="k k3">K3</b></th><td><b>Octave</b>, -2 to +2.</td></tr>
 <tr><th><b class="k k4">K4</b></th><td><b>The gate</b>, 20 to 100%.</td></tr>
 <tr><th>ALGO</th><td><b>What PLAY runs</b>: OFF, WITH BACKING, or ALONE. A chant and a sequencer pattern take turns: turning one on
 turns the other off.</td></tr>
@@ -834,7 +834,7 @@ chooses a drum and plays it; the keys do not sound notes on this page.</p>
 <tr><th><b class="k k3">K3</b></th><td>Tone</td></tr>
 <tr><th><b class="k k4">K4</b></th><td>Snap</td></tr>
 <tr><th>ALGO</th><td>The drum's level</td></tr>
-<tr><th>PRESET</th><td>The drum as it was made</td></tr>
+<tr><th>PRESET, SEL</th><td>The drum as it was made: PRESET asks, SEL does it</td></tr>
 </table>
 <p>What you change is kept with settings. The level of the whole kit is DRUM LEVEL on settings page. Over
 MIDI, channel 10 plays drums by General MIDI's note numbers.</p>
@@ -894,7 +894,8 @@ every beat with the first accented, and a snare on two and four.</figcaption></f
 chooses the row and <b class="k k1">K1</b> changes its value.</p>
 <table class="def">
 <tr><th>BLUETOOTH</th><td>On or off.</td></tr>
-<tr><th>BACKING LEVEL</th><td>Accompaniment beside your playing (PLAY held, K1).</td></tr>
+<tr><th>INTERRUPT</th><td>ON: a note you are holding moves when the harmony changes under it. OFF: it stays where it is until
+you let go.</td></tr>
 <tr><th>DRUM LEVEL</th><td>Drums beside bass and chords.</td></tr>
 <tr><th>VOICES</th><td>POLY or MONO (the black keys in EDIT).</td></tr>
 <tr><th>FOLLOW HOST</th><td>How far a host's beat is followed: OFF, BEAT, BAR, or PLAY. See below.</td></tr>
@@ -921,7 +922,7 @@ to 15.</td></tr>
 <tr><th>CREDITS</th><td>SEL: who made what. Chapter 17 has it in full.</td></tr>
 </table>
 <p>The firmware's version is under both lists. GLO always opens the first list, and GLO again leaves from either.
-Arpeggiator's rate, octaves, and pattern are set with ARP held (chapter 8), and walking bass's rhythm on
+Arpeggiator's pattern, octaves, and rate are set with ARP held (chapter 8), and walking bass's rhythm on
 accompaniment page (chapter 9).</p>
 <p><b>CHANGE ON</b> starts at STEP: a new harmony is taken on accompaniment's next step. BEAT and BAR wait for
 the next beat or bar line. 32ND takes it half a step after the step it arrived in, and NOW in the moment it arrives.
@@ -1037,14 +1038,15 @@ held.</figcaption></figure>
 <tr><th>K1</th><td>SCALE or CHORD; in RHYTHMICON also HARMONICS</td></tr>
 <tr><th>K2</th><td>CORRECTIVE, FILTER, STACK, DEGREES, THIRDS, VOICING, BLOCK, RHYTHMICON</td></tr>
 <tr><th>OCT held, K2</th><td>In STACK: white keys only, or every key</td></tr>
-<tr><th>K3</th><td>Interrupt: held notes follow the harmony. In RHYTHMICON: pulses a BAR, or every so many UNITS</td></tr>
+<tr><th>K3</th><td>Band: accompaniment's level. In RHYTHMICON: pulses a BAR, or every so many UNITS</td></tr>
 <tr><th>K4</th><td>Cutoff of filter</td></tr>
+<tr><th>SELECT</th><td>Style of accompaniment</td></tr>
 </table>
 <h4>ARP held</h4>
 <table class="ref">
-<tr><th>K1</th><td>Rate, 1/4 to 1/32</td></tr>
+<tr><th>K1</th><td>Pattern: UP to AS PLAYED, EACH TWICE, three index patterns, YOUR OWN</td></tr>
 <tr><th>K2</th><td>Range, 1 to 3 octaves</td></tr>
-<tr><th>K3</th><td>Pattern: UP to AS PLAYED, EACH TWICE, three index patterns, YOUR OWN</td></tr>
+<tr><th>K3</th><td>Rate, 1/4 to 1/32</td></tr>
 <tr><th>REC</th><td>Enter YOUR OWN from empty: white keys 01 to 08 the places, SEL a rest, REC ends</td></tr>
 <tr><th>ALGORITHM</th><td>Its notes: KEYS, or the harmony's own: SCALE, VOICING, CLOSED, THIRDS</td></tr>
 <tr><th>K4</th><td>Gate, 20 to 100 %</td></tr>
@@ -1090,8 +1092,8 @@ held.</figcaption></figure>
 <tr><th>SELECT</th><td>Chant, 1 to 32</td></tr>
 <tr><th>K1</th><td>Final: a note of the scale</td></tr>
 <tr><th>SEL</th><td>FINAL STAYS, TRANSPOSE, CHORD ROOT</td></tr>
-<tr><th>K2</th><td>A note: 1/4 to 1/32</td></tr>
-<tr><th>K3</th><td>Octave, -2 to +2</td></tr>
+<tr><th>K2</th><td>Octave, -2 to +2</td></tr>
+<tr><th>K3</th><td>A note: 1/4 to 1/32</td></tr>
 <tr><th>K4</th><td>Gate, 20 to 100%</td></tr>
 <tr><th>ALGO</th><td>PLAY runs: OFF, WITH BACKING, ALONE</td></tr>
 </table>
@@ -1115,7 +1117,8 @@ algorithm, K2 feedback level, K3 oscillator sync</td></tr>
 <table class="ref">
 <tr><th>SELECT, white keys</th><td>Choose and play a drum</td></tr>
 <tr><th>K1 to K4</th><td>Tune, decay, tone, snap</td></tr>
-<tr><th>ALGO, PRESET</th><td>Level; as made</td></tr>
+<tr><th>ALGO</th><td>Level</td></tr>
+<tr><th>PRESET, then SEL</th><td>The drum as made</td></tr>
 </table>
 <h4>Settings (GLO)</h4>
 <table class="ref">

@@ -6,8 +6,8 @@ listen
 wait 40
 press ARP
 wait 30
-turn K1 -1
-turn K1 -1
+turn K3 -1
+turn K3 -1
 wait 30
 tap REC
 wait 40

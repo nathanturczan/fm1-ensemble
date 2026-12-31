@@ -71,9 +71,15 @@ expect note 52
 key 0 up
 wait 50
 expect note -1
-# Interrupt off (K3): a held note stays where it was, and its note off still finds it
-turn K3 1
+# Interrupt off (a row of the settings): a held note stays where it was, and its note off still finds it
+tap GLO
+wait 40
+turn SELECT 1
 wait 30
+turn K1 -1
+wait 30
+tap GLO
+wait 40
 expect interrupt 0
 key 0 down
 wait 50
@@ -92,8 +98,14 @@ expect note 52
 key 0 up
 wait 50
 expect note -1
-turn K3 1
+tap GLO
+wait 40
+turn K1 1
 wait 30
+turn SELECT -1
+wait 30
+tap GLO
+wait 40
 expect interrupt 1
 midi BF 66 5A
 midi BF 67 15
@@ -490,10 +502,10 @@ wait 60
 key 7 up
 wait 200
 expect arplen 1
-# ARP held: K1 its rate, K2 its octaves, and letting go changes nothing else
+# ARP held: K3 its rate, K2 its octaves, and letting go changes nothing else
 press ARP
 wait 30
-turn K1 1
+turn K3 1
 turn K2 1
 wait 30
 release ARP
@@ -1091,7 +1103,7 @@ expect bassoct 1
 # the arp keeps the accompaniment's beat: started in the middle of a bar, its sixteenths begin on ROCK's steps
 press ARP
 wait 30
-turn K1 -1
+turn K3 -1
 wait 30
 release ARP
 wait 30
@@ -1913,8 +1925,23 @@ turn ALGO -1
 wait 60
 expect drumlev 101
 shot drums.png
+# PRESET asks, SEL does it: a turn alone changes nothing, and another knob takes the question back
 turn PRESET 1
 wait 60
+expect drummade 0
+turn ALGO -1
+wait 60
+expect drumlev 97
+turn PRESET 1
+wait 60
+turn PRESET -1
+wait 60
+expect drummade 0
+turn PRESET 1
+wait 60
+tap SEL
+wait 60
+expect page 8
 expect drummade 1
 expect drumtune 52
 turn SELECT 1
@@ -1950,9 +1977,10 @@ wait 30
 expect setrow 1
 turn K1 -1
 wait 60
-expect acclevel 90
+expect interrupt 0
 turn K1 1
 wait 60
+expect interrupt 1
 expect acclevel 95
 turn SELECT 1
 turn SELECT 1
@@ -3901,7 +3929,7 @@ tap SEQ
 wait 60
 expect clkstarts 10
 expect styletaken 6
-expect bars 301
+expect bars 303
 tap PLAY
 wait 100
 expect accrun 1
@@ -3970,8 +3998,8 @@ wait 60
 expect page 0
 press ARP
 wait 30
-turn K1 -1
-turn K1 -1
+turn K3 -1
+turn K3 -1
 wait 30
 release ARP
 wait 30
@@ -4012,8 +4040,8 @@ tap HOME
 wait 60
 press ARP
 wait 30
-turn K1 1
-turn K1 1
+turn K3 1
+turn K3 1
 wait 30
 release ARP
 wait 30
@@ -4154,7 +4182,7 @@ tap HOME
 wait 60
 expect page 0
 # ---------------------------------------------------------------- the arp's patterns (issue #14)
-# ARP held, K3. Three keys held, quarters: the place of the list played at each step (arpat), half a second apart.
+# ARP held, K1 the pattern. Three keys held, quarters: the place of the list played at each step (arpat), half a second apart.
 expect page 0
 expect acc 0
 expect arp 0
@@ -4162,8 +4190,8 @@ expect source 0
 expect fix 0
 press ARP
 wait 30
-turn K1 -1
-turn K1 -1
+turn K3 -1
+turn K3 -1
 wait 30
 release ARP
 wait 30
@@ -4188,7 +4216,7 @@ expect arpat 0
 # DOWN
 press ARP
 wait 20
-turn K3 1
+turn K1 1
 wait 20
 release ARP
 expect arpmode 1
@@ -4204,7 +4232,7 @@ expect arpat 1
 # UP DOWN: the top and the bottom once each (0 1 2 1 0 1 2 1)
 press ARP
 wait 20
-turn K3 1
+turn K1 1
 wait 20
 release ARP
 expect arpmode 2
@@ -4221,7 +4249,7 @@ expect arpat 2
 # UP DOWN ENDS: the top and the bottom twice (0 1 2 2 1 0 0 1)
 press ARP
 wait 20
-turn K3 1
+turn K1 1
 wait 20
 release ARP
 expect arpmode 3
@@ -4242,8 +4270,8 @@ expect arpat 1
 # AS PLAYED: the keys went down highest, lowest, middle
 press ARP
 wait 20
-turn K3 1
-turn K3 1
+turn K1 1
+turn K1 1
 wait 20
 release ARP
 expect arpmode 5
@@ -4258,7 +4286,7 @@ expect arpnote 69
 # RANDOM: never the place just played
 press ARP
 wait 20
-turn K3 -1
+turn K1 -1
 wait 20
 release ARP
 expect arpmode 4
@@ -4278,8 +4306,8 @@ expect arpat 1
 # EACH TWICE: upward, each place twice
 press ARP
 wait 20
-turn K3 1
-turn K3 1
+turn K1 1
+turn K1 1
 wait 20
 release ARP
 expect arpmode 6
@@ -4301,7 +4329,7 @@ expect arpat 0
 # the index patterns (issue #4): "0 2 1 3" over three notes, the 3 wrapping to the lowest
 press ARP
 wait 20
-turn K3 1
+turn K1 1
 wait 20
 release ARP
 expect arpmode 7
@@ -4322,20 +4350,20 @@ wait 500
 expect arpat 0
 press ARP
 wait 20
-turn K3 1
-turn K3 1
-turn K3 1
+turn K1 1
+turn K1 1
+turn K1 1
 wait 20
 release ARP
 expect arpmode 10
 press ARP
 wait 20
-turn K3 -1
-turn K3 -1
-turn K3 -1
-turn K3 -1
-turn K3 -1
-turn K3 -1
+turn K1 -1
+turn K1 -1
+turn K1 -1
+turn K1 -1
+turn K1 -1
+turn K1 -1
 wait 20
 release ARP
 expect arpmode 4
@@ -4351,12 +4379,12 @@ wait 60
 expect arp 0
 press ARP
 wait 30
-turn K1 1
-turn K1 1
-turn K3 -1
-turn K3 -1
-turn K3 -1
-turn K3 -1
+turn K3 1
+turn K3 1
+turn K1 -1
+turn K1 -1
+turn K1 -1
+turn K1 -1
 wait 30
 release ARP
 wait 30

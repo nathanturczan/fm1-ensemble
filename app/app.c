@@ -348,7 +348,7 @@ enum { SRC_SCALE, SRC_CHORD, SRC_N };
 enum { FIX_CORRECTIVE, FIX_FILTER, FIX_STACK, FIX_DEGREES, FIX_THIRDS, FIX_VOICING, FIX_BLOCK, FIX_RHY, FIX_N };
 /* Two of the modes have options (set.fix_opt), each on a control that has nothing else to do in that mode:
  *   STACK       WHITE KEYS ONLY: OCT- or OCT+ held, K2 (every other control at home has its own work there);
- *   RHYTHMICON  the pulses N A BAR or EVERY N UNITS: K3, which is INTERRUPT elsewhere (a pulse takes the harmony
+ *   RHYTHMICON  the pulses N A BAR or EVERY N UNITS: K3, which is the accompaniment's level elsewhere (a pulse takes the harmony
  *               of its moment, so there is nothing for INTERRUPT to choose); and the notes the root's HARMONICS:
  *               K1's third place there, after SCALE and CHORD.
  * Builds up to d168072 had these as modes of their own in K2's list, twelve in all: fix_old() is that numbering,
@@ -406,7 +406,7 @@ typedef struct {
     uint8_t acc_mtgt;                    /* .. and what has it: PT_* (PLAY held, ALGO) */
     uint8_t acc_pfeel;                   /* how a polyrhythm is made: PF_* (PLAY held, PRESET) */
     int8_t transpose;                    /* -12 .. +12 semitones on what the player's part sounds (OCT held, ALGORITHM) */
-    uint8_t arp_mode;                    /* the arp's pattern: ARP_* (ARP held, K3) */
+    uint8_t arp_mode;                    /* the arp's pattern: ARP_* (ARP held, K1) */
     uint8_t acc_change;                  /* when the accompaniment takes a new harmony: 0 on the next step (as it was
                                           * before this was a setting), else CH_* + 1 (the settings' CHANGE ON) */
     uint8_t was_colour;                  /* (the note colours' depth, a setting until v0.7.0: its place is kept) */
@@ -1989,7 +1989,7 @@ static uint8_t acc_running;              /* the accompaniment sounds (below) */
 
 /* ------------------------------------------------------------------ arp --- */
 /* ARP: the held keys' notes one at a time through one to three octaves, a quarter to a thirty-second each at the
- * host's tempo (ARP held: K1 the rate, K2 the octaves, K3 the pattern). ARP again latches: the notes go on after
+ * host's tempo (ARP held: K1 the pattern, K2 the octaves, K3 the rate). ARP again latches: the notes go on after
  * the keys are let go, and the next key pressed with none held starts a new set. The main loop keeps the notes
  * (mapped) in one of two lists and points at the finished one; the audio interrupt counts frames.
  * The pattern (issue #14) is the order the list's places are taken in, a place being a note in one of the octaves,
@@ -4474,6 +4474,8 @@ enum { PG_HOME, PG_ROOMS, PG_ENV, PG_LFO, PG_EDIT, PG_STYLES, PG_MENU, PG_SOUNDS
                                           * computer and the screen asks where it goes) */
 #define PG_LIST(p) ((p) == PG_MENU || (p) == PG_SOUNDS || (p) == PG_DESIGN)
 #define PG_OWN_KNOBS(p) ((p) >= PG_ENV && !PG_LIST(p) && (p) != PG_SCOPE && (p) != PG_CREDITS)   /* K1 to K4 are the page's there */
+/* .. and here they have nothing to set, nor has ALGORITHM: the harmony view's K1 to K4 do not act out of sight */
+#define PG_STILL(p) ((p) == PG_ROOMS || (p) == PG_MENU || (p) == PG_DESIGN || (p) == PG_SETUP || (p) == PG_CREDITS)
 #define TITLE_MS 1800u                   /* the title at switch-on stays this long, unless something is touched */
 #define TITLE_STEP_MS 70u                /* .. its pieces appearing this far apart */
 #define PG_VOICE(p) (((p) >= PG_ENV && (p) <= PG_EDIT) || (p) == PG_FILTER)   /* the voice's pages */
@@ -4591,6 +4593,7 @@ static struct {
     uint8_t pick;                        /* the list's cursor */
     uint8_t sect, row;                   /* EDIT: SC_*, and the operator's row */
     uint8_t reset_arm;                   /* RESET EVERYTHING turned to YES: SEL does it (left by any other move) */
+    uint8_t drum_arm;                    /* DRUMS, PRESET: the drum as it was made, once SEL says so */
     uint8_t fact_arm;                    /* FACTORY SOUNDS turned to THIS SOUND (1) or ALL SOUNDS (2): SEL does it */
     uint8_t save_dn, save_pick;          /* SAVE is down, its press not yet acted; held long enough, or PRESET turned
                                           * with it: letting go keeps the sound */
@@ -5218,7 +5221,7 @@ static void lights(uint32_t btn, uint32_t keys)
         | (ui.sq_rec || ui.arp_rec ? 1u << B_REC : 0u)
         | (ui.page == PG_MENU || ui.page == PG_SCOPE ? 1u << B_HOME : 0u) | (ui.page == PG_MENU ? 1u << B_SEL : 0u) | (ui.page == PG_SETUP ? 1u << B_GLO : 0u)
         | (ui.page == PG_FILTER ? 1u << B_FX : 0u) | (ui.page == PG_DESIGN || ui.page == PG_CHANT ? 1u << B_SEL : 0u)
-        | (ui.reset_arm ? 1u << B_SEL : 0u);
+        | (ui.reset_arm || ui.drum_arm ? 1u << B_SEL : 0u);
     uint32_t stack = set.fix >= FIX_STACK;   /* (STACK, STACK WHITE, DEGREES, THIRDS) */
     uint32_t root = set.source == SRC_CHORD && hs_chord ? hs_croot : hs_sroot;
     for (k = 0; k < NKEYS; k++) {
@@ -5476,11 +5479,11 @@ static const struct { const char *name, *by; uint8_t page; } DESIGN[4] = {
     {"FILTER AND FX", "FX", PG_FILTER},  /* the filter's rows, then the effects' (SELECT) */
 };
 /* The settings (GLO): nine rows a player sets, and under the tenth, ADVANCED (SEL opens it, HOME goes back), the
- * eight that are set once or seldom. What has a place of its own is not here: the arp's rate, octaves, and pattern
- * are ARP held with K1, K2, and K3, and the walking bass's rhythm is on the accompaniment's page. */
-enum { ST_BLE, ST_LEVEL, ST_DRUMS, ST_VOICES, ST_FOLLOW, ST_LISTEN, ST_DIM, ST_QUANT, ST_FILLS, ST_ADVANCED,
+ * eight that are set once or seldom. What has a place of its own is not here: the arp's pattern, octaves, and rate
+ * are ARP held with K1, K2, and K3, the accompaniment's level is the harmony view's K3 and PLAY held with K1, and the walking bass's rhythm is on the accompaniment's page. */
+enum { ST_BLE, ST_INT, ST_DRUMS, ST_VOICES, ST_FOLLOW, ST_LISTEN, ST_DIM, ST_QUANT, ST_FILLS, ST_ADVANCED,
        ST_CHANNEL, ST_BEND_UP, ST_BEND_DN, ST_PRESSURE, ST_CHANGE, ST_FACTORY, ST_RESET, ST_CREDITS, ST_N };
-static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "BACKING LEVEL", "DRUM LEVEL", "VOICES", "FOLLOW HOST", "LISTEN TO",
+static const char *const ST_NAME[ST_N] = {"BLUETOOTH", "INTERRUPT", "DRUM LEVEL", "VOICES", "FOLLOW HOST", "LISTEN TO",
                                          "DIM SCREEN", "QUANTIZE", "FILLS", "ADVANCED", "MIDI CHANNEL", "BEND UP", "BEND DOWN", "PRESSURE",
                                          "CHANGE ON", "FACTORY SOUNDS", "RESET EVERYTHING", "CREDITS"};
 #define ST_MAIN_N (ST_ADVANCED + 1u)     /* the first list is rows 0 .. ST_ADVANCED, the second the rest */
@@ -5589,7 +5592,7 @@ static void drum_hear(void)              /* the drum under the cursor, once */
     dr_aud_seq++;
 }
 
-static void drum_edit(uint32_t what, int32_t e)   /* the drums' page: K1 to K4 and ALGO; PRESET (5): as made */
+static void drum_edit(uint32_t what, int32_t e)   /* the drums' page: K1 to K4 and ALGO; 5: as made (PRESET, then SEL) */
 {
     static const char *const WHAT[6] = {"TUNE", "DECAY", "TONE", "SNAP", "LEVEL", "AS MADE"};
     dr_par_t *d = &set.drum[ui.drum % DR_N];
@@ -5626,8 +5629,8 @@ static void setup_text(uint32_t row, char *t)   /* 16 bytes: a setting's value a
     t[0] = 0;
     if (row == ST_BLE)
         text_cat(t, !FM1B_BLE ? "NONE" : set.ble_off ? "OFF" : "ON");
-    else if (row == ST_LEVEL)
-        int_text(set.acc_level, t);
+    else if (row == ST_INT)
+        text_cat(t, set.interrupt ? "ON" : "OFF");
     else if (row == ST_DRUMS)
         int_text(set.acc_dlevel, t);
     else if (row == ST_VOICES)
@@ -5782,9 +5785,8 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
             set.ble_off = (uint8_t)(e < 0);
             plat_ble_enable(!set.ble_off);
         }
-    } else if (row == ST_LEVEL) {
-        set.acc_level = (uint8_t)clamp((int32_t)set.acc_level + clamp(e, -4, 4) * 5, 0, 125);
-        acc_levels();
+    } else if (row == ST_INT) {          /* held notes move with the harmony, or stay */
+        set.interrupt = (uint8_t)(e > 0);
     } else if (row == ST_DRUMS) {
         set.acc_dlevel = (uint8_t)clamp((int32_t)set.acc_dlevel + clamp(e, -4, 4) * 5, 0, 125);
         acc_levels();
@@ -5824,6 +5826,16 @@ static void setup_edit(uint32_t row, int32_t e)   /* the settings' page, K1 */
     changed();
     setup_text(row, t);
     app_say(ST_NAME[row], t);
+}
+
+static void acc_level_turn(int32_t e)    /* the accompaniment's level: the harmony view's K3, and PLAY held with K1 */
+{
+    char t[8];
+    set.acc_level = (uint8_t)clamp((int32_t)set.acc_level + clamp(e, -4, 4) * 5, 0, 125);
+    acc_levels();
+    changed();
+    int_text(set.acc_level, t);
+    app_say("BACKING LEVEL", t);
 }
 
 static void signed_text(int32_t v, char *t)   /* "+1", "0", "-2" */
@@ -5900,6 +5912,8 @@ static void input(void)
     int32_t e;
     if (ui.page != PG_SETUP)
         ui.reset_arm = 0;
+    if (ui.page != PG_DRUMS)
+        ui.drum_arm = 0;
     for (k = 0; k < 3u; k++)                 /* an effect's mix from MIDI in */
         if (fx_cc_in[k]) {
             uint8_t v = (uint8_t)(fx_cc_in[k] - 1u), *f = &set.fx.cho_on + 4u * k;
@@ -5947,6 +5961,7 @@ static void input(void)
                 w += WHITE[(53u + j) % 12u];
             if (WHITE[(53u + k) % 12u] && w < DR_N) {
                 ui.drum = (uint8_t)w;
+                ui.drum_arm = 0;
                 drum_hear();
                 app_say("DRUM", dr_name(w));
             }
@@ -6260,6 +6275,10 @@ static void input(void)
                 reset_everything();
             else
                 app_say("RESET EVERYTHING", "K1 TO YES FIRST");
+        } else if (k == B_SEL && ui.drum_arm) {   /* DRUMS: the drum as it was made */
+            ui.drum_arm = 0;
+            drum_edit(5u, 1);
+            ui.redraw = 1;
         } else if (k == B_SEL) {             /* SEL: the ensembles; SEL again follows the one under the cursor */
             if (ui.page != PG_ROOMS) {
                 rooms_open();
@@ -6548,9 +6567,9 @@ static void input(void)
                 app_say("ARP SWING", t);
             }
             changed();
-        } else if (ui.arp_held && k >= EN_K1 && k <= EN_K3) {   /* ARP held: K1 its rate, K2 its range, K3 its pattern */
+        } else if (ui.arp_held && k >= EN_K1 && k <= EN_K3) {   /* ARP held: K1 its pattern, K2 its range, K3 its rate */
             ui.arp_used = 1;
-            if (k == EN_K1) {
+            if (k == EN_K3) {
                 set.arp_rate = (uint8_t)clamp((int32_t)set.arp_rate + (e > 0 ? 1 : -1), 0, 3);
                 app_say("ARP RATE", ARP_RATE_NAME[set.arp_rate]);
             } else if (k == EN_K2) {
@@ -6564,13 +6583,8 @@ static void input(void)
             }
             changed();
         } else if (ui.play_held && k == EN_K1) {    /* PLAY held, K1: the accompaniment's level */
-            char t[8];
             ui.play_used = 1;
-            set.acc_level = (uint8_t)clamp((int32_t)set.acc_level + clamp(e, -4, 4) * 5, 0, 125);
-            acc_levels();
-            changed();
-            int_text(set.acc_level, t);
-            app_say("BACKING LEVEL", t);
+            acc_level_turn(e);
         } else if (ui.play_held && k == EN_K2) {   /* PLAY held, K2: the bass's octave */
             ui.play_used = 1;
             set.acc_boct = (uint8_t)clamp((int32_t)set.acc_boct + (e > 0 ? 1 : -1), 0, (int32_t)ACC_NBOCT - 1);
@@ -6752,8 +6766,8 @@ static void input(void)
             changed();
             ui.redraw = 1;
         } else if (ui.page == PG_CHANT && (k == EN_SELECT || (k >= EN_K1 && k <= EN_K4) || k == EN_ALGO)) {
-            /* the melody maker's page: SELECT the chant; K1 the scale tone its final is on, K2 a note's length, K3 the
-             * octave, K4 the gate; ALGO what PLAY runs. A first chant chosen is one to hear: PLAY runs it too */
+            /* the melody maker's page: SELECT the chant; K1 the scale tone its final is on, K2 the octave, K3 a
+             * note's length, K4 the gate; ALGO what PLAY runs. A first chant chosen is one to hear: PLAY runs it too */
             char t[12] = "";
             const int32_t one = e > 0 ? 1 : -1;
             uint32_t n;
@@ -6766,12 +6780,12 @@ static void input(void)
                 ch_start_text(t);
                 app_say("FINAL", t);
             } else if (k == EN_K2) {
-                set.ch.rate = (uint8_t)(clamp((int32_t)ch_rate() + one, 0, 3) + 1);
-                app_say("NOTE LENGTH", ARP_RATE_NAME[ch_rate()]);
-            } else if (k == EN_K3) {
                 set.ch.oct = (int8_t)clamp(set.ch.oct + one, -2, 2);
                 signed_text(set.ch.oct, t);
                 app_say("OCTAVE", t);
+            } else if (k == EN_K3) {
+                set.ch.rate = (uint8_t)(clamp((int32_t)ch_rate() + one, 0, 3) + 1);
+                app_say("NOTE LENGTH", ARP_RATE_NAME[ch_rate()]);
             } else if (k == EN_K4) {
                 set.ch.gate = (uint8_t)clamp((int32_t)ch_gate() + clamp(e, -4, 4) * 5, 20, 100);
                 int_text(set.ch.gate, t);
@@ -6840,13 +6854,23 @@ static void input(void)
             ui.redraw = 1;
         } else if (ui.page == PG_DRUMS && k == EN_SELECT) {   /* the drums' page: SELECT the drum; K1 to K4, ALGO */
             ui.drum = (uint8_t)(((int32_t)(ui.drum + 8u * DR_N) + clamp(e, -4, 4)) % (int32_t)DR_N);
+            ui.drum_arm = 0;
             drum_hear();
             ui.redraw = 1;
             app_say("DRUM", dr_name(ui.drum));
         } else if (ui.page == PG_DRUMS && k >= EN_K1 && k <= EN_K4) {
+            ui.drum_arm = 0;
             drum_edit(k - EN_K1, e);
-        } else if (ui.page == PG_DRUMS && (k == EN_ALGO || k == EN_PRESET)) {
-            drum_edit(k == EN_ALGO ? 4u : 5u, e);
+        } else if (ui.page == PG_DRUMS && k == EN_ALGO) {
+            ui.drum_arm = 0;
+            drum_edit(4u, e);
+        } else if (ui.page == PG_DRUMS && k == EN_PRESET) {   /* the drum as made: armed only, SEL does it */
+            char t[24] = "";
+            ui.drum_arm = (uint8_t)(e > 0);
+            text_cat(t, dr_name(ui.drum));
+            text_cat(t, " AS MADE?");
+            app_say(t, ui.drum_arm ? "SEL CONFIRMS" : "NO");
+            ui.redraw = 1;
         } else if (ui.page == PG_SETUP && k == EN_SELECT) {   /* the settings: SELECT the row, K1 its value */
             ui.setrow = (uint8_t)clamp((int32_t)ui.setrow + clamp(e, -4, 4), (int32_t)ST_FIRST(ui.setrow),
                                        (int32_t)(ST_FIRST(ui.setrow) + ST_COUNT(ui.setrow)) - 1);
@@ -6894,7 +6918,10 @@ static void input(void)
                 ui.pick = (uint8_t)(((int32_t)(ui.pick + 8u * NSTYLES) + clamp(e, -8, 8)) % (int32_t)NSTYLES);
                 style_take(ui.pick);
             }
+            else if (ui.page == PG_HOME)     /* the harmony view: the accompaniment's style, as on its page */
+                style_take((uint32_t)(((int32_t)(set.acc_style + 8u * NSTYLES) + clamp(e, -8, 8)) % (int32_t)NSTYLES));
             ui.redraw = 1;
+        } else if (PG_STILL(ui.page) && (k == EN_ALGO || (k >= EN_K1 && k <= EN_K4))) {   /* (nothing there is theirs) */
         } else if (k == EN_K1 && set.fix == FIX_RHY) {   /* K1 in RHYTHMICON: scale, chord, or the root's harmonics */
             const uint32_t at = set.fix_opt & FO_HARM ? 2u : set.source, to = (at + (e > 0 ? 1u : 2u)) % 3u;
             set.fix_opt = (uint8_t)(to == 2u ? set.fix_opt | FO_HARM : set.fix_opt & ~FO_HARM);
@@ -6916,15 +6943,14 @@ static void input(void)
             changed();
             app_say("PULSES", set.fix_opt & FO_UNITS ? "EVERY N UNITS" : "N A BAR");
             map_seq++;
-        } else if (k == EN_K3) {             /* K3: held notes move with the harmony, or stay */
-            step_setting(&set.interrupt, e, 2, "INTERRUPT", ONOFF);
-        } else if (k == EN_K4 && ui.page == PG_HOME) {   /* K4 on the harmony view: the filter's cutoff, as FX's K1 */
+        } else if (k == EN_K3) {             /* K3: the accompaniment's level */
+            acc_level_turn(e);
+        } else if (k == EN_K4) {             /* K4 on the harmony view: the filter's cutoff, as FX's K1 */
             const par_t *c = &PAR_FLT[0][0];
             char t[16];
             par_set(c, par_get(c) + clamp(e, -4, 4) * c->step);
             par_text(c, t);
             app_say("CUTOFF", t);
-        } else if (k == EN_K4) {             /* (K4 elsewhere: nothing) */
         } else if (k == EN_PRESET || (k == EN_SELECT && ui.page == PG_SOUNDS)) {   /* PRESET: the sound (and SELECT
                                                                                     * in the list of them) */
             char name[11];
@@ -7615,7 +7641,7 @@ static void draw(void)
         cv_text(124, 89, &FONT_XS, "PRESET", C_DIM);
         cv_text(170, 89, &FONT_XS, "AS MADE", C_GRAY);
         cv_text(10, 103, &FONT_XS, "the white keys play the drums, from the left", C_GRAY);
-        cv_text(10, 117, &FONT_XS, "kept with the settings   HOME back", C_GRAY);
+        cv_text(10, 117, &FONT_XS, ui.drum_arm ? "SEL: this drum as made again" : "kept with the settings   HOME back", C_GRAY);
     } else if (ui.page == PG_CHANT) {
         /* the chant in a bar across the top; under it the melody as the scale of the moment has it, a line a note, as
          * high as it sounds, the one playing white, the final's height a thin line; then the knobs */
@@ -7658,12 +7684,12 @@ static void draw(void)
         if (fin >= 0)
             note_draw(82, 68, 0, (uint32_t)fin % 12u, C_WHITE);
         cv_text(10, 84, &FONT_XS, "K2", C_DIM);
-        cv_text(30, 84, &FONT_XS, "NOTE", C_GRAY);
-        cv_text(82, 84, &FONT_XS, ARP_RATE_NAME[ch_rate()], C_WHITE);
-        cv_text(134, 84, &FONT_XS, "K3", C_DIM);
-        cv_text(154, 84, &FONT_XS, "OCTAVE", C_GRAY);
+        cv_text(30, 84, &FONT_XS, "OCTAVE", C_GRAY);
         signed_text(set.ch.oct, num);
-        cv_text(210, 84, &FONT_XS, num, C_WHITE);
+        cv_text(82, 84, &FONT_XS, num, C_WHITE);
+        cv_text(134, 84, &FONT_XS, "K3", C_DIM);
+        cv_text(154, 84, &FONT_XS, "NOTE", C_GRAY);
+        cv_text(210, 84, &FONT_XS, ARP_RATE_NAME[ch_rate()], C_WHITE);
         cv_text(10, 98, &FONT_XS, "K4", C_DIM);
         cv_text(30, 98, &FONT_XS, "GATE", C_GRAY);
         int_text((int32_t)ch_gate(), num);
@@ -8035,7 +8061,7 @@ static void draw(void)
             }
         }
     }
-    if (PG_OWN_KNOBS(ui.page)) {         /* K1 to K4 are the page's there: what the keys do, without the knobs' names */
+    if (PG_OWN_KNOBS(ui.page) || PG_STILL(ui.page)) {         /* K1 to K4 are the page's there: what the keys do, without the knobs' names */
         cv_text(4, 58, &FONT_XS, src_name(), C_GRAY);
         cv_text(set.fix == FIX_RHY ? 72 : 54, 58, &FONT_XS, fix_name(), C_GRAY);
     } else {
@@ -8051,7 +8077,7 @@ static void draw(void)
             cv_text(72, 58, &FONT_XS, "K2", C_GRAY);
             cv_text(90, 58, &FONT_XS, fix_name(), C_WHITE);
             cv_text(166, 58, &FONT_XS, "K3", C_GRAY);
-            cv_text(184, 58, &FONT_XS, "INT", set.interrupt ? C_WHITE : C_DIM);
+            cv_text(184, 58, &FONT_XS, "BAND", C_WHITE);
         }
     }
     {                                    /* the battery: three bars, or a dot when a host powers it */

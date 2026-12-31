@@ -201,9 +201,14 @@ turn K2 1
 wait 30
 expect fix 0
 expect interrupt 1
+expect acclevel 100
 turn K3 1
 wait 30
-expect interrupt 0
+said BACKING LEVEL 105
+turn K3 -1
+wait 30
+said BACKING LEVEL 100
+expect interrupt 1
 turn K1 1
 wait 30
 expect source 1
