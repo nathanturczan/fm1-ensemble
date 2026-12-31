@@ -42,7 +42,9 @@ rm -rf "$B/dmg"; mkdir "$B/dmg"; cp -R "$APP" "$B/dmg/"; ln -s /Applications "$B
 hdiutil create -quiet -ov -volname "FM-1 Helper" -srcfolder "$B/dmg" -format UDZO "$B/FM-1-Helper.dmg"
 if [ -n "$SIGN" ]; then codesign --force --timestamp --sign "$SIGN" "$B/FM-1-Helper.dmg"; fi
 if [ -n "$NOTARY" ]; then
-    xcrun notarytool submit "$B/FM-1-Helper.dmg" --keychain-profile "$NOTARY" --wait
+    ditto -c -k "$B/FM-1-Helper.dmg" "$B/notary.zip"       # (in a zip: notarytool 1.1.2 hung on looking at the disk image itself)
+    xcrun notarytool submit "$B/notary.zip" --keychain-profile "$NOTARY" --no-progress --wait
+    rm -f "$B/notary.zip"
     xcrun stapler staple "$B/FM-1-Helper.dmg"
 fi
 ls -l "$B/FM-1-Helper.dmg"
