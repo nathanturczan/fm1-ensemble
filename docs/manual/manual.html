@@ -12,7 +12,7 @@
   <h1><span>Scale Navigator</span> <span class="lilac">Ensemble</span></h1>
   <p class="cover-sub">Firmware for the M-VAVE FM-1</p>
   <p class="cover-what">Manual</p>
-  <p class="cover-foot">Describes the firmware of release v0.6.0, 29 December 2026.<br>
+  <p class="cover-foot">Describes the firmware of release v0.7.0, 30 December 2026.<br>
   github.com/nathanturczan/fm1-ensemble<br>
   FM synth engine and its sixteen sounds by Kerem Kilic (Ellic Studio)</p>
 </section>
@@ -55,7 +55,7 @@ works every note out from the harmony of the moment and so follows the ensemble 
 everything in this manual works the same way.</p>
 <p><b>The synth engine and its sounds are not Nathan Turczan's work.</b> The FM engine is FM6, by Kerem Kilic (Ellic
 Studio), and all sixteen built-in sounds are Kerem Kilic's too. Chapter 17 says who made what.</p>
-<p class="note">This manual describes release v0.6.0 of the firmware.</p>
+<p class="note">This manual describes release v0.7.0 of the firmware.</p>
 </div>
 <figure><img src="../img/title.png" alt="Title screen"><figcaption>The title at switch-on. It stays for under
 two seconds, and anything you touch ends it.</figcaption></figure>
@@ -94,6 +94,12 @@ python3 -m pip install -r requirements.txt</pre></li>
 <pre>python3 base/tools/fm1_install.py ensemble.fwsc</pre>
 The installer asks before it writes. It takes about a minute, and the FM-1 restarts and shows its title.</li>
 </ol>
+<h3>Putting it on your Wi-Fi</h3>
+<p>On Wi-Fi the FM-1 can follow an ensemble with no cable (chapter 4). With the FM-1 plugged in, press Look for
+networks on the install page, choose yours, type its password, and press Join. The password goes to the FM-1 over the
+cable; the FM-1 keeps a key made from it, and joins the network again by itself whenever it is switched on nearby. It
+joins 2.4 GHz networks with a WPA2 password, and cannot use one with a sign-in page. Away from its networks it looks for
+them for three minutes, then once every three minutes. Forget its networks, on the same page, takes them off it.</p>
 <h3>Putting M-VAVE's firmware back</h3>
 <p>M-VAVE publishes its firmware as a file named <code>FM-1.fwsc</code> on its download page, and the same installer
 puts it back: <code>python3 base/tools/fm1_install.py FM-1.fwsc</code>. If you would like a copy of exactly what
@@ -108,9 +114,17 @@ install is ever interrupted and the FM-1 does not start, the recovery tools list
 <div class="with-screen">
 <div>
 <p>An ensemble lives in the Scale Navigator Dashboard: whoever hosts it moves through scales and chords there, and
-sets the tempo. The FM-1 has no internet connection of its own, so the harmony has to be carried to it, and there
-are three ways: the bridge on a computer, which is the one that follows an ensemble; the Dashboard's iPhone app,
-straight over Bluetooth; and anything else that sends the message as MIDI.</p>
+sets the tempo. The FM-1 has no internet connection of its own, so the harmony has to be carried to it, and these
+are the ways: FM-1 Helper on a Mac, or the bridge on any computer, both of which follow an ensemble; the Dashboard's
+iPhone app, straight over Bluetooth; and anything else that sends the message as MIDI.</p>
+<h3>FM-1 Helper, on a Mac</h3>
+<p>FM-1 Helper is a small app in the menu bar (macOS 11 or later). Download <code>FM-1-Helper.dmg</code> from the
+install page or the newest release, open it, drag the app to Applications, and start it. If macOS asks whether it may
+use Bluetooth or find devices on your network, allow it.</p>
+<p>Its menu says how many FM-1s are following and by what, and Ensemble chooses which one they follow. Plug an FM-1 in
+once, so that the app knows it. After that it follows by the cable, goes on over Bluetooth when it is unplugged, and is
+sent to over Wi-Fi as well when it is on the same network as the Mac. The Mac has to stay on, awake, and online. Start at
+Login (macOS 13 or later) has the app there whenever the Mac is. Use the app or the bridge below, one at a time.</p>
 <h3>Bridge, on a computer</h3>
 <p>The short way is the bridge page, <span class="url">https://www.nathanturczan.com/fm1-ensemble/bridge/</span>, opened in Chrome or Edge on the computer the FM-1 is connected to, by USB or by Bluetooth. Type the ensemble's name (it opens on LA Laptop Orchestra) and press Follow: the page shows the scale, chord, and tempo it is sending and which FM-1s it found. SEL on the FM-1 lists the ensembles and SEL again follows the one chosen, as with the bridge run from a terminal. Keep the page open and in view: a browser slows a hidden page, and an FM-1 that hears nothing for 15 seconds says LOST. The page can count the bar for every FM-1 on that computer; a DAW's beat and the Dashboard plugin on the same computer are followed only by the terminal bridge.</p>
 <p>The bridge is a small program that reads the ensemble and passes its scale, chord, tempo, and name on to the
@@ -145,7 +159,7 @@ devices, and it does not need to: the bridge connects to it directly.</p>
 says ASKING, and after two seconds NOT CONNECTED YET with the page to open on a computer; it goes on asking, and the
 list appears when the bridge answers. <b class="k">SELECT</b> moves through the names, <b class="k">SEL</b> again
 follows the one highlighted, and <b class="k">HOME</b> leaves without changing anything. The one being followed is
-marked NOW. Only the bridge answers this list.</p>
+marked NOW. FM-1 Helper and the bridge answer this list.</p>
 </div>
 <figure><img src="../img/ensembles.png" alt="The list of ensembles"><figcaption>SEL: the ensembles the bridge
 offers.</figcaption></figure>
@@ -160,7 +174,7 @@ the Dashboard's branch <code>fm1-bluetooth</code> and is not in the App Store's 
 <h3>One leader at a time</h3>
 <p>The FM-1 takes the harmony from whichever sender it heard last, and only one thing can hold its Bluetooth. A
 phone and a bridge sending together overwrite each other every few seconds, so stop one before starting the other:
-quit the bridge, or turn the app's FM-1 control off. Anything else that sends the message as MIDI on channel 16 can
+quit FM-1 Helper or the bridge, or turn the iPhone app's FM-1 control off. Anything else that sends the message as MIDI on channel 16 can
 lead in the same way (the project's <code>docs/PROTOCOL.md</code>). When two senders must both stay on, LISTEN TO
 on settings page makes the FM-1 follow one input alone: USB, Bluetooth, or the MIDI jack.</p>
 <h3>What the corner of the screen says</h3>
@@ -596,13 +610,13 @@ CALYPSO, RUMBA, SONGO, CHA CHA, MERENGUE, BOMBA, SAMBA 2, SAMBA REGGAE, BOSSA NO
 BAIAO, IJEXA, MARACATU, and FREVO. Drums are from Google's Groove MIDI Dataset; the bass line and chord rhythm beside each are
 this firmware's, and K1 and K2 change them as for any style. Each hit keeps the drummer's own timing and loudness;
 QUANTIZE in settings (chapter 12) puts them on the grid instead. Drums are always on the grid under
-some polyrhythms. (After v0.6.0.)</td></tr>
+some polyrhythms.</td></tr>
 <tr><th><b class="k k1">K1</b></th><td><b>Chords' rhythm.</b> STYLE'S OWN, or one written on a grid: SON CLAVE, 1 4 11 13,
 CM600 ROCK 3, 3 6 9 12, 5 8 11, EVERY BEAT, and BEATS 2 AND 4.</td></tr>
 <tr><th><b class="k k2">K2</b></th><td><b>Bass line</b>, chosen apart from the style. STYLE'S OWN comes first. WALK is a
 walking bass worked out afresh every bar. Then a bank: ROOT, ROOT BEATS, ROOT FIFTH, ROOT 5 OCTAVE, EIGHTHS, BOSSA 5
 UNDER, TUMBAO, ONE DROP, BOOGIE, BOOGIE SHUFFLE, WALTZ ROOT 5, and FIVE ROUND. Last come twenty SHAPE lines, SHAPE 1
-to SHAPE 20, four bars each (v0.6.0 calls them DROP). A quick turn moves three at a time, and the list stops at its ends.</td></tr>
+to SHAPE 20, four bars each. A quick turn moves three at a time, and the list stops at its ends.</td></tr>
 <tr><th><b class="k k3">K3</b></th><td><b>How chromatic bass may be:</b> STYLE'S OWN, OFF, LIGHT, or FULL. With it off,
 bass never leaves the scale and the chord. It acts on WALK, on SWING's and TANGO's own lines, on any line while
 ALGO is at WALK, and on a fill-in's run; with any other bass line the page shows it dim with a dash.</td></tr>
@@ -666,7 +680,7 @@ the first beat from which it does: at once, or within a bar. The screen says who
 figures of their own; otherwise they play on.</p>
 <p>FILLS in settings (chapter 12) chooses among them: BY STYLE takes fills that suit the style playing, ALL STYLES takes any,
 and WRITTEN takes the style's own one or two, described next. The drummers' fills are all in four, so other bars and
-polyrhythms of the drums have the written ones. (After v0.6.0.)</p>
+polyrhythms of the drums have the written ones.</p>
 <p>A written fill takes the rest of the bar, or, pressed in a bar's last beat, the whole of the next. Drums lead, and bass and chords play figures of their own in place
 of their patterns: under a run of toms bass runs down in sixteenths to the next bar's bottom note while the chord
 holds; under a snare roll it climbs in eighths while chords rest and then push on the last eighth; the Latin
@@ -707,7 +721,7 @@ steps, the third a rest.</figcaption></figure>
 <div>
 <h3>Melody maker: Gregorian chant in any scale</h3>
 <p><b>MELODY MAKER</b>, the last entry on home screen, plays the opening of a Gregorian chant on your own sound with
-<b class="k">PLAY</b>, over accompaniment or alone. There are thirty-two, DIES IRAE to VIDERUNT OMNES. (After v0.6.0.)</p>
+<b class="k">PLAY</b>, over accompaniment or alone. There are thirty-two, DIES IRAE to VIDERUNT OMNES.</p>
 <p>A chant is kept as steps up and down from its last note, the final, and the ensemble's scale gives the notes. In
 a diatonic scale it begins as it is sung: DIES IRAE ends on D in C diatonic. When the scale
 changes, the final stays where it is, or goes to the nearest note the new scale has, and the melody bends around it: from C
@@ -889,15 +903,14 @@ chooses the row and <b class="k k1">K1</b> changes its value.</p>
 <tr><th>DRUM LEVEL</th><td>Drums beside bass and chords.</td></tr>
 <tr><th>VOICES</th><td>POLY or MONO (the black keys in EDIT).</td></tr>
 <tr><th>FOLLOW HOST</th><td>How far a host's beat is followed: OFF, BEAT, BAR, or PLAY. See below.</td></tr>
-<tr><th>LISTEN TO</th><td>Where the harmony is taken from: ANY, USB, BLUETOOTH, TRS, or NONE. See below.</td></tr>
+<tr><th>LISTEN TO</th><td>Where the harmony is taken from: ANY, USB, BLUETOOTH, TRS, NONE, or WI-FI. See below.</td></tr>
 <tr><th>DIM SCREEN</th><td>NEVER, or after 1, 5, or 15 minutes with nothing touched: the screen drops to a quarter
 of its light, and any key, button, knob, or MASTER brings it back. It starts at NEVER, so a screen on stage does
 not go dark by surprise.</td></tr>
 <tr><th>QUANTIZE</th><td>OFF: drummers' beats and fills have the drummers' own timing and loudness, and chants the rhythm they are
-sung in. ON: every note is on the grid. Other styles are written on the grid, so they are the same either way. (After
-v0.6.0.)</td></tr>
+sung in. ON: every note is on the grid. Other styles are written on the grid, so they are the same either way.</td></tr>
 <tr><th>FILLS</th><td>What <b class="k">REC</b> plays: BY STYLE, a drummer's fill that suits the style; ALL STYLES, any
-drummer's; or WRITTEN, the style's own one or two. (After v0.6.0.)</td></tr>
+drummer's; or WRITTEN, the style's own one or two.</td></tr>
 <tr><th>ADVANCED</th><td>Press <b class="k">SEL</b> on this row for a second list, of things set once or seldom.
 <b class="k">HOME</b> goes back to the first list, and SEL opens ADVANCED again where you left it.</td></tr>
 </table>
@@ -920,7 +933,7 @@ the next beat or bar line. 32ND takes it half a step after the step it arrived i
 In every case a held chord is struck again as the new chord and bass moves. So that nothing is struck twice in a
 row, NOW and 32ND leave a part alone when one of its own steps is less than 23 milliseconds away on either side:
 that step plays the new harmony instead. Your own keys and arpeggiator always change at once.</p>
-<p><b>LISTEN TO</b> starts at ANY, which follows whichever sender was heard last. USB, BLUETOOTH, and TRS take the
+<p><b>LISTEN TO</b> starts at ANY, which follows whichever sender was heard last. USB, BLUETOOTH, TRS, and WI-FI take the
 harmony from that input alone, and NONE keeps the harmony the FM-1 already has. Notes arriving at the other inputs
 still play.</p>
 <p><b>FOLLOW HOST</b> matters when the host says where its beat is (the bridge with <code>--clock</code> or
@@ -1113,7 +1126,7 @@ algorithm, K2 feedback level, K3 oscillator sync</td></tr>
 <table class="ref">
 <tr><th>SELECT, K1</th><td>The row; its value</td></tr>
 <tr><th>FOLLOW HOST</th><td>OFF, BEAT, BAR, PLAY</td></tr>
-<tr><th>LISTEN TO</th><td>ANY, USB, BLUETOOTH, TRS, NONE</td></tr>
+<tr><th>LISTEN TO</th><td>ANY, USB, BLUETOOTH, TRS, NONE, WI-FI</td></tr>
 <tr><th>DIM SCREEN</th><td>NEVER, 1, 5, 15 minutes</td></tr>
 <tr><th>QUANTIZE</th><td>OFF, ON: beats, fills, and chants</td></tr>
 <tr><th>FILLS</th><td>BY STYLE, ALL STYLES, WRITTEN</td></tr>
@@ -1168,7 +1181,7 @@ that its FM-1 control says connected. LOST clears by itself when the harmony arr
 the host is in. Press SEL and choose it from the list, or start the bridge with the ensemble's exact name.</td></tr>
 <tr><th>Bluetooth does not connect</th><td>On the FM-1, check BLUETOOTH is ON in settings. Only one thing can
 hold the FM-1's Bluetooth at a time: to use the bridge (started with <code>--ble</code>), turn the iPhone app's FM-1
-control off first, and to use the phone, quit the bridge. It is normal for the FM-1 to be missing from a computer's
+control off first, and to use the phone, quit FM-1 Helper or the bridge. It is normal for the FM-1 to be missing from a computer's
 or a phone's Bluetooth settings.</td></tr>
 <tr><th>The harmony jumps back and forth</th><td>Two senders are leading at once, a phone and a bridge for example.
 Stop one of them, or set LISTEN TO in settings to the input you want.</td></tr>

@@ -19,11 +19,9 @@ bass, chords, and drums that works every note out from the ensemble's harmony at
 **[The manual (PDF)](docs/Scale-Navigator-Ensemble-Manual.pdf)** has every screen, button, and knob. This page is
 the short version, and the notes for working on the firmware.
 
-The latest release is v0.6.0. Since v0.5.1 it adds pattern pages for your own drum, bass, and chord patterns and a
-chain of them, the key modes DEGREES, THIRDS, VOICING (the chord as the host holds it), BLOCK, and RHYTHMICON, the
-RESULTANT style (Schillinger's resultants, computed from a ratio), bars with a half beat (5/8 to 17/8), an arp
-pattern of your own and an arp over the harmony with nothing held, pressure to brightness, bend to 24 semitones,
-DX7 banks at the MIDI jack, a shorter settings list with ADVANCED, and a bridge that runs in the browser.
+The latest release is v0.7.0. Since v0.6.0 it adds MELODY MAKER (thirty-two Gregorian chants, played in whatever
+scale the ensemble is in), fifty-eight more beats and 634 fills from drummers' own playing, QUANTIZE (the drummers' own
+timing, or the grid), Wi-Fi, and FM-1 Helper, a Mac app that keeps an FM-1 following by the cable, Bluetooth, or Wi-Fi.
 
 <p>
   <img src="docs/img/home.png" width="180" alt="Home screen">

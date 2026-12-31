@@ -896,7 +896,9 @@ def main():
                 return
             want = set() if ble else set(port_names(mido.get_input_names, ins, a.port))
             for n in set(ins) & want:        # one that spoke and has gone silent: unplugged and back between two looks,
-                if now - spoke.get(n, now) > 17:     # and the port held is the old one's
+                                             # and the port held is the old one's
+                heard = here.seen.get("FM1-" + cable.get(n, ""), (0,))[0]    # (it answers one way at a time: heard
+                if now - max(spoke.get(n, now), heard) > 17:     # over Wi-Fi, its cable is well)
                     print(time.strftime("%H:%M:%S"), n, "is silent: its port is opened again", flush=True)
                     with gate:
                         port = opened.pop(n, None)

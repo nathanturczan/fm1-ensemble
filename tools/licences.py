@@ -45,7 +45,7 @@ The drums of the 58 beats after RESULTANT, and 634 fills
     Adapted from the Groove MIDI Dataset, Google LLC, https://magenta.withgoogle.com/datasets/groove
     Licensed under Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
     Changed: two bars taken from each beat, each fill whole, fewer drums; with QUANTIZE ON, on the grid at three loudness levels.
-The transcriptions of the chants (releases after v0.6.0)
+The transcriptions of the chants
     GregoBase, https://gregobase.selapa.net, by way of GregoBaseCorpus by Bas Cornelissen. CC0-1.0.
 The reverb's arrangement
     Freeverb, by Jezar at Dreampoint. Public domain.
