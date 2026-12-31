@@ -3,11 +3,18 @@
 wait 700
 listen
 wait 40
-# the note colours: the Dashboard's twelve (dashboard#487), drawn VIVID at a first start: the brightest channel of
-# each as it is, the other two down a curve (C: 255,107,125 becomes 255,79,97). K4 on the harmony view sets it.
+# the note colours: the Dashboard's twelve (dashboard#487), G, D, and A moved for this screen, drawn MORE VIVID at a first start: the
+# brightest channel of each as it is, the other two down a curve (C: 255,107,125 becomes 255,58,76). K4 on the harmony view sets it.
+expect colour 2
+expect pccolour0 63945
+expect pccolour2 64222
+expect pccolour4 635
+expect pccolour7 64113
+expect pccolour9 35391
+turn K4 -1
+wait 40
 expect colour 1
 expect pccolour0 64108
-expect pccolour4 2811
 turn K4 -1
 wait 40
 said COLOUR NORMAL

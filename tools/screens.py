@@ -67,9 +67,9 @@ def script():
     # the harmony view with nothing arriving, then following an ensemble, a key held
     add("shot harmony_solo.png", state())
     add("key 9 down", "wait 300", "shot harmony.png", "key 9 up", "wait 80")
-    # .. and the same with the note colours at NORMAL (K4), beside the VIVID they are drawn at as made
-    add(spin("K4", -1), "wait 1800", "key 9 down", "wait 300", "shot harmony_normal.png", "key 9 up", "wait 80",
-        spin("K4", 1), "wait 1800")
+    # .. and the same with the note colours at NORMAL (K4), beside the MORE VIVID they are drawn at as made
+    add(spin("K4", -2), "wait 1800", "key 9 down", "wait 300", "shot harmony_normal.png", "key 9 up", "wait 80",
+        spin("K4", 2), "wait 1800")
     # a chord whose name has a flat in it, as the host sends it ("G13b9"), over an octatonic scale
     add(midi(snstate.encode(OCTATONIC, 1, G13B9, 7, 120, "G13b9", "LA Laptop Orchestra")), "wait 300",
         "shot harmony_name.png", state())

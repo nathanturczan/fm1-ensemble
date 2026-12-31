@@ -410,7 +410,7 @@ typedef struct {
     uint8_t arp_mode;                    /* the arp's pattern: ARP_* (ARP held, K3) */
     uint8_t acc_change;                  /* when the accompaniment takes a new harmony: 0 on the next step (as it was
                                           * before this was a setting), else CH_* + 1 (the settings' CHANGE ON) */
-    uint8_t colour;                      /* how deep the note colours are drawn: 0 VIVID (also for what an earlier
+    uint8_t colour;                      /* how deep the note colours are drawn: 0 MORE VIVID (also for what an earlier
                                           * build kept), else CV_* + 1 (the harmony view's K4) */
     uint8_t arp_gate;                    /* the arp's note, % of its step: 20..100 (ARP held, K4) */
     uint8_t arp_swing;                   /* where a pair of the arp's steps has its second, %: 50..75 (ARP held, SELECT) */
@@ -508,9 +508,9 @@ static uint32_t walk_mode(void)          /* ACC_WALK_*: SOME until it is set */
     return set.walk >= 1u && set.walk <= 3u ? set.walk - 1u : ACC_WALK_SOME;
 }
 enum { CV_NORMAL, CV_VIVID, CV_MORE, CV_MOST, CV_N };
-static uint32_t col_mode(void)           /* CV_*: VIVID until it is set */
+static uint32_t col_mode(void)           /* CV_*: MORE VIVID until it is set */
 {
-    return set.colour >= 1u && set.colour <= CV_N ? set.colour - 1u : CV_VIVID;
+    return set.colour >= 1u && set.colour <= CV_N ? set.colour - 1u : CV_MORE;
 }
 #if FM1B_WIFI_OWN
 enum { LS_ANY, LS_USB, LS_BLE, LS_TRS, LS_NONE, LS_WIFI, LS_N };   /* (last: a kept setting's number stays what it was) */
@@ -4835,15 +4835,17 @@ static void chord_name_text(char *t)     /* the chord's name as the host sent it
 /* Scale Navigator's root colours, C to B, as the Dashboard draws its network and navigator: the only colour on the
  * screen, so colour always means a pitch class. These are the Dashboard's own twelve: its palette is a search in
  * OKLCH (scale-navigator-dashboard, src/components/Workspace/Visualization/ScaleGraph3D/colors.js) that is seeded
- * now (dashboard#487, seed 13), so it comes out the same each time. */
+ * now (dashboard#487, seed 13), so it comes out the same each time. Three are moved for this screen, by eye beside the
+ * Dashboard (Nathan, 2026-12-30): G was too pink here, D too purple, and A too blue (the Dashboard's: G 255, 126, 202;
+ * D 221, 136, 255; A 134, 117, 249). */
 static const uint8_t PC_RGB[12][3] = {
-    {255, 107, 125}, {0, 216, 159}, {221, 136, 255}, {248, 235, 5}, {28, 118, 221}, {238, 122, 60},
-    {4, 228, 229}, {255, 126, 202}, {129, 252, 7}, {134, 117, 249}, {254, 174, 3}, {5, 172, 217},
+    {255, 107, 125}, {0, 216, 159}, {255, 136, 248}, {248, 235, 5}, {28, 118, 221}, {238, 122, 60},
+    {4, 228, 229}, {255, 126, 181}, {129, 252, 7}, {178, 117, 249}, {254, 174, 3}, {5, 172, 217},
 };
 /* .. as they are drawn (colours_make). The FM-1's panel shows mid-tones lighter than a phone or a laptop does, and
  * the twelve look washed out on it beside the Dashboard. So each colour can be deepened: its brightest channel
  * stays as it is and the other two are taken down a power curve, max * (v / max) ^ g, which keeps the hue and the
- * peak and adds saturation. g by the setting: NORMAL 1 (the Dashboard's values), VIVID 1.35, MORE VIVID 1.7, MOST
+ * peak and adds saturation. g by the setting: NORMAL 1 (the values above), VIVID 1.35, MORE VIVID 1.7, MOST
  * VIVID 2.1. Greys and white are not these colours and are not touched. */
 static uint16_t PC_COLOR[12];
 static const char *const CV_NAME[CV_N] = {"NORMAL", "VIVID", "MORE VIVID", "MOST VIVID"};
