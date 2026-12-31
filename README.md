@@ -67,6 +67,7 @@ follow it by its name:
 
     python3 tools/room_bridge.py "My Ensemble"           # every FM-1 plugged into this computer
     python3 tools/room_bridge.py --ble "My Ensemble"     # and every FM-1 in Bluetooth range (pip install bleak)
+    python3 tools/room_bridge.py --auto --udp            # the cable, Bluetooth when one is taken off it, and Wi-Fi
 
 The bridge reads the ensemble as a guest, once a second, and passes its scale, chord, tempo, and name on for as long
 as it runs. It remembers the ensemble, and SEL on the FM-1 lists the others anyone may join. Whatever hosts the

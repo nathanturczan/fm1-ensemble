@@ -26,6 +26,9 @@ between), and from the room again when it stops.
   tools/room_bridge.py --own-beat                     no DAW: the bridge counts the bar itself at the room's tempo,
                                                       so every FM-1 on it has one downbeat
 
+  tools/room_bridge.py --auto --udp                   whichever way there is: the cable, Bluetooth for an FM-1 taken
+                                                      off it, and Wi-Fi
+
   tools/room_bridge.py --udp                          over Wi-Fi as well: to every FM-1 with the Wi-Fi build that has
                                                       joined this computer's network (docs/PROTOCOL.md "Over Wi-Fi")
 
@@ -111,6 +114,54 @@ def listed():
     return out[:snstate.LIST_MAX]
 
 
+class Lead:
+    """Who leads: the Dashboard plugin on this computer, or the room. The plugin's word comes sooner, but it is the
+    ensemble's only while the plugin hosts it. When the room moves to a harmony the plugin has not said, someone else
+    leads there, and the plugin is left alone until the room says after it again."""
+    ECHO = 20.0                                 # seconds the room may take to repeat what the plugin said
+
+    def __init__(self):
+        self.said, self.room, self.hosts = [], None, True
+
+    def plugin(self, key, now):
+        self.said = [(t, k) for t, k in self.said if now - t < self.ECHO] + [(now, key)]
+
+    def heard(self, key, now):
+        """the room's harmony, each time it is read; -> whether the plugin leads"""
+        if key is not None and key != self.room:
+            if self.room is not None:
+                last = self.said[-1:]           # (the plugin's present harmony may be an old one, still)
+                self.hosts = any(k == key and (now - t < self.ECHO or (t, k) in last) for t, k in self.said)
+            self.room = key
+        return self.hosts
+
+
+class Known:
+    """The FM-1s that have been on this computer's cable, by their IDs: those Bluetooth goes looking for in --auto."""
+    FILE = GUEST.with_name("fm1s.txt")
+
+    def __init__(self):
+        try:
+            self.ids = set(self.FILE.read_text().split())
+        except OSError:
+            self.ids = set()
+        self.cabled = set()                     # .. and those on it now
+
+    def on_cable(self, ids):
+        self.cabled = set(ids)
+        new = self.cabled - self.ids
+        if new:
+            self.ids |= new
+            tried(lambda: (self.FILE.parent.mkdir(parents=True, exist_ok=True),
+                           self.FILE.write_text("\n".join(sorted(self.ids)) + "\n")), "the FM-1's ID was not kept")
+
+    def missing(self):
+        return self.ids - self.cabled
+
+    def wants(self, name):
+        return (name or "").split(" ")[-1].upper() in self.missing()
+
+
 class Ble:
     """Bluetooth MIDI to every FM-1 advertising nearby, through bleak, on a thread of its own. send() takes
     (status, d1, d2) messages; pending() gives the control changes the FM-1s sent."""
@@ -120,8 +171,9 @@ class Ble:
                                                 # flow-controlled, and a state with tunings is five packets back to
                                                 # back at the FM-1's 61-byte payload; one lost and the commit fails
 
-    def __init__(self, name):
+    def __init__(self, name, known=None):
         import asyncio, threading
+        self.known = known                   # (--auto: only these, and only while they are off the cable)
         self.name, self.links, self.inbox, self.asyncio = name.lower(), {}, [], asyncio
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
@@ -129,6 +181,8 @@ class Ble:
 
     async def watch(self):
         from bleak import BleakClient, BleakScanner
+        if self.known is not None:
+            await self.watch_known(BleakClient, BleakScanner)
         while True:
             try:
                 found = await BleakScanner.discover(timeout=4.0, service_uuids=[self.SERVICE])
@@ -143,6 +197,41 @@ class Ble:
             except Exception as e:           # the radio off, a link dropped while connecting: look again
                 print("Bluetooth: %s" % e, file=sys.stderr, flush=True)
             await self.asyncio.sleep(3.0)
+
+    async def watch_known(self, client, scanner):
+        """--auto: an FM-1 of ours off the cable is looked for at once, and let go when it is back on it. One that is not
+        found (switched off) is looked for less often after two minutes."""
+        since, told = None, None
+        await self.asyncio.sleep(8.0)            # (one on the cable has said so by then)
+        while True:
+            try:
+                for a, (c, n) in list(self.links.items()):
+                    if not self.known.wants(n):
+                        self.links.pop(a, None)
+                        await c.disconnect()
+                        print(time.strftime("%H:%M:%S"), "Bluetooth:", n, "is on the cable again", flush=True)
+                left = self.known.missing() - {n.split(" ")[-1].upper() for _, n in self.links.values()}
+                if not left:
+                    since = None
+                    await self.asyncio.sleep(0.3)
+                    continue
+                since = since or time.monotonic()
+                d = await scanner.find_device_by_filter(
+                    lambda d, ad: self.known.wants(ad.local_name or d.name) and d.address not in self.links, timeout=6.0)
+                if d and self.known.wants(d.name):
+                    c = client(d, disconnected_callback=lambda c, a=d.address: self.links.pop(a, None))
+                    await self.asyncio.wait_for(c.connect(), 12)
+                    await c.start_notify(self.CHAR, self.heard)
+                    self.links[d.address] = (c, d.name)
+                    print(time.strftime("%H:%M:%S"), "Bluetooth:", d.name, "connected", flush=True)
+                elif time.monotonic() - since > 120:
+                    await self.asyncio.sleep(8.0)
+                told = None
+            except Exception as e:           # (the radio off, no permission, a link dropped while connecting)
+                if told != str(e):
+                    told = str(e)
+                    print("Bluetooth: %s" % (e or type(e).__name__), file=sys.stderr, flush=True)
+                await self.asyncio.sleep(2.0)
 
     def heard(self, _, data):
         """A Bluetooth MIDI packet: a header, then timestamped messages. The three-byte ones are kept."""
@@ -575,6 +664,9 @@ def main():
     ap.add_argument("--data", type=pathlib.Path, default=snstate.DATA)
     ap.add_argument("--once", action="store_true", help="send the room's state once and stop")
     ap.add_argument("--ble", action="store_true", help="over Bluetooth MIDI and not the cable (needs bleak)")
+    ap.add_argument("--auto", action="store_true",
+                    help="the cable, and over Bluetooth each FM-1 that has been on this computer's cable and is off it "
+                         "(needs bleak); with --udp, Wi-Fi as well")
     ap.add_argument("--udp", metavar="ADDRESS", nargs="?", const="255.255.255.255",
                     help="over Wi-Fi too, to every FM-1 on this network with the Wi-Fi build (ADDRESS: the network's "
                          "broadcast address, when this computer is on several)")
@@ -616,6 +708,10 @@ def main():
     unread = 0
     ins, offered = {}, []                    # the FM-1s' inputs, open; the list they were last sent
     ble = Ble(a.port) if a.ble else None
+    known = Known() if a.auto and not a.ble else None
+    air = Ble(a.port, known) if known else None      # (beside the cable, where --ble is in place of it)
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))    # (told to stop: not a failure to be started again after)
     udp = Udp(a.udp) if a.udp else None
 
     def outs():                              # (a reading that fails: the outputs as last found)
@@ -649,17 +745,17 @@ def main():
                     port = opened.pop(n, None)
                     if port:
                         port.close()
-            return names
+            return names + (["%s (Bluetooth)" % n for n in air.send(msgs)] if air and air.links else [])
 
     try:
         num, den = (int(x) for x in a.bar.split("/"))
         assert 1 <= num <= 32 and den in (2, 4, 8, 16)
     except (ValueError, AssertionError):
         sys.exit("--bar is a time signature: 4/4, 3/4, 6/8 (a lower number of 2, 4, 8, or 16)")
-    known = []                               # the FM-1s' outputs as last looked for (looking is slow)
+    wires = []                               # the FM-1s' outputs as last looked for (looking is slow)
 
     def say_beat(n, d, play, beat):          # (from the clock's own thread: at once)
-        send(snstate.encode_beat(n, d, play, beat), None if ble else list(known))
+        send(snstate.encode_beat(n, d, play, beat), None if ble else list(wires))
 
     clock = own = None
     if a.clock:
@@ -690,7 +786,7 @@ def main():
         except Exception as e:
             box["got"] = (r, None, e)
 
-    here = snstate.Here()
+    here, lead, links, spoke, cable = snstate.Here(), Lead(), set(), {}, {}
     while True:
         now = time.time()
         due = now - looked_at >= a.every     # the room
@@ -706,6 +802,9 @@ def main():
                 fresh = local.changed()
                 if fresh:
                     near = fresh
+                    fresh_st = doc_of(dict(near, bpm=bpm_seen), tables, rid)
+                    if fresh_st and fresh_st[0]:
+                        lead.plugin(fresh_st[0][:4], now)
                     near_st = (doc_of(dict(near, bpm=bpm_seen), tables, rid) or (near_st,))[0]
                     if told_local != "on":
                         told_local = "on"
@@ -740,10 +839,14 @@ def main():
                     bpm_seen = seen
                     if near is not None:
                         near_st = (doc_of(dict(near, bpm=bpm_seen), tables, rid) or (near_st,))[0]
+                led = lead.hosts
+                if lead.heard(cur[:4] if cur else None, now) != led and near is not None:
+                    print(time.strftime("%H:%M:%S"), "the plugin on this computer leads again" if lead.hosts else
+                          "the ensemble went its own way: the room leads, not the plugin on this computer", flush=True)
                 if cur is None and told != "empty":
                     told = "empty"
                     print("%r has no scale yet: waiting for its host" % title, file=sys.stderr, flush=True)
-        st = near_st or cur
+        st = (near_st if lead.hosts or cur is None else None) or cur
         if st and clock and clock.bpm:       # the DAW's tempo is the tempo (to a fifth of a beat a minute, so the
             if abs(clock.bpm - (tempo or 0)) >= 0.2:     # clock's unevenness does not send the state over and over)
                 tempo = round(clock.bpm, 1)
@@ -751,12 +854,12 @@ def main():
         if st and own:
             place = own.poll(st[4])
             if place is not None:
-                send(snstate.encode_beat(num, den, snstate.PLAY_UNKNOWN, place), None if ble else list(known))
+                send(snstate.encode_beat(num, den, snstate.PLAY_UNKNOWN, place), None if ble else list(wires))
         if st and (st[:8] + st[9:] + (title or rid,) != last or now - sent_at >= a.repeat):
-            known[:] = [] if ble else outs()
+            wires[:] = [] if ble else outs()
             names = send(snstate.encode(st[0], st[1], st[2], st[3], bpm=st[4], name=st[5], room=title or rid, tuning=st[6],
                                         scale_name=st[7], voicing=st[9])
-                         + snstate.encode_next(*(nxt if nxt and nxt != st[:4] else ())), None if ble else list(known))
+                         + snstate.encode_next(*(nxt if nxt and nxt != st[:4] else ())), None if ble else list(wires))
             nxt_sent = nxt
             if st[:8] + st[9:] + (title or rid,) != last or told != tuple(names):
                 print(time.strftime("%H:%M:%S"), title or rid, "|", st[8], "->", ", ".join(names) or "no FM-1 found",
@@ -764,15 +867,27 @@ def main():
                 told = tuple(names)
             last, sent_at = st[:8] + st[9:] + (title or rid,), now
         elif st and nxt != nxt_sent:         # what comes next changed, the harmony did not
-            send(snstate.encode_next(*(nxt if nxt and nxt != st[:4] else ())), None if ble else list(known))
+            send(snstate.encode_next(*(nxt if nxt and nxt != st[:4] else ())), None if ble else list(wires))
             nxt_sent = nxt
         if due:
             if a.once:
                 time.sleep(0.2 if udp else 0)    # (the repeats go out)
                 return
             want = set() if ble else set(port_names(mido.get_input_names, ins, a.port))
+            for n in set(ins) & want:        # one that spoke and has gone silent: unplugged and back between two looks,
+                if now - spoke.get(n, now) > 17:     # and the port held is the old one's
+                    print(time.strftime("%H:%M:%S"), n, "is silent: its port is opened again", flush=True)
+                    with gate:
+                        port = opened.pop(n, None)
+                    if port:
+                        port.close()
+                    ins.pop(n).close()
+                    spoke.pop(n)
+            if want != set(ins):
+                sent_at = 0.0                # (one came or went: the harmony at once, by whatever way there is)
             for n in set(ins) - want:        # an FM-1 unplugged
                 ins.pop(n).close()
+                spoke.pop(n, None)
             for n in want - set(ins):
                 try:
                     ins[n] = mido.open_input(n)
@@ -780,16 +895,26 @@ def main():
                     pass
         back = [(name, m.control, m.value) for name, port in list(ins.items()) for m in port.iter_pending()
                 if m.type == "control_change" and m.channel == 15]
-        if ble:
-            back += [("Bluetooth", m[1], m[2]) for m in ble.pending() if m[0] == snstate.STATUS]
+        for radio in (ble, air):
+            if radio:
+                back += [("Bluetooth", m[1], m[2]) for m in radio.pending() if m[0] == snstate.STATUS]
+        if air and set(air.links) != links:
+            links = set(air.links)
+            sent_at = 0.0
         if udp:
             back += [m for m in udp.pending() if snstate.CC_HERE <= m[1] <= snstate.CC_HERE_END or m[1] == snstate.CC_PICK]
         asked = list(dict.fromkeys(v for _, c, v in back if c == snstate.CC_PICK))   # (one asks by the cable and by Wi-Fi)
         for src, c, v in back:               # the FM-1s that say they are there (issue #8)
+            if src in ins:
+                spoke[src] = now
             for line in here.feed(src, c, v, now):
                 print(time.strftime("%H:%M:%S"), line + "; %d there" % len(here.names()), flush=True)
         for line in here.gone(now):
             print(time.strftime("%H:%M:%S"), line + "; %d there" % len(here.names()), flush=True)
+        if known:
+            cable.update((src, n[4:]) for n, (_, _, src) in here.seen.items() if src in ins and n.startswith("FM1-"))
+            cable = {src: n for src, n in cable.items() if src in ins}
+            known.on_cable(cable.values())
         for value in asked:                  # what the FM-1s ask for (SEL)
             def pick(value=value):
                 nonlocal offered, rid, last, cur, looked_at

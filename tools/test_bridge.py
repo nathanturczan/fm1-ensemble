@@ -26,7 +26,30 @@ def check(ok, what):
         print("FAIL", what)
 
 
+def ways():
+    """who leads, and which FM-1 Bluetooth looks for (--auto)"""
+    a, b, c = (1,), (2,), (3,)
+    w = rb.Lead()
+    w.heard(a, 0)
+    w.plugin(b, 1)
+    check(w.heard(a, 2) and w.heard(b, 3), "the plugin leads while the room says after it")
+    w.plugin(c, 4)
+    w.plugin(a, 4.5)
+    check(w.heard(c, 6) and w.heard(a, 7), "also when the room is a step behind")
+    check(not w.heard(b, 40), "a harmony the plugin has not said: the room leads")
+    w.plugin(c, 41)
+    check(not w.heard(b, 42) and w.heard(c, 43), "until the room says after the plugin again")
+    k = rb.Known.__new__(rb.Known)
+    k.ids, k.cabled = {"A42D", "0001"}, set()
+    k.on_cable(x for x in ["A42D"])
+    check(not k.wants("FM-1 A42D") and k.wants("FM-1 0001") and not k.wants("FM-1 BEEF") and not k.wants(None),
+          "Bluetooth looks for ours that are off the cable, and for nobody else's")
+    k.on_cable([])
+    check(k.wants("FM-1 A42D"), "and at once for one taken off it")
+
+
 def main():
+    ways()
     # the bytes (the firmware's own check, app/tests/beat.txt, sends these same ones)
     check(snstate.encode_beat(4, 4, 2, 0) == [(0xBF, 46, 4), (0xBF, 47, 4), (0xBF, 48, 2), (0xBF, 49, 0), (0xBF, 50, 0),
                                                (0xBF, 51, 0x28)], "a beat's bytes")
