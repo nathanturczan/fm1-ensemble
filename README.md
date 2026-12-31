@@ -19,7 +19,8 @@ bass, chords, and drums that works every note out from the ensemble's harmony at
 **[The manual (PDF)](docs/Scale-Navigator-Ensemble-Manual.pdf)** has every screen, button, and knob. This page is
 the short version, and the notes for working on the firmware.
 
-The latest release is v0.7.0. Since v0.6.0 it adds MELODY MAKER (thirty-two Gregorian chants, played in whatever
+The latest release is v0.7.1, which sets the note colours for the FM-1's screen and puts the knobs in one order. Since
+v0.6.0 there are also MELODY MAKER (thirty-two Gregorian chants, played in whatever
 scale the ensemble is in), fifty-eight more beats and 634 fills from drummers' own playing, QUANTIZE (the drummers' own
 timing, or the grid), Wi-Fi, and FM-1 Helper, a Mac app that keeps an FM-1 following by the cable, Bluetooth, or Wi-Fi.
 
