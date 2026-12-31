@@ -187,7 +187,7 @@ Jean Pierre Cimalando), as RemoteFM1 packaged it for fm1-base. Sources, licences
 (`app/filter.c`, `app/fx.c`; reverb's arrangement is Freeverb's, which is public domain). No DX7 voices of Yamaha's are in this repository.
 
 The screen is greys and white; the only colour is Scale Navigator's root colours and the four knobs'. The root
-colours are the Dashboard's own twelve
+colours are the Dashboard's own twelve, with G, D, and A moved to look the same on this screen
 ([scale-navigator-dashboard#487](https://github.com/nathanturczan/scale-navigator-dashboard/issues/487)), and K4 on
 harmony view deepens them for the FM-1's screen. The scale is
 its polygon (the shape of its class, in its root's colour), each note of the chord is in its own colour, and notes
