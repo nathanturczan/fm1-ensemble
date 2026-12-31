@@ -222,8 +222,7 @@ does not write this anywhere: listing FM-1s in the ensemble itself (issue #8) is
 
 ## Over Wi-Fi
 
-The Wi-Fi build (`./build.sh --wifi`, `ensemble-wifi.fwsc`; not in the releases) also follows a harmony broadcast on
-the local network, so one host can feed a room of FM-1s with no cable and no Bluetooth link to any of them.
+An FM-1 joined to a Wi-Fi network also follows a harmony broadcast on it, so one host can feed a room of FM-1s with no cable and no Bluetooth link to any of them.
 
 A UDP datagram to port 15700, numbers with their high byte first:
 
@@ -251,8 +250,9 @@ A UDP datagram to port 15700, numbers with their high byte first:
   own number), every eight seconds, each FM-1 at a moment of its own.
 
 Nothing in a datagram is secret or signed: anyone on the network can send one. `tools/room_bridge.py --udp` sends them.
-An FM-1 joins a network with `python3 base/tools/fm1_remote.py wifi on`, then `wifi join NAME PASSWORD` (2.4 GHz, WPA2),
-and joins it again by itself after that; LISTEN TO has WI-FI in this build.
+An FM-1 joins a network (2.4 GHz, WPA2) from the install page, or with `python3 base/tools/fm1_remote.py wifi on`, then
+`wifi join NAME PASSWORD`, and joins it again by itself after that. Away from its networks it looks for them every 20
+seconds for three minutes, then every three minutes.
 
 ## Repeats
 

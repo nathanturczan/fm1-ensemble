@@ -16,6 +16,7 @@
      stall     the running firmware stops asking part way through its check (nothing was written)
      unplug    the cable comes out while the loader writes
      again     the loader asks for one part twice (a read it did not take), then goes on
+     nowifi    an older firmware, with no Wi-Fi commands
      loader    found already in update mode: an install that was cut off
      wrongback after the write it names itself something else */
 (function (g) {
@@ -105,10 +106,34 @@
       this.tx([0xF0, ...pack7([...u, ~s & 0xFF]), 0xF7]);
     }
     next() { if (this.queue.length) this.ask(...this.queue.shift()); }
+    /* the Wi-Fi commands (device/main_fm1.c wifi_frame): two networks heard, the password "practice-only" */
+    wifi(d) {
+      const w = (this.w ||= { state: "off", net: "-", why: "", saved: [], nets: ["-71 1 ch11 Cafe Upstairs", "-44 1 ch6 HALL 5", "-50 0 ch1 Open Net", "-60 1 ch3 Nathan\x62\x00\x19s"] });
+      const say = (t) => this.tx([0xF0, 0x7D, 0x4C, 0x57, 0x10, ...[...t].map((c) => c.charCodeAt(0) & 127), 0xF7]);
+      const op = d[4], a = Array.from(d.slice(5, -1));
+      if (op === 1 && w.state === "off") { w.state = "starting"; setTimeout(() => { w.state = "on"; }, 700); }
+      if (op === 3) w.scanned = Date.now();
+      if (op === 4) say(`${w.state} ${w.net} ${w.state === "connected" ? "192.168.1.20" : "0.0.0.0"} -47 rx 55/s 0 ${w.why}`);
+      if (op === 5) w.saved.forEach(say);
+      if (op === 6) w.saved.splice(a[0], 1);
+      if (op === 7) {
+        const [n, p] = String.fromCharCode(...a.reduce((o, x, i) => (i & 1 ? o[o.length - 1] |= x : o.push(x << 4), o), [])).split("\0");
+        this.stat.joined = [n, p];
+        w.state = "joining"; w.why = "";
+        setTimeout(() => {
+          const there = w.nets.some((x) => x.endsWith(" " + n));
+          if (there && p === "practice-only") { w.state = "connected"; w.net = n; w.saved.unshift(n); }
+          else { w.state = "failed"; w.why = there ? "wrong password?" : "not found"; }
+        }, 1500);
+      }
+      if (op === 8 && w.scanned && Date.now() - w.scanned > 900) w.nets.forEach(say);
+      this.tx([0xF0, 0x7D, 0x4C, 0x57, 0x11, 0xF7]);
+    }
     async rx(port, d) {
       this.stat.sent++;
-      if (this.mode === "silent") return;
       const loader = this.running === "loader", same = (a) => d.length === a.length && d.every((x, i) => x === a[i]);
+      if (this.mode === "silent") return;
+      if (d[0] === 0xF0 && d[1] === 0x7D && d[2] === 0x4C && d[3] === 0x57) { if (!loader && this.mode !== "nowifi") this.wifi(d); return; }
       const short = this.identity.replace(/^([^_]+_\d{3}).*$/, "$1");
       if (same(HS_QUERY)) { this.ident(loader ? "ota-" + short : short); return; }
       if (same(HS_FULL)) { if (!loader) this.ident(this.identity); return; }

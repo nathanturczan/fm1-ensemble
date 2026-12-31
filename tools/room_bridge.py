@@ -29,7 +29,7 @@ between), and from the room again when it stops.
   tools/room_bridge.py --auto --udp                   whichever way there is: the cable, Bluetooth for an FM-1 taken
                                                       off it, and Wi-Fi
 
-  tools/room_bridge.py --udp                          over Wi-Fi as well: to every FM-1 with the Wi-Fi build that has
+  tools/room_bridge.py --udp                          over Wi-Fi as well: to every FM-1 that has
                                                       joined this computer's network (docs/PROTOCOL.md "Over Wi-Fi")
 
 The harmony the host is about to move to (the Dashboard's hover, or a prewritten piece's next change) is passed on
@@ -39,7 +39,7 @@ Joins as an anonymous guest, the way strudel-scalenav does, and only reads the r
 room for its state every --every seconds (strudel-scalenav listens instead); a browser bridge is issue #1.
 Pitches between the keys (quarter tones) go as bent keys: the 12-key rule, tools/twelvekey.py. Needs mido with python-rtmidi.
 """
-import argparse, json, pathlib, re, secrets, struct, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, json, os, pathlib, re, secrets, struct, sys, time, urllib.error, urllib.parse, urllib.request
 
 import snstate
 import twelvekey
@@ -652,6 +652,13 @@ def state_of(data, tables):
     return (mask, (root or 0) % 12, cm, cr % 12, bpm, name, tuple(tuning) if bent else None, sname, words, voicing)
 
 
+def plainly(st):
+    """doc_of()'s state as a person reads it: "D diatonic, G M7, 88 bpm"."""
+    root, _, kind = st[8].split(" | ")[0].partition("_")
+    scale = st[7] or (snstate.ROOTS[root] + " " + kind.replace("_", " ") if root in snstate.ROOTS and kind else "")
+    return ", ".join(w for w in (snstate.shown(scale), snstate.shown(st[5] or ""), "%g bpm" % st[4] if st[4] else "") if w)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("room", nargs="?", help="the ensemble's name or its id: \"LA Laptop Orchestra\" or "
@@ -668,7 +675,7 @@ def main():
                     help="the cable, and over Bluetooth each FM-1 that has been on this computer's cable and is off it "
                          "(needs bleak); with --udp, Wi-Fi as well")
     ap.add_argument("--udp", metavar="ADDRESS", nargs="?", const="255.255.255.255",
-                    help="over Wi-Fi too, to every FM-1 on this network with the Wi-Fi build (ADDRESS: the network's "
+                    help="over Wi-Fi too, to every FM-1 on this network (ADDRESS: the network's "
                          "broadcast address, when this computer is on several)")
     ap.add_argument("--lock", action="store_true",
                     help="the ensemble stays the one given here: SEL on an FM-1 lists that one alone (for a room of "
@@ -685,6 +692,7 @@ def main():
     ap.add_argument("--own-beat", action="store_true",
                     help="count the bar here at the room's tempo, so the FM-1s on this bridge share a downbeat")
     ap.add_argument("--bar", default="4/4", help="the time signature said with the beat (default 4/4)")
+    ap.add_argument("--report", action="store_true", help=argparse.SUPPRESS)    # (lines for helper/fm1_helper.py)
     ap.add_argument("--list", action="store_true", help="print the ensembles an FM-1 is offered, and stop")
     a = ap.parse_args()
     if a.list:
@@ -786,9 +794,18 @@ def main():
         except Exception as e:
             box["got"] = (r, None, e)
 
+    parent, reported = os.getppid(), {}
+
+    def report(kind, *words):                # --report: what the helper app's menu says, a line when it changes
+        if a.report and reported.get(kind) != words:
+            reported[kind] = words
+            print("REPORT", kind, *words, sep="\t", flush=True)
+
     here, lead, links, spoke, cable = snstate.Here(), Lead(), set(), {}, {}
     while True:
         now = time.time()
+        if a.report and os.getppid() != parent:
+            return                           # (the app is gone: nobody could stop this)
         due = now - looked_at >= a.every     # the room
         if due:
             looked_at = now
@@ -818,6 +835,7 @@ def main():
         got = box.pop("got", None)
         if got and got[0] == rid:
             _, data, e = got
+            report("online", "1" if e is None or isinstance(e, urllib.error.HTTPError) else "0")
             if isinstance(e, urllib.error.HTTPError):
                 if e.code == 404:
                     sys.exit("no ensemble with the id %r. Use the name it has in the Dashboard, or the last part of "
@@ -847,6 +865,9 @@ def main():
                     told = "empty"
                     print("%r has no scale yet: waiting for its host" % title, file=sys.stderr, flush=True)
         st = (near_st if lead.hosts or cur is None else None) or cur
+        if st:
+            report("room", title or rid, plainly(st))
+        report("there", *sorted("cable" if src in ins else src for _, _, src in here.seen.values()))
         if st and clock and clock.bpm:       # the DAW's tempo is the tempo (to a fifth of a beat a minute, so the
             if abs(clock.bpm - (tempo or 0)) >= 0.2:     # clock's unevenness does not send the state over and over)
                 tempo = round(clock.bpm, 1)

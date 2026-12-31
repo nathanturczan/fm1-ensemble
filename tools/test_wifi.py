@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (C) 2026 fm1-ensemble contributors
-"""Following over Wi-Fi (issue #53): the bridge's own datagrams, read by the firmware in the Wi-Fi build's simulator.
+"""Following over Wi-Fi (issue #53): the bridge's own datagrams, read by the firmware in the simulator.
 
-  tools/test_wifi.py HOST DIR      HOST: the simulator (./build.sh --wifi --host); DIR: an empty directory for it
+  tools/test_wifi.py HOST DIR      HOST: the simulator (./build.sh --host); DIR: an empty directory for it
 """
 import pathlib, socket, subprocess, sys, time
 

@@ -1060,7 +1060,7 @@ static uint32_t sx_refused;              /* (the tests) */
 static void app_say_fwd(const char *a, const char *b);
 
 #if FM1B_WIFI_OWN
-/* Following over Wi-Fi (./build.sh --wifi, issue #53; docs/PROTOCOL.md "Over Wi-Fi"): the harmony's control changes in
+/* Following over Wi-Fi (issue #53; docs/PROTOCOL.md "Over Wi-Fi"): the harmony's control changes in
  * UDP datagrams, broadcast by one host to every FM-1 on the network. fm1-base joins the network
  * (base/tools/fm1_remote.py wifi join) and gives a datagram in the main loop; its control changes are read in the
  * audio interrupt with the MIDI's (midi_in), by the same parser. */

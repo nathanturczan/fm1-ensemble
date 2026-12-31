@@ -1,4 +1,4 @@
-# The Wi-Fi build on a simulated network (issue #53): joined, given an address, the network kept for the next start.
+# Wi-Fi on a simulated network (issue #53): joined, given an address, the network kept for the next start.
 wait 700
 expect wifi_saved 0
 wifi_net HALL practice-only 6

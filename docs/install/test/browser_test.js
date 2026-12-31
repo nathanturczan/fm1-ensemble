@@ -57,6 +57,7 @@ async (page) => {
   check(r.status === "Done" && !r.alert, `the whole install ends "Done" (${r.status || r.alert})`);
   check(s.checked && s.written && s.bad === 0 && s.upgrades === 2, `the pretend FM-1 got the package's bytes for every part (${s.served} reads, ${s.bad} wrong)`);
   check(await page.evaluate(() => document.getElementById("bar").value === 100), "the bar is full");
+  check(/Look for networks/.test(await text("wifistatus")), "after it, the Wi-Fi step is pointed to");
   await page.screenshot({ path: shot("done.png"), fullPage: true });
 
   // Cancel at the second question
@@ -113,5 +114,36 @@ async (page) => {
   r = await settled();
   s = await stat();
   check(r.status === "Done" && s.written && s.bad === 0, `it installs (${r.status || r.alert})`);
+
+  // its Wi-Fi: the networks it hears, a short password, a wrong one, the right one, one that is not there, forgotten
+  const wifi = async (re) => { await page.waitForFunction((x) => new RegExp(x).test(document.getElementById("wifistatus").textContent), re, { timeout: 30000 }); return text("wifistatus"); };
+  await open("ok");
+  await page.click("#wifilook");
+  await wifi("^Choose");
+  const nets = await page.evaluate(() => [...document.getElementById("wifinet").options].map((o) => o.textContent));
+  check(nets.join("|") === "HALL 5|Cafe Upstairs|Another network: type its name", `the networks, the strongest first: ${nets.join(", ")}`);
+  await page.fill("#wifipass", "short");
+  await page.click("#wifijoin");
+  check(/8 to 63/.test(await wifi("characters")) && !(await stat()).joined, "a short password is not sent");
+  await page.screenshot({ path: shot("wifi.png"), fullPage: true });
+  await page.fill("#wifipass", "wrong password");
+  await page.click("#wifijoin");
+  check(/may be wrong/.test(await wifi("wrong")), `a wrong password: "${await text("wifistatus")}"`);
+  await page.fill("#wifipass", "practice-only");
+  await page.press("#wifipass", "Enter");
+  await wifi("is on HALL 5");
+  check((await stat()).joined.join("|") === "HALL 5|practice-only", `joined: "${await text("wifistatus")}"`);
+  check(await page.evaluate(() => document.getElementById("wifipass").value === "" && !JSON.stringify([localStorage, sessionStorage, location.href]).includes("practice-only")), "the password is kept nowhere in the page");
+  await page.selectOption("#wifinet", "");
+  await page.fill("#wifitype", "Elsewhere");
+  await page.fill("#wifipass", "practice-only");
+  await page.click("#wifijoin");
+  check(/cannot find Elsewhere/.test(await wifi("cannot find")), "a typed name that is not there: said");
+  await page.click("#wififorget");
+  await wifi("forgotten");
+  check(await page.evaluate(() => window.__fake.w.saved.length === 0), "its networks forgotten");
+  await open("nowifi");
+  await page.click("#wifilook");
+  check(/install this firmware/.test(await wifi("^No FM-1")), "an older firmware: told to install first");
   return out.join("\n");
 }

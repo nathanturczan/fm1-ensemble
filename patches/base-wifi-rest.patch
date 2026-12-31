@@ -1,0 +1,77 @@
+diff --git a/device/wifi_own.c b/device/wifi_own.c
+index 8f5d800..ec03448 100644
+--- a/device/wifi_own.c
++++ b/device/wifi_own.c
+@@ -55,6 +55,9 @@ _Static_assert((int)WIFI_MODE_OFF == (int)WN_MODE_OFF && (int)WIFI_MODE_AUTO ==
+ #define WC_PRE_MS 150u                   /* after the deauth: the AP drops its record of us */
+ #define WC_LINK_MS 300u                  /* M4 sent -> DHCP: the AP needs this to take the key into use */
+ #define WC_RETRY_MS 20000u               /* AUTO: another round after a failure or nothing found */
++#define WC_ROUNDS 9u                     /* .. so many of them (three minutes); then one every WC_REST_MS: away from its
++                                          * networks the radio would otherwise look for them for as long as it is on */
++#define WC_REST_MS 180000u
+ #define WC_LOST_MS 8000u                 /* joined, and nothing heard from the AP this long (its beacons): gone */
+ #define WC_RADIO_MS 3000u                /* the radio is started this long after power-on at the earliest (the start's own work first) */
+ #define OWN_RX_MAX 1024u                 /* the largest frame taken, with its receive header (a UDP datagram of 512 B and more fits) */
+@@ -648,6 +651,7 @@ static struct {
+     uint8_t joined_slot;                          /* 1 + the saved slot joined (0: none) */
+     uint8_t attempt;                              /* the join's attempt (1..WC_ATTEMPTS) */
+     uint8_t scan_once;                            /* plat_wifi_scan: one sweep asked */
++    uint8_t rounds;                               /* AUTO's rounds since a network was joined or something was asked */
+     uint32_t fails;                               /* failures since the start (plat_wifi_fails) */
+     uint32_t t0, t_retry, sweeps;                 /* ms of this state's start / the last failure; scan sweeps done */
+     struct wn_ap ap;                              /* the AP being joined */
+@@ -1010,6 +1014,7 @@ static int wc_mode_off(void) { uint8_t m = wn_st.mode; return m == WN_MODE_OFF |
+ static void wc_to(uint32_t st) { wc.st = (uint8_t)st; wc.t0 = own_ms(); }
+ static void wc_fail(uint32_t why) { wc.fail = (uint8_t)why; wc.fails++; wc_to(WC_FAIL); wc.t_retry = own_ms(); }
+ static void wc_send(uint32_t len) { own_tx(len, 1u, 1u); }
++static uint32_t wc_retry_ms(void) { return wc.rounds < WC_ROUNDS ? WC_RETRY_MS : WC_REST_MS; }
+ static void wc_on_scan(const uint8_t *f, uint32_t len, int8_t rssi, int64_t now)
+ {
+     struct wn_ap ap;
+@@ -1135,6 +1140,7 @@ static int wc_request(const uint8_t *ssid, uint32_t len, const char *pass)
+         for (i = 0; pass[i] && i < 63u; i++)
+             wc_req.pass[i] = pass[i];
+     wc_req.on = 1;
++    wc.rounds = 0;
+     wc_req.sweeps_left = 3u;                      /* sweeps to find it before NOT FOUND */
+     wc.joined_slot = 0;
+     wc_scan_clear();
+@@ -1251,10 +1257,15 @@ static void wc_poll(void)                         /* once a main-loop pass: one
+         }
+         if (wc.st == WC_FAIL && wc.fail == WCF_NOCAL)
+             break;
+-        if (wc.st == WC_FAIL && now - wc.t_retry < WC_RETRY_MS && wc_auto() && !wc.scan_want && !wc.scan_once)
++        if (wc.st == WC_FAIL && now - wc.t_retry < wc_retry_ms() && wc_auto() && !wc.scan_want && !wc.scan_once)
+             break;
+-        if (wc.scan_want || wc.scan_once || (wn_st.mode == WN_MODE_AUTO && wn_count(&wn_st) && now - wc.t_retry >= WC_RETRY_MS))
++        if (wc.scan_want || wc.scan_once)
++            wc.rounds = 0;
++        if (wc.scan_want || wc.scan_once || (wn_st.mode == WN_MODE_AUTO && wn_count(&wn_st) && now - wc.t_retry >= wc_retry_ms())) {
++            if (wc.rounds < WC_ROUNDS)
++                wc.rounds++;
+             wc_sweep();
++        }
+         break;
+     case WC_SCAN:
+         wc_scan_step();
+@@ -1322,6 +1333,7 @@ static void wc_poll(void)                         /* once a main-loop pass: one
+         if (now - wc.t0 >= WC_LINK_MS) {
+             wl_start();                           /* DHCP, then the app's ports */
+             wc_to(WC_UP);
++            wc.rounds = 0;
+         }
+         break;
+     case WC_UP:                                   /* (wl_poll serves the link) */
+diff --git a/host/wifi_air.c b/host/wifi_air.c
+index c3cec0f..0d89873 100644
+--- a/host/wifi_air.c
++++ b/host/wifi_air.c
+@@ -372,6 +372,8 @@ static int air_expect(const char *what, int *got)
+         *got = plat_wifi_state();
+     else if (!strcmp(what, "wifi_step"))          /* plat_wifi_step: 8 up */
+         *got = plat_wifi_step();
++    else if (!strcmp(what, "wifi_sweeps"))        /* the scan sweeps done */
++        *got = (int)wc.sweeps;
+     else if (!strcmp(what, "wifi_fail"))
+         *got = plat_wifi_fail();
+     else if (!strcmp(what, "wifi_ip_last"))       /* the address's last byte (192.168.50.N) */

@@ -20,7 +20,7 @@ puts every setting it touched back at the end, also after an error or Ctrl-C.
     --clock-port NAME     the MIDI port for --clock-bug (default "IAC Driver Bus 1")
     --dry-run             the same steps against a model of the FM-1 in this file: no device, no MIDI
 
-The image is told from the screen reader's line: ANALOGUE (./build.sh --analog), WIFI (./build.sh --wifi), else the
+The image is told from the screen reader's line: ANALOGUE (./build.sh --analog), WIFI (joined to, or looking for, a network), else the
 plain one. Nothing is posted anywhere: the report is DIR/report.md, with the pictures and a log of every command
 beside it. Needs mido with python-rtmidi, and pillow for the pictures.
 

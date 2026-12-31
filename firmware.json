@@ -8,7 +8,7 @@
   "hardware": {
     "models": ["FM-1"],
     "flash": ["856014", "B36014"],
-    "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader", "screen-mirror"]
+    "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "wifi", "velocity", "pressure", "screen-reader", "screen-mirror"]
   },
   "credits": "Made for the LA Laptop Orchestra. The FM synth engine (FM6) and all sixteen built-in sounds are by Kerem Kilic (Ellic Studio), from saadet, by way of RemoteFM1 (Quixotic7); its DX7 synthesis is MSFA, by Google, Pascal Gauthier, and Jean Pierre Cimalando. The drums of the beats after RESULTANT, and 634 fills, are adapted from the Groove MIDI Dataset by Google LLC (CC BY 4.0). The platform is by Charles Vestal (fm1-base) and Leo Kuroshita (felucca-bsp)."
 }

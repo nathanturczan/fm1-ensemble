@@ -29,6 +29,10 @@
       const go = await ui.ask("Install on this FM-1?", body, [["go", "Install"], ["cancel", "Cancel"]]);
       return go === "go" ? {} : false;
     },
+    after: async () => {                           /* what comes next, said where the eye is */
+      $("wifistatus").textContent = "Installed. Next, press Look for networks.";
+      $("wifi").scrollIntoView({ block: "center" });
+    },
   };
   return app;
 })()

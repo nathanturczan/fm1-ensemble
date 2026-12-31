@@ -12,6 +12,7 @@ project's own, each a file beside this one:
   install.css      the look, in place of the template's styles
   install_app.js   the template's "before" step: the FM-1 and the package named before anything is written
   local_file.js    a package chosen from the computer
+  wifi.js          the FM-1 put on a Wi-Fi network, over the cable
 
 and a few words of the page, changed below. Each change names the text it expects in the template and stops if it
 is not there once, so a newer fm1-base that moved it is noticed here and not in a browser.
@@ -34,6 +35,29 @@ from make_site import product_of, strip_module  # noqa: E402
 
 NAME = "Scale Navigator Ensemble"
 LOADER_MARK = b"FELUCCA-LOADER-1"
+
+WIFI = """  <h2 id="wifi">Put it on your Wi-Fi</h2>
+  <p>On Wi-Fi the FM-1 follows the ensemble with no cable, as long as a computer on the same network runs the
+    helper below. With the FM-1 plugged in:</p>
+  <p><button type="button" id="wifilook">Look for networks</button></p>
+  <form id="wifiform" hidden>
+    <p><label for="wifinet">Network</label><select id="wifinet"></select></p>
+    <p id="wifiname"><label for="wifitype">Its name</label><input type="text" id="wifitype" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+    <p><label for="wifipass">Password</label><input type="password" id="wifipass" maxlength="63" autocomplete="off"></p>
+    <p class="opt"><input type="checkbox" id="wifishow"><label for="wifishow">Show the password</label></p>
+    <p><button type="submit" id="wifijoin">Join</button></p>
+  </form>
+  <p id="wifistatus" role="status"></p>
+  <p class="small">The password goes from this page to the FM-1 over the cable and nowhere else. The FM-1 keeps a key
+    made from it. It joins 2.4 GHz networks with a WPA2 password, and cannot use one with a sign-in page.</p>
+  <p><button type="button" class="plain" id="wififorget">Forget its networks</button></p>
+  <h2 id="helper">Follow an ensemble</h2>
+  <p>FM-1 Helper is a small Mac app that sits in the menu bar. It keeps every FM-1 following the ensemble you choose:
+    by the cable, by Bluetooth when you unplug it, and by Wi-Fi. The Mac has to stay on.</p>
+  <p><a href="{{REPO}}/releases/latest/download/FM-1-Helper.dmg">Download FM-1 Helper for Mac</a></p>
+  <p class="small">On Windows, Linux, or a Chromebook, or to try it first, use the <a href="../bridge/">bridge page</a>
+    in Chrome or Edge: it works by the cable, with nothing to install, while the page stays open.</p>
+"""
 
 LOCAL = """  <h2>A file from your computer</h2>
   <p class="small">To install another build of {{NAME}}, such as one downloaded from the project's releases, choose its
@@ -106,12 +130,12 @@ def main(pkg, version):
                 "     the firmware's name, source and credits ({{...}}) and inlines fm1pkg.js, fm1ota.js and the package's metadata.\n"
                 "     Changed for Scale Navigator Ensemble by docs/install/make.py (nathanturczan/fm1-ensemble): the styles\n"
                 "     (install.css), the FM-1 and the package named before writing (install_app.js), a package from the\n"
-                "     computer (local_file.js), the command-line way, English only, no m-bootloader. -->",
+                "     computer (local_file.js), its Wi-Fi network (wifi.js), the command-line way, English only, no m-bootloader. -->",
                 "the header comment")
     html = once(html, '<button type="button" class="lang" id="lang" lang="ja">',
                 '<button type="button" class="lang" id="lang" lang="ja" hidden>', "the language button")
     html = once(html, '  <h2 data-t="stockh">Back to the stock firmware</h2>',
-                LOCAL + '  <h2 data-t="stockh">Back to the stock firmware</h2>', "the stock firmware's heading")
+                WIFI + LOCAL + '  <h2 data-t="stockh">Back to the stock firmware</h2>', "the stock firmware's heading")
     html = once(html, '  <p class="small" data-t="back"></p>', RECOVER + '  <p class="small" data-t="back"></p>',
                 "the paragraph on going back")
     html = once(html, '  <p><a href="../" data-t="manual">Back to {{NAME}}</a></p>',
@@ -126,7 +150,8 @@ def main(pkg, version):
     html = once(html, "const APP = /*APP*/;",
                 f"const NAME_OF_FIRMWARE = {json.dumps(NAME)}, ID_PREFIX = {json.dumps(prefix)};\nconst APP = /*APP*/;",
                 "the app's steps")
-    html = once(html, "</script>\n</body>", (HERE / "local_file.js").read_text(encoding="utf-8") + "</script>\n</body>",
+    html = once(html, "</script>\n</body>", (HERE / "local_file.js").read_text(encoding="utf-8")
+                + (HERE / "wifi.js").read_text(encoding="utf-8") + "</script>\n</body>",
                 "the end of the script")
     credits = conf.get("credits", "")
     for key, val in (("RES", "its data"), ("RES_JA", "データ"), ("NAME", NAME), ("REPO", repo),

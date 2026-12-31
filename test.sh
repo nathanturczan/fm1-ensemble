@@ -19,14 +19,14 @@ fi
 ./build.sh --analog --host
 rm -rf app/build/host/analog && mkdir -p app/build/host/analog
 app/build/host/ensemble_host app/tests/analog.txt app/build/host/analog
-# the Wi-Fi build's simulator (issue #53): the bridge's datagrams followed; then joining, on a simulated network
-./build.sh --wifi --host
+./build.sh --host
+# Wi-Fi (issue #53): the bridge's datagrams followed; then joining, on a simulated network
 rm -rf app/build/host/wifi && mkdir -p app/build/host/wifi
 python3 tools/test_wifi.py app/build/host/ensemble_host app/build/host/wifi
 rm -rf app/build/host/wifijoin && mkdir -p app/build/host/wifijoin
 app/build/host/ensemble_host app/tests/wifijoin.txt app/build/host/wifijoin
 app/build/host/ensemble_host app/tests/wifikept.txt app/build/host/wifijoin
-./build.sh --host
+app/build/host/ensemble_host app/tests/wifirest.txt app/build/host/wifijoin
 # the accompaniment's engine and styles, by themselves
 "${CC:-cc}" -std=c99 -Wall -Wextra -Werror -pedantic -O1 -o app/build/host/test_accomp app/accomp/accomp.c app/accomp/styles.c \
     app/accomp/test_accomp.c
@@ -166,3 +166,5 @@ python3 tools/test_device_check.py > app/build/host/device_check.log 2>&1 || { g
 tail -1 app/build/host/device_check.log
 # the browser bridge's encoder (docs/bridge) against tools/snstate.py, byte for byte
 node docs/bridge/test/run_node.mjs
+node docs/install/test/run_node.mjs
+python3 helper/test_helper.py

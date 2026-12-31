@@ -58,7 +58,9 @@ on a computer, plug the FM-1 in with a USB-C cable, switch it on, and follow the
 
 ## Follow an ensemble
 
-The FM-1 has no internet of its own, so the harmony is carried to it, in one of three ways.
+The FM-1 has no internet of its own, so the harmony is carried to it, in one of these ways.
+
+**FM-1 Helper, on a Mac.** Download `FM-1-Helper.dmg` from the [latest release](https://github.com/nathanturczan/fm1-ensemble/releases/latest), open it, and choose an ensemble from its menu in the menu bar. It feeds every FM-1 plugged into the Mac, goes on over Bluetooth when one is unplugged, and over Wi-Fi to those on the same network (the [install page](https://www.nathanturczan.com/fm1-ensemble/install/#wifi) puts an FM-1 on it). The Mac has to stay on.
 
 **In a browser:** open the [bridge page](https://www.nathanturczan.com/fm1-ensemble/bridge/) in Chrome or Edge on the computer the FM-1s are connected to, and press Follow. Nothing to install; keep the page open and in view while you play.
 
